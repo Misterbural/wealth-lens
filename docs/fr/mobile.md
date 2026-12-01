@@ -65,7 +65,7 @@ L’APK généré se trouve dans `android/app/build/outputs/apk/release/app-rele
 
 ### Relier le widget Android « Aujourd’hui »
 
-1. Ajoutez une règle **Cloudflare Access Bypass** sur `/api/widget` (voir le [Guide d’installation](./installation.md#étape-3--règles-de-contournement-bypass-pour-les-routes-spéciales)). La route est protégée par sa propre clé 256 bits (`X-Widget-Key`) et ne renvoie jamais de montants en euros.
+1. Si vous utilisez **Cloudflare Access**, ajoutez une règle **Bypass** sur `/api/widget` (voir le [Guide d’installation](./installation.md#option-c--cloudflare-access-alternative-sso-zero-trust-ou-double-sécurité-optionnelle)). Si vous utilisez l’**authentification intégrée par mot de passe**, `/api/widget` fonctionne directement sans règle supplémentaire — la route est protégée par sa propre clé 256 bits (`X-Widget-Key`) et ne renvoie jamais de montants en euros.
 2. Appui long sur l’écran d’accueil Android → **Widgets → Wealth Lens → Aujourd’hui**.
 3. Ouvrez Wealth Lens sur votre téléphone → **Réglages → Widget mobile → Relier le widget**.
 4. Android ouvre `wealth-lens-widget://link?k=...`, enregistre la clé localement et affiche **« Widget relié »**.

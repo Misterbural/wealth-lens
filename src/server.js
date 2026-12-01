@@ -37,12 +37,14 @@ import { openCustomLogos } from './custom-logos.js';
 import { parseHistoryCurveText } from './history-import.js';
 import { BACKTEST_DIR, updateBacktestData } from './backtest-data.js';
 import { updateFunds } from './fund-update.js';
+import { authConfigFromEnv, openAuth, safeNextPath } from './auth.js';
 
 const MAX_BODY = 25 * 1024 * 1024;
 
 const STATIC = {
   '/': ['public/patrimoine.html', 'text/html; charset=utf-8'],
   '/patrimoine': ['public/patrimoine.html', 'text/html; charset=utf-8'],
+  '/login': ['public/login.html', 'text/html; charset=utf-8'],
   '/style.css': ['public/style.css', 'text/css; charset=utf-8'],
   '/theme.js': ['public/theme.js', 'text/javascript; charset=utf-8'],
   '/favicon.svg': ['public/favicon.svg', 'image/svg+xml'],
@@ -66,6 +68,7 @@ const STATIC = {
   '/patrimoine-budget.js': ['public/patrimoine-budget.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-indicators-ui.js': ['public/patrimoine-indicators-ui.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-mcp-ui.js': ['public/patrimoine-mcp-ui.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-auth-ui.js': ['public/patrimoine-auth-ui.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-backtest.js': ['public/patrimoine-backtest.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-rebalances.js': ['public/patrimoine-rebalances.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-history-import.js': ['public/patrimoine-history-import.js', 'text/javascript; charset=utf-8'],
@@ -585,6 +588,35 @@ async function reportPreview(url, getStore, getReports) {
 }
 
 const ACCESS_EXEMPT = new Set(['/.well-known/assetlinks.json', '/api/widget', '/healthz', '/api/catalog']);
+const AUTH_PUBLIC_GET = new Set([
+  '/login',
+  '/healthz',
+  '/.well-known/assetlinks.json',
+  '/api/widget',
+  '/api/auth/status',
+  '/style.css',
+  '/theme.js',
+  '/i18n.js',
+  '/i18n-client.js',
+  '/favicon.svg',
+  '/favicon.ico',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/apple-touch-icon.png',
+  '/manifest.webmanifest',
+  '/app.webmanifest',
+  '/sw.js',
+  '/fonts/inter.woff2',
+]);
+const HTML_NAV_ROUTES = new Set([
+  '/',
+  '/patrimoine',
+  '/app',
+  '/report',
+  '/patrimoine/bilan',
+  '/bank/callback',
+  '/patrimoine/banque/retour',
+]);
 
 export function createAppServer({
   patrimoineDb,
@@ -602,8 +634,12 @@ export function createAppServer({
   mcpWriteConfig = null,
   access = accessConfigFromEnv(),
   accessFetch,
+  authConfig = authConfigFromEnv(),
+  authNow,
+  publicHosts = PUBLIC_HOSTS,
 } = {}) {
   const accessVerifier = access ? createAccessVerifier({ ...access, ...(accessFetch && { fetch: accessFetch }) }) : null;
+  const activePublicHosts = Array.isArray(publicHosts) ? publicHosts : PUBLIC_HOSTS;
   const dbFile = patrimoineDb ?? defaultDbPath();
   const runtimeDir = dataDir !== undefined
     ? dataDir
@@ -619,6 +655,14 @@ export function createAppServer({
     });
     return storePromise;
   };
+  let authPromise = null;
+  const getAuth = () => (authPromise ||= getStore().then((store) => openAuth(store, {
+    config: authConfig,
+    ...(authNow && { now: authNow }),
+  })).catch((e) => {
+    authPromise = null;
+    throw e;
+  }));
   let rebalancesPromise = null;
   const getRebalances = () => (rebalancesPromise ||= getStore().then((store) => openRebalances(store, {
     ...(rebalanceFetchRaw && { fetchRawFn: rebalanceFetchRaw }),
@@ -752,6 +796,57 @@ export function createAppServer({
           }
         }
       }
+      const auth = await getAuth();
+      if (req.method === 'GET' && url.pathname === '/api/auth/status') {
+        return send(res, 200, auth.status(req, { publicHosts: activePublicHosts, cfAccess: Boolean(accessVerifier) }));
+      }
+      if (req.method === 'POST' && url.pathname === '/api/auth/login') {
+        const body = await readJson(req);
+        const r = auth.login(req, { password: body.password, remember: body.remember !== false });
+        return send(res, 200, { ok: true, redirect: safeNextPath(body.next), session: r.session }, undefined, r.cookie ? { 'Set-Cookie': r.cookie } : {});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
+        const r = auth.logout(req);
+        return send(res, 200, { ok: true }, undefined, r.cookie ? { 'Set-Cookie': r.cookie } : {});
+      }
+      let authSession = null;
+      if (auth.isEnabled()) {
+        const publicGet = req.method === 'GET' && AUTH_PUBLIC_GET.has(url.pathname);
+        const mcpAuthed = url.pathname === '/mcp' && (Boolean(keyAuth) || Boolean(accessVerifier));
+        if (!publicGet && !mcpAuthed) {
+          authSession = auth.verifyRequest(req);
+          if (!authSession) {
+            if (req.method === 'GET' && HTML_NAV_ROUTES.has(url.pathname)) {
+              const next = `${url.pathname}${url.search || ''}`;
+              return send(res, 302, '', 'text/plain; charset=utf-8', { Location: `/login?next=${encodeURIComponent(next)}` });
+            }
+            return send(res, 401, { error: 'Authentication required.', authRequired: true });
+          }
+          if (authSession.renewCookie) res.setHeader('Set-Cookie', authSession.renewCookie);
+        }
+      }
+      if (req.method === 'POST' && url.pathname === '/api/auth/password') {
+        const body = await readJson(req);
+        const r = auth.setPassword(req, { currentPassword: body.currentPassword, newPassword: body.newPassword, disable: Boolean(body.disable) });
+        const st = {
+          ...auth.status(req, { publicHosts: activePublicHosts, cfAccess: Boolean(accessVerifier) }),
+          authenticated: true,
+          session: r.session || null,
+          sessions: r.enabled ? auth.listSessions(r.session?.id) : [],
+        };
+        return send(res, 200, { ok: true, enabled: r.enabled, status: st }, undefined, r.cookie ? { 'Set-Cookie': r.cookie } : {});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/auth/sessions/revoke') {
+        const body = await readJson(req);
+        const r = auth.revokeSession(req, { id: body.id, others: Boolean(body.others), all: Boolean(body.all) });
+        return send(
+          res,
+          200,
+          { ok: true, signedOut: r.signedOut, sessions: r.signedOut ? [] : auth.listSessions(authSession?.id) },
+          undefined,
+          r.cookie ? { 'Set-Cookie': r.cookie } : {},
+        );
+      }
       if (url.pathname === '/mcp') {
         if (req.method !== 'POST') return send(res, 405, { error: 'MCP server expects POST.' }, undefined, { Allow: 'POST' });
         let body;
@@ -845,7 +940,15 @@ export function createAppServer({
       }
       return send(res, 404, { error: 'Not found' });
     } catch (e) {
-      return send(res, e.status === 409 ? 409 : 400, { error: e.message, ...(e.status === 409 && { conflict: true }) });
+      const code = Number.isInteger(e.status) && e.status >= 400 && e.status < 600 ? e.status : 400;
+      const extraHeaders = e.retryAfter ? { 'Retry-After': String(e.retryAfter) } : {};
+      return send(
+        res,
+        code,
+        { error: e.message, ...(code === 409 && { conflict: true }), ...(e.retryAfter && { retryAfter: e.retryAfter }) },
+        undefined,
+        extraHeaders,
+      );
     }
   });
   server.on('close', () => {
@@ -853,6 +956,7 @@ export function createAppServer({
     storePromise?.then((s) => s.close()).catch(() => {});
   });
   server.patrimoineStore = getStore;
+  server.patrimoineAuth = getAuth;
   server.patrimoineRebalances = getRebalances;
   server.patrimoineAlerts = getAlerts;
   server.notify = notify;
@@ -916,7 +1020,7 @@ function main() {
   if (!isLoopback(host) && !allowNonLoopback) {
     console.error(
       `Refusing to bind ${host}: Wealth Lens binds to loopback (${LOOPBACK_HOSTS.join(', ')}) by default. ` +
-        'Set ALLOW_NON_LOOPBACK=true only inside a private container behind an authenticated tunnel (e.g. Cloudflare Tunnel + Access).',
+        'Set ALLOW_NON_LOOPBACK=true only inside a private container behind HTTPS (reverse proxy or Cloudflare Tunnel).',
     );
     process.exit(1);
   }
@@ -935,8 +1039,20 @@ function main() {
     });
     startLensSchedule(server.patrimoineLens);
   }
-  server.listen(port, host, () => {
+  server.listen(port, host, async () => {
     console.log(`Wealth Lens listening on http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
+    try {
+      const auth = await server.patrimoineAuth();
+      if (auth.isExposedWithoutAuth({ publicHosts: PUBLIC_HOSTS, cfAccess: Boolean(accessConfigFromEnv()) })) {
+        console.warn(
+          '[SECURITY WARNING] PUBLIC_HOSTS is set without built-in password authentication or Cloudflare Access. ' +
+            'Set WEALTH_LENS_PASSWORD (or WEALTH_LENS_PASSWORD_HASH) in your environment, or configure a password in Settings -> Security. ' +
+            'If you protect this instance with an external SSO proxy (Tailscale, Authelia, Authentik), set WEALTH_LENS_AUTH=none to silence this warning.',
+        );
+      }
+    } catch (e) {
+      console.error(`Auth initialization error: ${e.message}`);
+    }
   });
 }
 

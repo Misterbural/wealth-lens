@@ -1727,3 +1727,73 @@ test('Wealth Lens : 0-profile onboarding on Desktop (/) and Mobile (/app)', asyn
     fs.rmSync(emptyDir, { recursive: true, force: true });
   }
 });
+
+test('Wealth Lens : Built-in password auth (onboarding lock, /login, Desktop & Mobile sessions, sign-out)', async () => {
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wealth-lens-auth-'));
+  const prevPeople = process.env.PATRIMOINE_PEOPLE;
+  delete process.env.PATRIMOINE_PEOPLE;
+  const authServer = createAppServer({ patrimoineDb: path.join(authDir, 'auth.db') });
+  let authBase;
+  try {
+    await new Promise((r) => authServer.listen(0, '127.0.0.1', r));
+    authBase = `http://127.0.0.1:${authServer.address().port}`;
+
+    const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'dark', locale: 'en-US' });
+    await ctx.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    const page = await ctx.newPage();
+    const errs = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    try {
+      // 1. Desktop onboarding with optional password enabled
+      await page.goto(`${authBase}/`);
+      await page.waitForSelector('#onboarding-name', { state: 'visible', timeout: 10000 });
+      await page.fill('#onboarding-name', 'Sam');
+      await page.check('#onboarding-protect');
+      await page.waitForSelector('#onboarding-pw', { state: 'visible' });
+      await page.fill('#onboarding-pw', 'wealth-lens-secret');
+      await page.fill('#onboarding-pw-confirm', 'wealth-lens-secret');
+      await page.click('#onboarding-create-form button[type="submit"]');
+      await page.waitForSelector('#hero-total', { state: 'visible', timeout: 10000 });
+
+      // Topbar Sign-out button is visible now that password protection is active
+      await page.waitForSelector('#logout-btn', { state: 'visible' });
+
+      // 2. Settings -> Security shows active badge and current session
+      await page.click('#tabs [data-group="reglages"]');
+      await page.waitForSelector('#security-card .auth-session-row', { state: 'visible', timeout: 10000 });
+      assert.match(await page.locator('#security-card').innerText(), /Password protection active/i);
+      assert.match(await page.locator('#security-card').innerText(), /This device/i);
+
+      // 3. Sign out -> lands on /login, and navigating to / redirects back to /login?next=%2F
+      await page.click('#logout-btn');
+      await page.waitForURL('**/login**', { timeout: 10000 });
+      await page.goto(`${authBase}/`);
+      await page.waitForURL('**/login?next=%2F', { timeout: 10000 });
+
+      // 4. Wrong password displays error; correct password unlocks Desktop
+      await page.fill('#login-password', 'wrong-pass-999');
+      await page.click('#login-submit');
+      await page.waitForSelector('#login-err', { state: 'visible', timeout: 10000 });
+      await page.fill('#login-password', 'wealth-lens-secret');
+      await page.click('#login-submit');
+      await page.waitForSelector('#hero-total', { state: 'visible', timeout: 10000 });
+
+      // 5. Same session cookie unlocks Mobile (/app) and Settings -> Security sheet
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`${authBase}/app#reglages`);
+      await page.waitForSelector('[data-rg-open="security"]', { state: 'visible', timeout: 10000 });
+      await page.click('[data-rg-open="security"]');
+      await page.waitForSelector('[data-m-auth-signout]', { state: 'visible', timeout: 10000 });
+      await page.click('[data-m-auth-signout]');
+      await page.waitForURL('**/login?next=/app', { timeout: 10000 });
+      assert.deepEqual(errs, []);
+    } finally {
+      await ctx.close();
+    }
+  } finally {
+    if (prevPeople !== undefined) process.env.PATRIMOINE_PEOPLE = prevPeople;
+    await new Promise((r) => authServer.close(r));
+    fs.rmSync(authDir, { recursive: true, force: true });
+  }
+});
+

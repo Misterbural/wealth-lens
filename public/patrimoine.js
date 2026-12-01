@@ -20,6 +20,7 @@ import { initBank } from '/patrimoine-bank-ui.js';
 import { initBudget } from '/patrimoine-budget.js';
 import { initIndicators } from '/patrimoine-indicators-ui.js';
 import { initMcpUi } from '/patrimoine-mcp-ui.js';
+import { initAuthUi } from '/patrimoine-auth-ui.js';
 import { askConfirm, confirmDelete } from '/confirm-dialog.js';
 import { allocLines, parisDate, EURO_FUND_RE, repartitionLabel, looksLikeCurrentAccount, isValueClass, bondSleeve, BOND_SLEEVES, isClosedLine, isLongTerm, kindBase, linkToGoal, monthsBetween, normalizeScope, SCOPES, sortPocketsByClass } from '/patrimoine-model.js';
 import { describeRequired, goalAllocation, goalAllocationAdvice, goalsOverview, requiredReturn } from '/patrimoine-goals.js';
@@ -137,6 +138,12 @@ const indicatorsUi = initIndicators({
 });
 
 const mcpUi = initMcpUi({ person: () => state.person });
+const authUi = initAuthUi({
+  gotoSecurity: () => {
+    showTab('reglages');
+    $('#security-section')?.scrollIntoView({ behavior: 'smooth' });
+  },
+});
 
 const backtestUi = setupBacktest({
   state,
@@ -168,6 +175,10 @@ const historyImportUi = setupHistoryImport({
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.authRequired) {
+    location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`);
+    throw Object.assign(new Error(data.error || 'Authentication required.'), { status: 401, authRequired: true });
+  }
   if (!res.ok) throw Object.assign(new Error(data.error || `Erreur ${res.status}`), { status: res.status });
   rememberSettings(data);
   return data;
@@ -2805,7 +2816,7 @@ const RENDER = {
   'budget-abos': () => budgetUi.render('budget-abos'),
   'budget-envelopes': () => budgetUi.render('budget-envelopes'),
   'budget-rules': () => budgetUi.render('budget-rules'),
-  reglages: () => (renderProfilesCard(), indicatorsUi.renderProfileCard(), alertsUi.renderCard(), bankUi.renderCard(), renderWidgetCard(), mcpUi.renderCard()),
+  reglages: () => (authUi.renderCard(), renderProfilesCard(), indicatorsUi.renderProfileCard(), alertsUi.renderCard(), bankUi.renderCard(), renderWidgetCard(), mcpUi.renderCard()),
 };
 
 const GROUPS = {
@@ -3489,16 +3500,45 @@ document.addEventListener('click', async (e) => {
   }
 });
 
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'onboarding-protect') {
+    const on = e.target.checked;
+    const fields = $('#onboarding-auth-fields');
+    if (fields) fields.hidden = !on;
+    if ($('#onboarding-pw')) $('#onboarding-pw').required = on;
+    if ($('#onboarding-pw-confirm')) $('#onboarding-pw-confirm').required = on;
+    if (on) $('#onboarding-pw')?.focus();
+  }
+});
+
 document.addEventListener('submit', async (e) => {
   if (e.target.id === 'onboarding-create-form') {
     e.preventDefault();
     const name = $('#onboarding-name').value.trim();
     if (!name) return;
+    const protect = Boolean($('#onboarding-protect')?.checked);
+    const pw = $('#onboarding-pw')?.value || '';
+    const pwConfirm = $('#onboarding-pw-confirm')?.value || '';
+    if (protect) {
+      if (pw.length < 8) {
+        $('#onboarding-alert').innerHTML = `<div class="alert error">${esc(tr('Password must be at least 8 characters.', 'Le mot de passe doit contenir au moins 8 caractères.'))}</div>`;
+        return;
+      }
+      if (pw !== pwConfirm) {
+        $('#onboarding-alert').innerHTML = `<div class="alert error">${esc(tr('Passwords do not match.', 'Les mots de passe ne correspondent pas.'))}</div>`;
+        return;
+      }
+    }
     try {
+      if (protect) {
+        await api('/api/auth/password', { newPassword: pw });
+        await authUi.refresh();
+      }
       const r = await api('/api/patrimoine/people', { op: 'create', name });
       state.people = r.people;
       state.defaultPerson = r.defaultPerson;
       e.target.reset();
+      if ($('#onboarding-auth-fields')) $('#onboarding-auth-fields').hidden = true;
       await loadPerson(r.person.id);
     } catch (err) {
       $('#onboarding-alert').innerHTML = `<div class="alert error">${esc(err.message)}</div>`;
@@ -3684,7 +3724,11 @@ window.addEventListener('themechange', () => {
     applyStaticI18n();
     const lang = getLang();
     for (const r of $$('input[name="wl-lang"]')) r.checked = r.value === lang;
-    const [meta, catalog] = await Promise.all([api('/api/patrimoine'), api('/api/catalog').catch(() => ({ indices: [] }))]);
+    const [meta, catalog] = await Promise.all([
+      api('/api/patrimoine'),
+      api('/api/catalog').catch(() => ({ indices: [] })),
+      authUi.load(true).catch(() => null),
+    ]);
     state.people = meta.people || [];
     state.defaultPerson = meta.defaultPerson || null;
     state.androidPackage = meta.androidPackage || '';

@@ -56,7 +56,7 @@ claude mcp add --transport http wealth-lens https://wealth.example.com/mcp \
 For local-only development (loopback without auth):
 
 ```bash
-claude mcp add --transport http wealth-lens http://127.0.0.1:4173/mcp
+claude mcp add --transport http wealth-lens http://127.0.0.1:3000/mcp
 ```
 
 ### Claude Desktop (`claude_desktop_config.json`)

@@ -23,6 +23,10 @@ async function loadPeople() {
   } catch {}
   try {
     const res = await fetch('/api/patrimoine', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    if (res.status === 401) {
+      location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`);
+      return { people: [], defaultPerson: null, androidPackage: null };
+    }
     if (res.ok) {
       const d = await res.json();
       const list = Array.isArray(d?.people) ? d.people : [];
@@ -172,6 +176,10 @@ export async function api(path, body, { fresh = false } = {}) {
   }
   if (fresh && res.headers.get('X-Patrimoine-Copie')) throw Object.assign(new Error(tr('No connection.', 'Pas de connexion.')), { network: true });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.authRequired) {
+    location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`);
+    throw Object.assign(new Error(data.error || 'Authentication required.'), { status: 401, authRequired: true });
+  }
   if (!res.ok) throw Object.assign(new Error(data.error || `Error ${res.status}`), { status: res.status });
   if (data?.settings && typeof data.settings === 'object') settingsBase.set(data.settings, structuredClone(data.settings));
   return data;

@@ -65,7 +65,7 @@ The built APK will be at `android/app/build/outputs/apk/release/app-release.apk`
 
 ### Pairing the Android "Today" Widget
 
-1. Ensure `/api/widget` has a **Cloudflare Access Bypass** policy (see [Installation Guide](./installation.md#step-3--bypass-policies-for-special-endpoints)). The endpoint is authenticated independently by a 256-bit `X-Widget-Key` header and returns percentages only.
+1. If you use **Cloudflare Access**, ensure `/api/widget` has a Bypass policy (see [Installation Guide](./installation.md#option-c--cloudflare-access-optional-zero-trust-sso-alternative-or-second-layer)). If you use Wealth Lens's **built-in password authentication**, `/api/widget` works out of the box with no extra rule — it authenticates independently via its 256-bit `X-Widget-Key` header and returns percentages only.
 2. Long-press your Android home screen → **Widgets → Wealth Lens → Today**.
 3. Open Wealth Lens on your phone → **Settings → Mobile widget → Pair widget**.
 4. Android opens `wealth-lens-widget://link?k=...`, stores the key locally, and displays **"Widget paired"**.

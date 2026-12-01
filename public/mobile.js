@@ -51,6 +51,20 @@ function renderOnboarding() {
         <label class="field first">${esc(tr('Profile name', 'Nom du profil'))}
           <input id="m-onb-name" name="name" placeholder="${esc(tr('e.g. Alex, Personal…', 'Ex. Alex, Personnel…'))}" required autocomplete="off">
         </label>
+        <div id="m-onb-auth-wrap" style="margin:10px 0 12px" hidden>
+          <label class="switch-row" style="padding:6px 0">
+            <span><small>${esc(tr('Protect this instance with a password (optional)', 'Protéger cette instance par mot de passe (optionnel)'))}</small></span>
+            <input type="checkbox" class="switch" id="m-onb-protect">
+          </label>
+          <div id="m-onb-auth-fields" hidden>
+            <label class="field">${esc(tr('Password (min 8 chars)', 'Mot de passe (8 car. min.)'))}
+              <input type="password" id="m-onb-pw" autocomplete="new-password" minlength="8">
+            </label>
+            <label class="field">${esc(tr('Confirm password', 'Confirmer le mot de passe'))}
+              <input type="password" id="m-onb-pw-confirm" autocomplete="new-password" minlength="8">
+            </label>
+          </div>
+        </div>
         <button type="submit" class="btn block primary" id="m-onb-submit">${esc(tr('Create my first profile', 'Créer mon premier profil'))}</button>
       </form>
       <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
@@ -60,15 +74,51 @@ function renderOnboarding() {
     </div>
   </section>`;
 
+  fetch('/api/auth/status', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((st) => {
+      const wrap = $('#m-onb-auth-wrap');
+      if (wrap && st && !st.enabled) wrap.hidden = false;
+    })
+    .catch(() => {});
+
+  $('#m-onb-protect')?.addEventListener('change', (e) => {
+    const on = e.target.checked;
+    const fields = $('#m-onb-auth-fields');
+    if (fields) fields.hidden = !on;
+    if ($('#m-onb-pw')) $('#m-onb-pw').required = on;
+    if ($('#m-onb-pw-confirm')) $('#m-onb-pw-confirm').required = on;
+  });
+
   $('#m-onb-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = $('#m-onb-name')?.value.trim();
     const btn = $('#m-onb-submit');
     const err = $('#m-onb-err');
     if (!name) return;
+    const protect = Boolean($('#m-onb-protect')?.checked);
+    const pw = $('#m-onb-pw')?.value || '';
+    const pwConfirm = $('#m-onb-pw-confirm')?.value || '';
+    if (protect) {
+      if (pw.length < 8) {
+        if (err) {
+          err.textContent = tr('Password must be at least 8 characters.', 'Le mot de passe doit contenir au moins 8 caractères.');
+          err.hidden = false;
+        }
+        return;
+      }
+      if (pw !== pwConfirm) {
+        if (err) {
+          err.textContent = tr('Passwords do not match.', 'Les mots de passe ne correspondent pas.');
+          err.hidden = false;
+        }
+        return;
+      }
+    }
     if (btn) btn.disabled = true;
     if (err) err.hidden = true;
     try {
+      if (protect) await api('/api/auth/password', { newPassword: pw });
       await api('/api/patrimoine/people', { op: 'create', name });
       clearPeopleCache();
       location.reload();

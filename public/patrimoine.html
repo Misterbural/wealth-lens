@@ -35,6 +35,10 @@
         <svg class="icon-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z"/></svg>
         <svg class="icon-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3.05 3.05l1.06 1.06M11.89 11.89l1.06 1.06M3.05 12.95l1.06-1.06M11.89 4.11l1.06-1.06"/></svg>
       </button>
+      <button type="button" class="auth-logout-btn" id="logout-btn" hidden data-i18n-title="signOut" title="Sign out">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 17H4.5A1.5 1.5 0 0 1 3 15.5v-11A1.5 1.5 0 0 1 4.5 3h3"/><path d="M13 14l4-4-4-4"/><path d="M17 10H8"/></svg>
+        <span data-i18n="signOut">Sign out</span>
+      </button>
     </div>
   </div>
 </header>
@@ -53,6 +57,20 @@
         <label><span data-i18n="profileNameLabel">Profile name</span>
           <input id="onboarding-name" data-i18n-placeholder="profileNamePlaceholder" placeholder="e.g. Alex, Personal, Family…" maxlength="80" required autofocus>
         </label>
+        <div id="onboarding-auth-wrap" class="onboarding-auth-wrap">
+          <label class="onboarding-auth-toggle">
+            <input type="checkbox" id="onboarding-protect">
+            <span data-i18n="onboardingProtectToggle">Protect this instance with a password (optional)</span>
+          </label>
+          <div id="onboarding-auth-fields" class="onboarding-auth-fields" hidden>
+            <label><span data-i18n="onboardingPasswordLabel">Password (min 8 characters)</span>
+              <input type="password" id="onboarding-pw" autocomplete="new-password" minlength="8">
+            </label>
+            <label><span data-i18n="onboardingConfirmLabel">Confirm password</span>
+              <input type="password" id="onboarding-pw-confirm" autocomplete="new-password" minlength="8">
+            </label>
+          </div>
+        </div>
         <button type="submit" class="btn-primary" data-i18n="createProfileBtn">Create profile &amp; start</button>
       </form>
     </div>
@@ -66,6 +84,7 @@
 
 <main class="page" id="app-main">
   <h1 class="sr-only">Wealth Lens</h1>
+  <div id="auth-warning-banner" class="auth-warn-banner" hidden></div>
   <div id="page-alert"></div>
   <div class="pat-bar">
     <nav class="tabs" id="tabs" role="tablist" aria-label="Sections">
@@ -396,6 +415,10 @@
 
   <!-- Settings -->
   <section id="tab-reglages" class="tab-panel" hidden>
+    <div class="card" id="security-section">
+      <h2><span data-i18n="securityTitle">Security &amp; Password</span> <span class="muted" data-i18n="securitySub">Master password &amp; persistent sessions (no Cloudflare Access required)</span></h2>
+      <div id="security-card"></div>
+    </div>
     <div class="card" id="profiles-section">
       <h2><span data-i18n="profilesTitle">Profiles</span> <span class="muted" data-i18n="profilesSub">Each profile is an independent net worth &amp; budget workspace.</span></h2>
       <div id="profiles-card"></div>

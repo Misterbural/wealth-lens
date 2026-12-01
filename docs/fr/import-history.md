@@ -116,7 +116,7 @@ Finary ne propose pas toujours de bouton d’export CSV direct pour la courbe hi
 Vous pouvez également injecter votre historique depuis un script :
 
 ```bash
-curl -X POST http://127.0.0.1:4173/api/patrimoine/<id-profil>/import-history \
+curl -X POST http://127.0.0.1:3000/api/patrimoine/<id-profil>/import-history \
   -H 'Content-Type: application/json' \
   -d '{
     "text": "date,total,invested\n2024-01-31,50000,38000\n2024-02-29,52500,40000",

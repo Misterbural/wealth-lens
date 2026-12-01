@@ -27,6 +27,7 @@ import { describeSource, fetchHoldings, fetchRaw } from './sources.js';
 import { importPdf, updateFunds } from './fund-update.js';
 import { alertMarkdown, checkRebalances, loadSnapshotOf, rebalanceDetail } from './rebalances.js';
 import { updateBacktestData } from './backtest-data.js';
+import { hashPassword } from './auth.js';
 
 const fmtEuro = (v) => `${v.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 const fmtPct = (v, d = 3) => `${v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d })} %`;
@@ -310,17 +311,39 @@ async function cmdBacktestData(args) {
   if (results.some((r) => r.status === 'error' && ['msci_world', 'eur_rate'].includes(r.id))) process.exitCode = 1;
 }
 
+async function cmdHashPassword(args) {
+  let pw = args[0];
+  if (!pw && !process.stdin.isTTY) {
+    const chunks = [];
+    for await (const c of process.stdin) chunks.push(c);
+    pw = Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
+  }
+  if (!pw) {
+    throw new Error('Usage: node src/cli.js hash-password <password> (or pipe via stdin)');
+  }
+  console.log(hashPassword(pw));
+}
+
 async function main() {
   const [command, ...args] = process.argv.slice(2);
-  const commands = { list: cmdList, check: cmdCheck, compute: cmdCompute, reference: cmdReference, 'update-funds': cmdUpdateFunds, rebalances: cmdRebalances, 'backtest-data': cmdBacktestData };
+  const commands = {
+    list: cmdList,
+    check: cmdCheck,
+    compute: cmdCompute,
+    reference: cmdReference,
+    'update-funds': cmdUpdateFunds,
+    rebalances: cmdRebalances,
+    'backtest-data': cmdBacktestData,
+    'hash-password': cmdHashPassword,
+  };
   if (!commands[command]) {
-    console.log('Commandes : list | check [indice…] | compute INDICE=MONTANT… [--percent --total N --top N --all --csv f --benchmark INDICE] | reference [fichier…] | update-funds [--dry-run] [--pdf FONDS=fichier.pdf] | rebalances [--dry-run] [--cache dossier]');
+    console.log('Commands: list | check [index…] | compute INDEX=AMOUNT… | reference [file…] | update-funds | rebalances | backtest-data | hash-password <password>');
     process.exit(command ? 1 : 0);
   }
   await commands[command](args);
 }
 
 main().catch((e) => {
-  console.error(`Erreur : ${e.message}`);
+  console.error(`Error: ${e.message}`);
   process.exit(1);
 });

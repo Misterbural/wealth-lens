@@ -103,11 +103,9 @@ docker compose up -d
 Open **http://localhost:3000** (Desktop) or **http://localhost:3000/app** (Mobile). On first launch with an empty database, Wealth Lens walks you through creating your first profile or importing an existing JSON backup.
 
 > [!TIP]
-> Want to expose your instance securely from anywhere with zero open router ports? Set `CLOUDFLARE_TUNNEL_TOKEN` in `.env` and run:
-> ```bash
-> docker compose --profile cloudflare up -d
-> ```
-> See the full [Installation & Self-Hosting Guide](./docs/installation.md) for Cloudflare Tunnel, Cloudflare Access JWT verification, R2 backups, and an **AI-assisted setup prompt** you can paste directly into Claude or ChatGPT.
+> **Built-in authentication included** — On `localhost`, you can test immediately with zero login friction and optionally enable a master password right from the onboarding screen or **Settings → Security**. When exposing externally (behind Caddy, Nginx, Traefik, or a Cloudflare Tunnel), set `WEALTH_LENS_PASSWORD` (or `WEALTH_LENS_PASSWORD_HASH`) in `.env` so the instance is locked from boot with persistent 30-day `HttpOnly` sessions — **no Cloudflare Access required** (though Cloudflare Tunnel & Access remain fully supported as optional layers).
+>
+> See the full [Installation & Self-Hosting Guide](./docs/installation.md) for reverse proxies, Cloudflare Tunnel/Access, R2 backups, and an **AI-assisted setup prompt** you can paste directly into Claude or ChatGPT.
 
 ### Option 2 — Bare-Metal Node.js 22
 
@@ -130,7 +128,7 @@ All detailed setup and operational guides are available in both English and Fren
 
 | Guide | English | Français | What it covers |
 | :--- | :--- | :--- | :--- |
-| **Installation & Self-Hosting** | [docs/installation.md](./docs/installation.md) | [docs/fr/installation.md](./docs/fr/installation.md) | Docker Compose, bare-metal Node.js 22 + `systemd`, **AI-assisted install prompt**, Cloudflare Tunnel & Access, automated R2 SQLite backups, Enable Banking (PSD2), SMTP, Web Push, and full `.env` reference. |
+| **Installation & Self-Hosting** | [docs/installation.md](./docs/installation.md) | [docs/fr/installation.md](./docs/fr/installation.md) | Docker Compose, bare-metal Node.js 22 + `systemd`, **built-in password auth & sessions**, **AI-assisted install prompt**, reverse proxies / Cloudflare Tunnel & Access, automated R2 SQLite backups, Enable Banking (PSD2), SMTP, Web Push, and full `.env` reference. |
 | **AI Integration (MCP)** | [docs/mcp.md](./docs/mcp.md) | [docs/fr/mcp.md](./docs/fr/mcp.md) | Connect Claude Code, Claude Desktop, or Claude.ai to `/mcp`, scoped `wlm_` Bearer keys, Cloudflare Access auth, double-lock write scopes, and the complete tool reference. |
 | **Mobile Apps & Widgets** | [docs/mobile.md](./docs/mobile.md) | [docs/fr/mobile.md](./docs/fr/mobile.md) | Building & installing the Android APK + Home-Screen **Today** widget (GitHub Actions or local Gradle SDK), iOS Safari PWA, and the experimental native iOS SwiftUI + WidgetKit app. |
 | **Importing Wealth History** | [docs/import-history.md](./docs/import-history.md) | [docs/fr/import-history.md](./docs/fr/import-history.md) | How the wealth curve merges `history` and `points` in `src/patrimoine-model.js`, supported CSV/JSON formats, and step-by-step instructions to recreate your curve from **Finary**, spreadsheets, or HTTP API. |
@@ -166,18 +164,21 @@ Wealth Lens runs natively on mobile browsers via `/app`, and also ships companio
 ## Architecture & Security
 
 - **Runtime:** Pure ESM Node.js >= 22.13 (`node:http`, `node:sqlite`), zero frontend build step, zero external database server.
-- **Security defaults:** Binds to `127.0.0.1` only unless `ALLOW_NON_LOOPBACK=true`, blocks DNS rebinding via strict `Host` validation (`PUBLIC_HOSTS`), enforces same-origin CSRF checks on mutations, supports defense-in-depth Cloudflare Access JWT verification (`CF_ACCESS_*`), sanitizes uploaded custom SVG logos, and keeps all private data outside the repository.
+- **Built-in Auth & Security defaults:** Optional master password (`scrypt` + per-IP brute-force throttling + sliding 30-day `HttpOnly` SQLite sessions with multi-device revocation), strict `127.0.0.1` loopback bind unless `ALLOW_NON_LOOPBACK=true`, anti-DNS rebinding `Host` validation (`PUBLIC_HOSTS`), same-origin CSRF checks, optional Cloudflare Access JWT verification (`CF_ACCESS_*`), sanitized SVG logo uploads, and all private data stored outside the repository.
 - **Built-in Scheduler:** Runs closing quote refreshes, weekday net-worth snapshots, threshold alerts, monthly email digests, PSD2 bank syncs, daily MSCI rebalance checks, weekly backtest dataset refreshes, and daily active-fund refreshes automatically inside the Node process.
 - **Backwards Compatibility:** Existing SQLite databases, JSON backups, `PATRIMOINE_*` environment variables, and `pdm_` MCP keys from legacy installations remain readable seamlessly.
 
 ### Development & Testing
 
 ```bash
-# Run unit & integration tests (340 tests)
+# Run unit & integration tests (344 tests)
 npm test
 
-# Run headless Chromium desktop & mobile E2E suite (19 tests)
+# Run headless Chromium desktop & mobile E2E suite (20 tests)
 CHROME_PATH=/usr/bin/google-chrome npm run test:app
+
+# Generate a scrypt password hash for WEALTH_LENS_PASSWORD_HASH
+node src/cli.js hash-password "your-strong-password"
 
 # Regenerate dark-mode README screenshots in docs/screenshots/
 CHROME_PATH=/usr/bin/google-chrome npm run screenshots

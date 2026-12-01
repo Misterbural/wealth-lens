@@ -21,6 +21,7 @@ const local = {
   customLogos: null, customLogosLoaded: false, logoMsg: '', logoBusy: false,
   profilesBusy: false, profilesErr: '',
   mcp: null, mcpError: '', mcpBusy: false, mcpToken: null,
+  auth: null, authError: '', authOk: '', authBusy: false,
 };
 
 // ------------------------------------------------------------------ page
@@ -36,6 +37,7 @@ const ICON = (d) => `<svg viewBox="0 0 22 22">${d}</svg>`;
 export function render() {
   if (!local.bank && !local.bankError) loadBank();
   if (!local.pushLoaded) loadPush();
+  if (!local.auth && !local.authError) loadAuth();
   const own = PERSON === DEFAULT_PERSON;
   if (own && !local.report) loadReport();
   if (own && !local.widget) loadWidget();
@@ -54,8 +56,19 @@ export function render() {
   ].filter(Boolean).join(' · ') || tr('Tax rate, income, safety net', 'TMI, revenus, matelas de sécurité');
   const r = local.report;
   const profilesSub = `${PEOPLE.length} ${tr(PEOPLE.length > 1 ? 'profiles' : 'profile', PEOPLE.length > 1 ? 'profils' : 'profil')} · ${esc(PERSON_NAME || '—')}`;
+  const au = local.auth;
+  const authSub = !au ? t('loading') : au.enabled
+    ? (au.source === 'env' ? tr('Locked via server .env', 'Verrouillé via .env serveur') : tr(`Password active · ${(au.sessions || []).length} session(s)`, `Mot de passe actif · ${(au.sessions || []).length} session(s)`))
+    : au.cfAccess ? tr('Protected by Cloudflare Access', 'Protégé par Cloudflare Access')
+      : au.exposedWithoutAuth ? tr('Warning: exposed without password', 'Attention : exposé sans mot de passe')
+        : tr('Open (local access)', 'Ouvert (accès local)');
 
   $('#main').innerHTML = `<section class="screen">
+    ${au?.exposedWithoutAuth ? `<div class="card" style="border-color:rgba(217,119,6,.55);margin-bottom:14px">
+      <p class="small"><b>${esc(tr('Instance exposed without password', 'Instance exposée sans mot de passe'))}</b></p>
+      <p class="note" style="margin-top:4px">${esc(tr('PUBLIC_HOSTS is set without built-in password or Cloudflare Access.', 'PUBLIC_HOSTS est défini sans mot de passe intégré ni Cloudflare Access.'))}</p>
+      <button type="button" class="btn block primary" style="margin-top:8px" data-rg-open="security">${esc(tr('Set a password', 'Définir un mot de passe'))}</button>
+    </div>` : ''}
     <h2>${esc(tr('Appearance', 'Apparence'))}</h2>
     <div class="card">
       <div class="field first">${esc(tr('Theme', 'Thème'))}${seg('data-theme-set', [['auto', tr('System', 'Système')], ['light', tr('Light', 'Clair')], ['dark', tr('Dark', 'Sombre')]], themeChoice())}</div>
@@ -70,6 +83,7 @@ export function render() {
     ${bankCard()}
     <h2>${esc(tr('Tracking & Integrations', 'Suivi'))}</h2>
     <div class="menu card flush">
+      ${row('security', esc(tr('Security & Password', 'Sécurité & Mot de passe')), esc(authSub), ICON('<rect x="4" y="10" width="14" height="9" rx="2"/><path d="M7 10V7a4 4 0 0 1 8 0v3"/>'))}
       ${row('bank', esc(tr('Bank accounts', 'Comptes bancaires')), esc(bankSub), ICON('<rect x="3" y="8" width="16" height="10" rx="1.5"/><path d="M2 8l9-5 9 5"/><path d="M7 11v4M11 11v4M15 11v4"/>'))}
       ${row('push', esc(tr('Notifications', 'Notifications')), local.push.subscribed ? esc(tr('Enabled on this device', 'Activées sur ce téléphone')) : esc(tr('Disabled on this device', 'Désactivées sur ce téléphone')), ICON('<path d="M6 9a5 5 0 0 1 10 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M9.5 18a1.6 1.6 0 0 0 3 0"/>'))}
       ${own ? row('report', esc(tr('Monthly email report', 'Bilan mensuel par email')), !r ? t('loading') : !r.configured ? esc(tr('SMTP not configured', 'Envoi non configuré')) : r.enabled ? `${tr('1st of each month', 'Le 1<sup>er</sup> du mois')} · ${esc(r.to)}` : esc(tr('Disabled', 'Désactivé')), ICON('<rect x="3" y="5" width="16" height="12" rx="2"/><path d="M3 7l8 5 8-5"/>')) : ''}
@@ -599,10 +613,101 @@ function mcpSheet() {
     ${(s.audit || []).length ? `<h3 class="sub-h">${esc(tr('Recent audit', 'Audit récent'))} (${s.audit.length})</h3>${s.audit.slice(0, 8).map((a) => `<div class="srow"><span><code>${esc(a.tool)}</code><small class="muted"> · ${dateTime(a.ts)}</small></span><b class="${a.ok ? 'pos' : 'neg'}">${a.ok ? 'OK' : esc(tr('Denied', 'Refusé'))}</b></div>`).join('')}` : ''}`;
 }
 
+// ------------------------------------------------------------------ security & password
+
+async function loadAuth() {
+  try {
+    local.auth = await api('/api/auth/status', undefined, { fresh: true });
+    local.authError = '';
+  } catch (e) {
+    local.authError = e.message;
+  }
+  if (state.tab === 'reglages') hooks.render();
+  refreshSheet();
+}
+
+async function authRun(fn) {
+  local.authBusy = true;
+  local.authError = '';
+  local.authOk = '';
+  refreshSheet();
+  try {
+    await fn();
+  } catch (e) {
+    local.authError = e.message;
+  }
+  local.authBusy = false;
+  refreshSheet();
+  if (state.tab === 'reglages') hooks.render();
+}
+
+async function signOutMobile() {
+  try {
+    clearPeopleCache();
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('patrimoine-app-data-')) localStorage.removeItem(k);
+    }
+  } catch {}
+  try {
+    navigator.serviceWorker?.controller?.postMessage({ type: 'logout' });
+  } catch {}
+  try {
+    await api('/api/auth/logout', {});
+  } catch {}
+  location.replace('/login?next=/app');
+}
+
+function securitySheet() {
+  const s = local.auth;
+  if (!s && !local.authError) {
+    loadAuth();
+    return `<h3>${esc(tr('Security & Password', 'Sécurité & Mot de passe'))}</h3><p class="empty">${esc(t('loading'))}</p>`;
+  }
+  if (!s) return `<h3>${esc(tr('Security & Password', 'Sécurité & Mot de passe'))}</h3><p class="errmsg">${esc(local.authError)}</p>`;
+  const busy = local.authBusy ? 'disabled' : '';
+  const sessions = Array.isArray(s.sessions) ? s.sessions : [];
+  const hasOthers = sessions.some((x) => !x.current);
+
+  let pwBlock = '';
+  if (!s.enabled) {
+    pwBlock = `<p class="note">${esc(tr(
+      'Lock Wealth Lens with a master password (scrypt-hashed in SQLite) and persistent HttpOnly session cookies.',
+      'Verrouillez Wealth Lens avec un mot de passe maître (haché scrypt en SQLite) et des sessions persistantes HttpOnly.',
+    ))}</p>
+      <label class="field first">${esc(tr('New password (min 8 chars)', 'Nouveau mot de passe (8 car. min.)'))}<input type="password" id="m-auth-new" autocomplete="new-password" minlength="8" ${busy}></label>
+      <label class="field">${esc(tr('Confirm password', 'Confirmer le mot de passe'))}<input type="password" id="m-auth-confirm" autocomplete="new-password" minlength="8" ${busy}></label>
+      <button type="button" class="btn block primary" data-auth-enable ${busy}>${esc(tr('Enable password', 'Activer le mot de passe'))}</button>`;
+  } else if (s.source === 'env') {
+    pwBlock = `<p class="note">${esc(tr(
+      'Password is managed on the server via WEALTH_LENS_PASSWORD / WEALTH_LENS_PASSWORD_HASH.',
+      'Le mot de passe est géré sur le serveur via WEALTH_LENS_PASSWORD / WEALTH_LENS_PASSWORD_HASH.',
+    ))}</p>`;
+  } else {
+    pwBlock = `<h3 class="sub-h">${esc(tr('Change password', 'Changer le mot de passe'))}</h3>
+      <label class="field first">${esc(tr('Current password', 'Mot de passe actuel'))}<input type="password" id="m-auth-cur" autocomplete="current-password" ${busy}></label>
+      <label class="field">${esc(tr('New password (min 8 chars)', 'Nouveau mot de passe (8 car. min.)'))}<input type="password" id="m-auth-new" autocomplete="new-password" minlength="8" ${busy}></label>
+      <label class="field">${esc(tr('Confirm new password', 'Confirmer'))}<input type="password" id="m-auth-confirm" autocomplete="new-password" minlength="8" ${busy}></label>
+      <button type="button" class="btn block primary" data-auth-change ${busy}>${esc(tr('Update password', 'Mettre à jour'))}</button>
+      <button type="button" class="btn block ghost neg" style="margin-top:8px" data-auth-disable ${busy}>${esc(tr('Disable password protection', 'Désactiver le mot de passe'))}</button>`;
+  }
+
+  return `<h3>${esc(tr('Security & Password', 'Sécurité & Mot de passe'))}</h3>
+    ${local.authError ? `<p class="errmsg">${esc(local.authError)}</p>` : ''}
+    ${local.authOk ? `<p class="okmsg">${esc(local.authOk)}</p>` : ''}
+    ${pwBlock}
+    ${s.enabled ? `<h3 class="sub-h">${esc(tr(`Active sessions (${sessions.length})`, `Sessions actives (${sessions.length})`))}</h3>
+      ${sessions.map((sess) => `<div class="srow">
+        <span><b>${esc(sess.device)}</b>${sess.current ? ` <span class="badge">${esc(tr('This device', 'Cet appareil'))}</span>` : ''}<small class="muted"> · ${dateTime(sess.lastSeenAt)}</small></span>
+        ${sess.current ? '' : `<button type="button" class="link small neg" data-m-auth-revoke="${esc(sess.id)}" ${busy}>${esc(tr('Revoke', 'Révoquer'))}</button>`}
+      </div>`).join('')}
+      ${hasOthers ? `<button type="button" class="btn block" style="margin-top:10px" data-m-auth-revoke-others ${busy}>${esc(tr('Sign out other devices', 'Déconnecter les autres appareils'))}</button>` : ''}
+      <button type="button" class="btn block ghost neg" style="margin-top:8px" data-m-auth-signout ${busy}>${esc(tr('Sign out', 'Se déconnecter'))}</button>` : ''}`;
+}
+
 // ------------------------------------------------------------------ events
 
 const SHEETS = {
-  profiles: profilesSheet, bank: bankSheet, push: pushSheet, report: reportSheet,
+  security: securitySheet, profiles: profilesSheet, bank: bankSheet, push: pushSheet, report: reportSheet,
   thresholds: thresholdsSheet, accounts: accountsSheet, widget: widgetSheet, mcp: mcpSheet,
 };
 
@@ -616,8 +721,73 @@ document.addEventListener('click', (e) => {
       local.mcpToken = null;
       loadMcp();
     }
+    if (el.dataset.rgOpen === 'security') {
+      local.authError = '';
+      local.authOk = '';
+      loadAuth();
+    }
     if (el.dataset.rgOpen === 'profiles') local.profilesErr = '';
     return openSheet(SHEETS[el.dataset.rgOpen]);
+  }
+  // Security actions
+  if (el.hasAttribute('data-auth-enable')) {
+    const pw = $('#m-auth-new')?.value || '';
+    const cf = $('#m-auth-confirm')?.value || '';
+    if (pw !== cf) {
+      local.authError = tr('Passwords do not match.', 'Les mots de passe ne correspondent pas.');
+      return refreshSheet();
+    }
+    return authRun(async () => {
+      const r = await api('/api/auth/password', { newPassword: pw });
+      local.auth = r.status;
+      local.authOk = tr('Password protection enabled.', 'Mot de passe activé.');
+    });
+  }
+  if (el.hasAttribute('data-auth-change')) {
+    const cur = $('#m-auth-cur')?.value || '';
+    const pw = $('#m-auth-new')?.value || '';
+    const cf = $('#m-auth-confirm')?.value || '';
+    if (pw !== cf) {
+      local.authError = tr('New passwords do not match.', 'Les nouveaux mots de passe ne correspondent pas.');
+      return refreshSheet();
+    }
+    return authRun(async () => {
+      const r = await api('/api/auth/password', { currentPassword: cur, newPassword: pw });
+      local.auth = r.status;
+      local.authOk = tr('Password updated.', 'Mot de passe mis à jour.');
+    });
+  }
+  if (el.hasAttribute('data-auth-disable')) {
+    const cur = $('#m-auth-cur')?.value || '';
+    if (!cur) {
+      local.authError = tr('Enter your current password above to disable protection.', 'Saisissez votre mot de passe actuel ci-dessus pour désactiver.');
+      return refreshSheet();
+    }
+    if (!confirmTap(el, tr('Confirm remove', 'Confirmer'))) return;
+    return authRun(async () => {
+      const r = await api('/api/auth/password', { currentPassword: cur, disable: true });
+      local.auth = r.status;
+      local.authOk = tr('Password protection disabled.', 'Mot de passe désactivé.');
+    });
+  }
+  if (el.dataset.mAuthRevoke) {
+    return authRun(async () => {
+      const r = await api('/api/auth/sessions/revoke', { id: el.dataset.mAuthRevoke });
+      if (r.signedOut) return signOutMobile();
+      local.auth.sessions = r.sessions || [];
+      local.authOk = tr('Session revoked.', 'Session révoquée.');
+    });
+  }
+  if (el.hasAttribute('data-m-auth-revoke-others')) {
+    if (!confirmTap(el, tr('Confirm', 'Confirmer'))) return;
+    return authRun(async () => {
+      const r = await api('/api/auth/sessions/revoke', { others: true });
+      local.auth.sessions = r.sessions || [];
+      local.authOk = tr('Other sessions signed out.', 'Autres sessions déconnectées.');
+    });
+  }
+  if (el.hasAttribute('data-m-auth-signout')) {
+    return signOutMobile();
   }
   if (el.dataset.rgAccount) {
     local.account = el.dataset.rgAccount;

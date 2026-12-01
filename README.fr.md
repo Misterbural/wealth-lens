@@ -103,11 +103,9 @@ docker compose up -d
 Ouvrez **http://localhost:3000** (Desktop) ou **http://localhost:3000/app** (Mobile). Lors du premier lancement avec une base vide, Wealth Lens vous accompagne pour créer votre premier profil ou importer une sauvegarde JSON existante.
 
 > [!TIP]
-> Pour accéder à votre instance en toute sécurité depuis l’extérieur sans ouvrir aucun port sur votre box, renseignez `CLOUDFLARE_TUNNEL_TOKEN` dans `.env` puis lancez :
-> ```bash
-> docker compose --profile cloudflare up -d
-> ```
-> Consultez le [Guide d’installation et d’auto-hébergement](./docs/fr/installation.md) complet : Cloudflare Tunnel, vérification JWT Cloudflare Access, sauvegardes R2 et **prompt d’installation assistée par IA** prêt à coller dans Claude ou ChatGPT.
+> **Authentification intégrée incluse** — En local (`localhost`), testez l’application sans aucune friction et activez librement un mot de passe maître dès l’écran d’onboarding ou dans **Réglages → Sécurité**. En déploiement exposé (derrière Caddy, Nginx, Traefik ou un Cloudflare Tunnel), définissez `WEALTH_LENS_PASSWORD` (ou `WEALTH_LENS_PASSWORD_HASH`) dans `.env` pour verrouiller l’instance dès le démarrage avec des sessions persistantes `HttpOnly` de 30 jours — **sans avoir besoin de Cloudflare Access** (Cloudflare Tunnel & Access restent supportés en option).
+>
+> Consultez le [Guide d’installation et d’auto-hébergement](./docs/fr/installation.md) complet : reverse proxy HTTPS, Cloudflare Tunnel/Access, sauvegardes R2 et **prompt d’installation assistée par IA** prêt à coller dans Claude ou ChatGPT.
 
 ### Option 2 — Node.js 22 en direct
 
@@ -130,7 +128,7 @@ Tous les guides détaillés sont disponibles en français et en anglais :
 
 | Guide | Français | English | Contenu |
 | :--- | :--- | :--- | :--- |
-| **Installation & auto-hébergement** | [docs/fr/installation.md](./docs/fr/installation.md) | [docs/installation.md](./docs/installation.md) | Docker Compose, Node.js 22 + `systemd`, **prompt d’installation assistée par IA**, Cloudflare Tunnel & Access, sauvegardes SQLite R2, Enable Banking (DSP2), SMTP, Web Push et référence complète `.env`. |
+| **Installation & auto-hébergement** | [docs/fr/installation.md](./docs/fr/installation.md) | [docs/installation.md](./docs/installation.md) | Docker Compose, Node.js 22 + `systemd`, **authentification intégrée par mot de passe & sessions**, **prompt d’installation assistée par IA**, reverse proxy / Cloudflare Tunnel & Access, sauvegardes SQLite R2, Enable Banking (DSP2), SMTP, Web Push et référence complète `.env`. |
 | **Intégration IA (MCP)** | [docs/fr/mcp.md](./docs/fr/mcp.md) | [docs/mcp.md](./docs/mcp.md) | Connexion à Claude Code, Claude Desktop ou Claude.ai sur `/mcp`, clés Bearer `wlm_`, authentification Cloudflare Access, double verrou d’écriture et liste des outils MCP. |
 | **Applications mobiles & widgets** | [docs/fr/mobile.md](./docs/fr/mobile.md) | [docs/mobile.md](./docs/mobile.md) | Générer et installer l’APK Android + widget « Aujourd’hui » (via GitHub Actions ou SDK Gradle local), PWA Safari iOS et application native iOS SwiftUI + WidgetKit (expérimentale). |
 | **Recréer l’historique de la courbe** | [docs/fr/import-history.md](./docs/fr/import-history.md) | [docs/import-history.md](./docs/import-history.md) | Fonctionnement interne de la fusion `history` / `points` dans `src/patrimoine-model.js`, formats CSV/JSON pris en charge et tutoriel complet pour importer son historique depuis **Finary**, un tableur ou l’API HTTP. |
@@ -166,18 +164,21 @@ Wealth Lens est utilisable directement sur mobile via `/app`, et fournit égalem
 ## Architecture & Sécurité
 
 - **Exécution :** Node.js >= 22.13 pur ESM (`node:http`, `node:sqlite`), aucun bundler frontend, aucun serveur de base de données externe.
-- **Sécurité par défaut :** écoute uniquement sur `127.0.0.1` sauf `ALLOW_NON_LOOPBACK=true`, protection anti-DNS rebinding via validation stricte de l’en-tête `Host` (`PUBLIC_HOSTS`), vérifications CSRF même origine sur les mutations, vérification JWT Cloudflare Access en profondeur (`CF_ACCESS_*`), assainissement des logos SVG personnalisés et stockage des données hors du dépôt Git.
+- **Authentification intégrée & sécurité par défaut :** mot de passe maître optionnel (`scrypt`, anti-brute-force par IP, sessions persistantes `HttpOnly` 30 jours en SQLite avec révocation multi-appareils), écoute `127.0.0.1` par défaut sauf `ALLOW_NON_LOOPBACK=true`, protection anti-DNS rebinding (`PUBLIC_HOSTS`), vérifications CSRF même origine, vérification JWT Cloudflare Access optionnelle (`CF_ACCESS_*`), assainissement des logos SVG personnalisés et stockage des données hors du dépôt Git.
 - **Planificateur intégré :** gère automatiquement les cours de clôture, les instantanés quotidiens de la courbe, les alertes de seuils, les bilans mensuels par email, la synchronisation bancaire DSP2, la veille quotidienne des rebalancements MSCI, la mise à jour hebdomadaire des séries de backtest et la mise à jour quotidienne des fonds actifs.
 - **Rétrocompatibilité :** les bases SQLite existantes, sauvegardes JSON, variables d’environnement `PATRIMOINE_*` et clés MCP `pdm_` issues d’anciennes installations restent lues sans migration manuelle.
 
 ### Développement & Tests
 
 ```bash
-# Lancer les tests unitaires et d'intégration (340 tests)
+# Lancer les tests unitaires et d'intégration (344 tests)
 npm test
 
-# Lancer les tests navigateur E2E Desktop & Mobile (19 tests)
+# Lancer les tests navigateur E2E Desktop & Mobile (20 tests)
 CHROME_PATH=/usr/bin/google-chrome npm run test:app
+
+# Générer un hash scrypt pour WEALTH_LENS_PASSWORD_HASH
+node src/cli.js hash-password "votre-mot-de-passe-solide"
 
 # Regénérer les captures d'écran en mode sombre dans docs/screenshots/
 CHROME_PATH=/usr/bin/google-chrome npm run screenshots

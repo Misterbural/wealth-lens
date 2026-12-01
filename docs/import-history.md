@@ -116,7 +116,7 @@ Finary does not always expose a one-click CSV button for the historical net wort
 You can also push historical points from a custom script:
 
 ```bash
-curl -X POST http://127.0.0.1:4173/api/patrimoine/<profile-id>/import-history \
+curl -X POST http://127.0.0.1:3000/api/patrimoine/<profile-id>/import-history \
   -H 'Content-Type: application/json' \
   -d '{
     "text": "date,total,invested\n2024-01-31,50000,38000\n2024-02-29,52500,40000",

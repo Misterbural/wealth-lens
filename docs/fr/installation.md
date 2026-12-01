@@ -10,11 +10,12 @@ Wealth Lens est conçu pour être **privé, léger et auto-hébergeable**. Il to
 
 1. [Option 1 — Docker Compose (Recommandé)](#option-1--docker-compose-recommandé)
 2. [Option 2 — Node.js 22 en direct + systemd](#option-2--nodejs-22-en-direct--systemd)
-3. [Prompt d’installation assistée par IA](#prompt-dinstallation-assistée-par-ia)
-4. [Exposer de façon sécurisée avec Cloudflare Tunnel & Access](#exposer-de-façon-sécurisée-avec-cloudflare-tunnel--access)
-5. [Sauvegardes SQLite automatiques vers Cloudflare R2](#sauvegardes-sqlite-automatiques-vers-cloudflare-r2)
-6. [Intégrations optionnelles (Open Banking, Bilan email, Push)](#intégrations-optionnelles)
-7. [Référence des variables d’environnement](#référence-des-variables-denvironnement)
+3. [Authentification intégrée par mot de passe & sessions persistantes](#authentification-intégrée-par-mot-de-passe--sessions-persistantes)
+4. [Prompt d’installation assistée par IA](#prompt-dinstallation-assistée-par-ia)
+5. [Exposer en HTTPS (Reverse proxy ou Cloudflare Tunnel)](#exposer-en-https-reverse-proxy-ou-cloudflare-tunnel)
+6. [Sauvegardes SQLite automatiques vers Cloudflare R2](#sauvegardes-sqlite-automatiques-vers-cloudflare-r2)
+7. [Intégrations optionnelles (Open Banking, Bilan email, Push)](#intégrations-optionnelles)
+8. [Référence des variables d’environnement](#référence-des-variables-denvironnement)
 
 ---
 
@@ -28,7 +29,7 @@ cd wealth-lens
 cp .env.example .env
 ```
 
-Modifiez `.env` selon vos besoins. Par défaut, `docker-compose.yml` active `HOST=0.0.0.0` et `ALLOW_NON_LOOPBACK=true` **à l’intérieur du conteneur**, tout en n’exposant le port `4173` que sur `127.0.0.1:4173` côté hôte afin d’éviter toute exposition involontaire sur Internet.
+Modifiez `.env` selon vos besoins. Par défaut, `docker-compose.yml` active `HOST=0.0.0.0` et `ALLOW_NON_LOOPBACK=true` **à l’intérieur du conteneur**, tout en n’exposant le port `3000` que sur `127.0.0.1:3000` côté hôte afin d’éviter toute exposition involontaire sur Internet sans HTTPS.
 
 ### 2. Lancer Wealth Lens
 
@@ -36,13 +37,13 @@ Modifiez `.env` selon vos besoins. Par défaut, `docker-compose.yml` active `HOS
 docker compose up -d --build
 ```
 
-Ouvrez `http://127.0.0.1:4173` dans votre navigateur. Au premier lancement, l’application démarre avec **0 profil** et vous propose de créer votre premier profil (ou d’importer une sauvegarde JSON).
+Ouvrez `http://127.0.0.1:3000` dans votre navigateur. Au premier lancement, l’application démarre avec **0 profil** et vous propose de créer votre premier profil (avec protection par mot de passe optionnelle) ou d’importer une sauvegarde JSON.
 
-La base SQLite, les sauvegardes quotidiennes, les logos personnalisés et les données recalculées sont stockés dans `./data` (monté sur `/data` dans le conteneur).
+La base SQLite, les sauvegardes, les logos personnalisés et les données recalculées sont conservés dans le volume Docker `wealth_lens_data` (monté sur `/data` dans le conteneur).
 
 ### 3. Lancer avec le conteneur Cloudflare Tunnel intégré (optionnel)
 
-Renseignez `CLOUDFLARE_TUNNEL_TOKEN` dans `.env` puis démarrez avec le profil `cloudflare` :
+Renseignez `CLOUDFLARE_TUNNEL_TOKEN` (ainsi que `PUBLIC_HOSTS` et `WEALTH_LENS_PASSWORD` ou `WEALTH_LENS_PASSWORD_HASH`) dans `.env` puis démarrez avec le profil `cloudflare` :
 
 ```bash
 docker compose --profile cloudflare up -d --build
@@ -72,7 +73,7 @@ cp .env.example .env
 npm start
 ```
 
-Par défaut, Wealth Lens écoute sur `127.0.0.1:4173` et crée la base dans `~/.local/share/wealth-lens/wealth-lens.db` (droits `0600`).
+Par défaut, Wealth Lens écoute sur `127.0.0.1:3000` et crée la base dans `~/.local/share/wealth-lens/wealth-lens.db` (droits `0600`).
 
 > [!IMPORTANT]
 > Par sécurité, Wealth Lens **refuse d’écouter hors boucle locale** (`0.0.0.0`) sauf si `ALLOW_NON_LOOPBACK=true` est explicitement défini. Laissez-le sur `127.0.0.1` derrière un reverse proxy ou un Cloudflare Tunnel sur le même serveur.
@@ -114,6 +115,43 @@ sudo journalctl -u wealth-lens -f
 
 ---
 
+## Authentification intégrée par mot de passe & sessions persistantes
+
+Wealth Lens intègre nativement **une authentification par mot de passe sans dépendance externe** (`src/auth.js`), ce qui permet de protéger votre instance derrière **n’importe quel** reverse proxy HTTPS (Caddy, Nginx, Traefik ou un simple Cloudflare Tunnel) **sans avoir besoin de configurer Cloudflare Access**.
+
+### Fonctionnement
+
+- **Zéro friction en local (`localhost`) :** sans `PUBLIC_HOSTS`, Wealth Lens s’ouvre directement pour un test immédiat. Vous pouvez activer un mot de passe à tout moment dès l’écran d’onboarding ou dans **Réglages → Sécurité & Mot de passe**.
+- **Verrouillé dès le démarrage en production (recommandé) :** dès que vous exposez Wealth Lens sur un domaine public (`PUBLIC_HOSTS=patrimoine.exemple.fr`), configurez le mot de passe dans `.env` avant de lancer le serveur afin qu’aucune fenêtre d’accès ouvert n’existe :
+
+```bash
+# Option A : générer un hash scrypt (recommandé pour éviter le mot de passe en clair dans .env)
+node src/cli.js hash-password "votre-phrase-de-passe-solide"
+```
+
+```env
+PUBLIC_HOSTS=patrimoine.exemple.fr
+WEALTH_LENS_PASSWORD_HASH=scrypt$16384$8$1$...
+# Ou directement en clair :
+# WEALTH_LENS_PASSWORD=votre-phrase-de-passe-solide
+WEALTH_LENS_SESSION_DAYS=30
+```
+
+- **Détails de sécurité :**
+  - Mots de passe salés et hachés avec `crypto.scryptSync` natif Node.js (`N=16384, r=8, p=1`) et comparés en temps constant (`timingSafeEqual`).
+  - Protection anti-brute-force par IP sur `POST /api/auth/login` (HTTP `429` avec temporisation exponentielle après 5 échecs).
+  - Sessions stockées sous forme de hash SHA-256 en SQLite, transmises via cookie `HttpOnly; SameSite=Lax` (`Secure` automatique en HTTPS) avec renouvellement glissant de 30 jours lorsque *« Rester connecté »* est coché.
+  - Gestion et révocation des appareils actifs (individuellement ou *« Déconnecter les autres appareils »*) dans **Réglages → Sécurité & Mot de passe** sur Desktop comme sur Mobile.
+  - Compatibilité totale avec l’écosystème : `/api/widget` continue d’utiliser `X-Widget-Key`, et `/mcp` continue d’utiliser les clés Bearer `wlm_...`.
+- **SSO externe (Tailscale, Authelia, Authentik, Cloudflare Access) :**
+  - Si `PUBLIC_HOSTS` est renseigné sans mot de passe intégré ni `CF_ACCESS_*`, Wealth Lens affiche un avertissement dans les logs au démarrage ainsi qu’un bandeau de sécurité dans l’interface.
+  - Si vous utilisez déjà Tailscale, Authelia ou Authentik devant l’application, définissez `WEALTH_LENS_AUTH=none` pour masquer cet avertissement.
+
+> [!IMPORTANT]
+> L’authentification applicative **ne remplace pas HTTPS**. Placez toujours un terminateur TLS (Caddy, Nginx, Traefik ou Cloudflare Tunnel) devant Wealth Lens en cas d’accès externe afin que le mot de passe et le cookie de session soient chiffrés.
+
+---
+
 ## Prompt d’installation assistée par IA
 
 Vous pouvez copier-coller le prompt ci-dessous dans **Claude Code**, **Cursor**, **Codex** ou tout assistant connecté à votre serveur pour automatiser toute l’installation :
@@ -123,46 +161,52 @@ Je veux auto-héberger Wealth Lens (https://github.com/Misterbural/wealth-lens) 
 
 Aide-moi à tout installer proprement :
 1. Vérifie si Docker + Docker Compose ou Node.js 22+ est installé et propose l’option la plus propre pour cette machine.
-2. Clone le dépôt, crée un fichier `.env` protégé (`chmod 600`) et place la base SQLite dans un répertoire persistant avec sauvegardes quotidiennes.
-3. Configure Cloudflare Tunnel (`cloudflared`) vers `http://127.0.0.1:4173` (ou `http://wealth-lens:4173` dans Docker), et donne-moi les règles Cloudflare Zero Trust Access exactes pour protéger mon domaine tout en autorisant :
-   - `/api/widget` (authentifié par l’en-tête `X-Widget-Key` pour le widget mobile)
-   - `/.well-known/assetlinks.json` (pour les liens d’application Android)
-   - `/mcp` (si je connecte Claude ou un client IA via clé Bearer `wlm_...` ou OAuth Cloudflare Access)
-4. Vérifie que `http://127.0.0.1:4173` répond en HTTP 200 et que le service redémarre automatiquement après un reboot.
-5. N’expose JAMAIS le port 4173 directement sur le pare-feu public — tout trafic externe doit passer par Cloudflare Tunnel + Access.
+2. Clone le dépôt, crée un fichier `.env` protégé (`chmod 600`), définis `PUBLIC_HOSTS=<mon-domaine>`, et génère un `WEALTH_LENS_PASSWORD_HASH` via `node src/cli.js hash-password` pour que l’authentification intégrée verrouille l’instance dès le démarrage.
+3. Place la base SQLite dans un répertoire persistant avec sauvegardes quotidiennes.
+4. Expose l’app en HTTPS devant `http://127.0.0.1:3000` (ou `http://wealth-lens:3000` dans Docker) via Caddy/Nginx/Traefik ou un Cloudflare Tunnel (`cloudflared`), avec Cloudflare Access en option si je souhaite une seconde couche Zero Trust.
+5. Vérifie que `http://127.0.0.1:3000/healthz` répond en HTTP 200, que `/` redirige les requêtes non connectées vers `/login`, et que le service redémarre automatiquement après un reboot.
+6. N’expose JAMAIS le port 3000 directement en HTTP sur le pare-feu public.
 ````
 
 ---
 
-## Exposer de façon sécurisée avec Cloudflare Tunnel & Access
+## Exposer en HTTPS (Reverse proxy ou Cloudflare Tunnel)
 
-Wealth Lens n’intègre volontairement **aucun système de mot de passe interne** : il s’appuie sur un périmètre Zero Trust tel que **Cloudflare Access** (ou Tailscale / Authelia / Caddy forward-auth).
+### Option A — Caddy / Nginx / Traefik + Mot de passe intégré (le plus simple sur un VPS)
 
-### Étape 1 — Créer un Cloudflare Tunnel
+Avec l’authentification intégrée activée (`WEALTH_LENS_PASSWORD_HASH` ou via Réglages), un `Caddyfile` de 3 lignes suffit pour obtenir un certificat HTTPS Let’s Encrypt automatique et faire fonctionner Desktop, Mobile, Widget et MCP sans aucune règle de contournement à gérer :
 
-1. Dans le tableau de bord **Cloudflare Zero Trust**, ouvrez **Networks → Tunnels → Create a tunnel** (Cloudflared).
+```caddy
+patrimoine.exemple.fr {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+### Option B — Cloudflare Tunnel (aucun port à ouvrir sur votre box / NAS / Raspberry Pi)
+
+1. Dans le tableau de bord **Cloudflare Zero Trust**, ouvrez **Networks → Tunnels → Create a tunnel** (`cloudflared`).
 2. Copiez le token du tunnel dans `.env` (`CLOUDFLARE_TUNNEL_TOKEN=...`) ou installez `cloudflared` sur votre serveur.
 3. Ajoutez un **Public Hostname** :
    - Domaine : ex. `patrimoine.exemple.fr`
-   - Service : `http://wealth-lens:4173` (Docker Compose) ou `http://127.0.0.1:4173` (hors Docker)
+   - Service : `http://wealth-lens:3000` (Docker Compose) ou `http://127.0.0.1:3000` (hors Docker)
+4. Définissez `PUBLIC_HOSTS=patrimoine.exemple.fr` et `WEALTH_LENS_PASSWORD_HASH=...` dans `.env` — c’est prêt !
 
-### Étape 2 — Protéger avec Cloudflare Access
+### Option C — Cloudflare Access (alternative SSO Zero Trust ou double sécurité optionnelle)
 
-1. Ouvrez **Access → Applications → Add an application → Self-hosted**.
-2. Associez votre domaine `patrimoine.exemple.fr` et ajoutez une règle **Allow** limitée à votre adresse email (OTP, Google, GitHub ou Passkey).
-3. Renseignez votre **Team Domain** et le tag **AUD** dans `.env` :
+Si vous préférez une connexion par email OTP / Google / GitHub / Passkey via Cloudflare Access (seule ou en complément du mot de passe intégré) :
+
+1. Ouvrez **Access → Applications → Add an application → Self-hosted** pour `patrimoine.exemple.fr` et limitez la règle **Allow** à votre adresse email.
+2. Renseignez votre **Team Domain** et le tag **AUD** dans `.env` :
 
 ```env
-SITE_URL=https://patrimoine.exemple.fr
-CF_ACCESS_TEAM=monequipe.cloudflareaccess.com
+PUBLIC_HOSTS=patrimoine.exemple.fr
+CF_ACCESS_TEAM_DOMAIN=monequipe.cloudflareaccess.com
 CF_ACCESS_AUD=<votre-tag-aud>
 ```
 
 Lorsque les deux variables sont définies, Wealth Lens vérifie cryptographiquement la signature JWT `Cf-Access-Jwt-Assertion` à chaque requête via les clés JWKS de Cloudflare.
 
-### Étape 3 — Règles de contournement (Bypass) pour les routes spéciales
-
-Créez des applications **Bypass** (même domaine, chemin spécifique) uniquement pour les routes qui s’authentifient elles-mêmes :
+3. Créez des applications **Bypass** (même domaine, chemin spécifique) uniquement pour les routes qui s’authentifient elles-mêmes :
 
 | Chemin | Pourquoi | Sécurité |
 | :--- | :--- | :--- |
@@ -177,19 +221,16 @@ Créez des applications **Bypass** (même domaine, chemin spécifique) uniquemen
 
 ## Sauvegardes SQLite automatiques vers Cloudflare R2
 
-Wealth Lens crée automatiquement chaque jour une copie atomique (`VACUUM INTO`) dans `<dossier-db>/backups/wealth-lens-YYYY-MM-DD.db` (droits `0600`), en conservant les 14 derniers jours.
-
-Pour répliquer ces sauvegardes hors site vers **Cloudflare R2** (10 Go gratuits/mois) :
+Wealth Lens peut envoyer des copies SQLite hors site vers **Cloudflare R2** (10 Go gratuits/mois) en renseignant `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` et `R2_SECRET_ACCESS_KEY` dans `.env`, ou via `rclone` :
 
 1. Créez un bucket R2 privé (ex. `wealth-lens-backups`) et un jeton API R2 avec accès lecture/écriture sur ce bucket.
-2. Configurez `rclone` (`rclone config` → S3 → Cloudflare R2) sous le nom `r2`.
-3. Ajoutez une tâche cron quotidienne (`crontab -e`) :
+2. Renseignez les variables `R2_*` dans `.env`, ou configurez `rclone` (`rclone config` → S3 → Cloudflare R2) sous le nom `r2` avec une tâche cron quotidienne :
 
 ```cron
 30 22 * * * /usr/bin/rclone sync /var/lib/wealth-lens/backups r2:wealth-lens-backups/sqlite --fast-list --quiet
 ```
 
-Pour restaurer, arrêtez Wealth Lens et remplacez `wealth-lens.db` par l’une des sauvegardes (ou importez une sauvegarde JSON depuis **Réglages → Importer JSON**).
+Pour restaurer, arrêtez Wealth Lens et remplacez `wealth-lens.db` par l’une des sauvegardes (ou importez une sauvegarde JSON depuis **Sauvegarde et import des données**).
 
 ---
 
@@ -205,9 +246,9 @@ Synchronisez automatiquement soldes et opérations bancaires avec les banques eu
 
 ```env
 ENABLE_BANKING_APP_ID=<votre-app-id>
-ENABLE_BANKING_KEY_PATH=/chemin/vers/enable-banking-private.pem
-ENABLE_BANKING_COUNTRY=FR
-SITE_URL=https://patrimoine.exemple.fr
+ENABLE_BANKING_KEY_FILE=/chemin/vers/enable-banking-private.pem
+BANK_COUNTRY=FR
+PUBLIC_HOSTS=patrimoine.exemple.fr
 ```
 
 4. Ouvrez **Réglages → Comptes bancaires** dans Wealth Lens pour autoriser votre banque et relier chaque compte.
@@ -215,32 +256,17 @@ SITE_URL=https://patrimoine.exemple.fr
 ### Bilans mensuels par email et alertes de seuils (SMTP)
 
 ```env
-SMTP_HOST=smtp.exemple.fr
+SMTP_HOST=smtp.gmail.com
 SMTP_PORT=465
-SMTP_SECURE=true
 SMTP_USER=wealth@exemple.fr
 SMTP_PASS=<mot-de-passe-application>
-REPORT_FROM="Wealth Lens <wealth@exemple.fr>"
-REPORT_TO=vous@exemple.fr
+REPORT_EMAIL_FROM="Wealth Lens <wealth@exemple.fr>"
+REPORT_EMAIL_TO=vous@exemple.fr
 ```
 
 ### Notifications Push Web (VAPID)
 
-Générez une paire de clés VAPID :
-
-```bash
-npx web-push generate-vapid-keys
-```
-
-Ajoutez-les dans `.env` :
-
-```env
-VAPID_PUBLIC_KEY=<cle-publique>
-VAPID_PRIVATE_KEY=<cle-privee>
-VAPID_SUBJECT=mailto:vous@exemple.fr
-```
-
-Activez ensuite les notifications dans **Réglages → Alertes & Push** (fonctionne sur navigateur desktop, Chrome Android et PWA Safari iOS 16.4+ ajoutée à l’écran d’accueil).
+Wealth Lens génère et stocke automatiquement sa paire de clés VAPID dans SQLite au premier usage. Renseignez simplement `PUBLIC_HOSTS` (ou `PUSH_CONTACT=mailto:vous@exemple.fr`) dans `.env`, puis activez les notifications dans **Réglages → Alertes & notifications** (compatible navigateur desktop, Chrome Android et PWA Safari iOS 16.4+ ajoutée à l’écran d’accueil).
 
 ---
 
@@ -249,13 +275,17 @@ Activez ensuite les notifications dans **Réglages → Alertes & Push** (fonctio
 | Variable | Défaut | Description |
 | :--- | :--- | :--- |
 | `HOST` | `127.0.0.1` | Adresse d’écoute (`ALLOW_NON_LOOPBACK=true` requis pour `0.0.0.0`) |
-| `PORT` | `4173` | Port HTTP |
-| `ALLOW_NON_LOOPBACK` | `false` | Autorise l’écoute hors loopback (uniquement en conteneur derrière tunnel) |
+| `PORT` | `3000` | Port HTTP |
+| `ALLOW_NON_LOOPBACK` | `false` | Autorise l’écoute hors loopback (uniquement en conteneur derrière HTTPS) |
+| `PUBLIC_HOSTS` | *(vide)* | Noms d’hôtes publics autorisés séparés par virgules (anti-DNS rebinding + liens emails/banque) |
+| `WEALTH_LENS_PASSWORD` | *(non défini)* | Mot de passe maître intégré (verrouille dès le démarrage ; non modifiable via l’UI) |
+| `WEALTH_LENS_PASSWORD_HASH` | *(non défini)* | Hash `scrypt$...` généré avec `node src/cli.js hash-password` |
+| `WEALTH_LENS_SESSION_DAYS` | `30` | Durée de session glissante en jours (`1..365`) |
+| `WEALTH_LENS_AUTH` | *(non défini)* | Mettre `none` pour masquer l’avertissement si vous utilisez un SSO externe |
 | `WEALTH_LENS_DB` | `~/.local/share/wealth-lens/wealth-lens.db` | Chemin de la base SQLite (lit aussi `PATRIMOINE_DB` par compatibilité) |
 | `WEALTH_LENS_PEOPLE` | *(vide — 0 profil)* | Profils pré-créés optionnels (`id:Nom,id2:Nom 2` ; compat `PATRIMOINE_PEOPLE`) |
-| `SITE_URL` | `http://127.0.0.1:4173` | URL HTTPS publique pour les retours banque, emails et PWA |
-| `CF_ACCESS_TEAM` / `CF_ACCESS_AUD` | *(non défini)* | Vérification des jetons JWT Cloudflare Access |
+| `WEALTH_LENS_DATA_DIR` | `<dossier-db>` | Dossier runtime des logos personnalisés et des séries de backtest mises à jour |
+| `CF_ACCESS_TEAM_DOMAIN` / `CF_ACCESS_AUD` | *(non défini)* | Vérification optionnelle des jetons JWT Cloudflare Access |
 | `MCP_WRITE_ENABLED` | `false` | Verrou serveur global des outils d’écriture MCP (voir [Guide MCP](./mcp.md)) |
 | `MCP_WRITE_SCOPES` | *(vide)* | Scopes d’écriture autorisés (`budget:write,suivi:write,portefeuille:write,sync:trigger`) |
 | `ANDROID_PACKAGE` / `ANDROID_CERT_SHA256` | *(non défini)* | Servi sur `/.well-known/assetlinks.json` pour les liens Android vérifiés |
-| `WEALTH_LENS_DATA_DIR` | `<dossier-db>` | Dossier runtime des logos personnalisés et des séries de backtest mises à jour |
