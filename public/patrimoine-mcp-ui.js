@@ -78,6 +78,13 @@ export function initMcpUi(ctx) {
       <td>${k.active ? `<button type="button" class="link-btn neg" data-mcp-revoke="${k.id}" ${busy ? 'disabled' : ''}>${esc(tr('Revoke', 'Révoquer'))}</button>` : `<span class="small muted">${esc(tr('Revoked / expired', 'Révoquée / expirée'))}</span>`}</td>
     </tr>`).join('');
 
+    const oauthRows = (s.oauthGrants || []).map((g) => `<tr>
+      <td><strong>${esc(g.clientName)}</strong><br><code class="small muted">${esc(g.clientId)}</code></td>
+      <td class="small">${esc((g.scopes || []).join(', '))}</td>
+      <td class="small muted">${g.lastUsedAt ? dateTime(g.lastUsedAt) : esc(tr('Never', 'Jamais'))}<br>${esc(tr('Expires', 'Expire'))}: ${dateTime(g.expiresAt)}</td>
+      <td><button type="button" class="link-btn neg" data-mcp-revoke-oauth="${esc(g.familyId)}" ${busy ? 'disabled' : ''}>${esc(tr('Revoke', 'Révoquer'))}</button></td>
+    </tr>`).join('');
+
     const auditRows = (s.audit || []).slice(0, 20).map((a) => `<tr>
       <td class="small muted">${dateTime(a.ts)}</td>
       <td><code>${esc(a.tool)}</code>${a.dryRun ? ' <span class="b-badge">dry_run</span>' : ''}</td>
@@ -89,6 +96,9 @@ export function initMcpUi(ctx) {
     box.innerHTML = `${error ? `<p class="small alert-text">${esc(error)}</p>` : ''}
       ${serverBanner}
       <div class="mcp-scopes-list">${scopeRows}</div>
+      <h3 style="margin-top:16px">${esc(tr('Connected OAuth 2.1 AI clients (Claude.ai, ChatGPT, Claude Code)', 'Clients IA connectés via OAuth 2.1 (Claude.ai, ChatGPT, Claude Code)'))}</h3>
+      <p class="small muted">${tr('Point your remote MCP client to <code>https://&lt;your-domain&gt;/mcp</code> — OAuth 2.1 + PKCE discovery and consent run directly on this server (no Cloudflare Access required).', 'Pointez votre client MCP distant vers <code>https://&lt;votre-domaine&gt;/mcp</code> — la découverte OAuth 2.1 + PKCE et le consentement sont gérés directement par ce serveur (sans Cloudflare Access).')}</p>
+      ${oauthRows ? `<div class="table-wrap"><table class="b-table"><thead><tr><th>${esc(tr('Client', 'Client'))}</th><th>Scopes</th><th>${esc(tr('Usage', 'Utilisation'))}</th><th>Actions</th></tr></thead><tbody>${oauthRows}</tbody></table></div>` : `<p class="small muted">${esc(tr('No OAuth 2.1 clients connected yet.', 'Aucun client OAuth 2.1 connecté.'))}</p>`}
       <h3 style="margin-top:16px">${tr('Scoped Bearer keys (<code>/mcp</code> only)', 'Clés Bearer dédiées (<code>/mcp</code> uniquement)')}</h3>
       <p class="small muted">${tr('Optional: a <code>wlm_…</code> Bearer key restricts the AI client to this single profile and a subset of scopes. Rejected on all other endpoints.', 'Optionnel : une clé Bearer <code>wlm_…</code> limite l’IA à ce seul profil et à un sous-ensemble de scopes.')}</p>
       ${tokenBox}
@@ -160,6 +170,21 @@ export function initMcpUi(ctx) {
     if (btn.hasAttribute('data-mcp-dismiss-token')) {
       createdToken = null;
       return render();
+    }
+    if (btn.dataset.mcpRevokeOauth) {
+      if (!(await askConfirm({ title: tr('Disconnect and revoke this OAuth 2.1 AI client?', 'Déconnecter et révoquer ce client IA OAuth 2.1 ?'), confirmLabel: tr('Revoke', 'Révoquer'), danger: true }))) return;
+      busy = true;
+      error = '';
+      render();
+      try {
+        s = await reqJson(base(), { op: 'revoke-oauth', familyId: btn.dataset.mcpRevokeOauth });
+      } catch (err) {
+        error = err.message;
+      } finally {
+        busy = false;
+        render();
+      }
+      return;
     }
     if (btn.dataset.mcpRevoke) {
       if (!(await askConfirm({ title: tr('Permanently revoke this MCP key?', 'Révoquer définitivement cette clé MCP ?'), confirmLabel: tr('Revoke', 'Révoquer'), danger: true }))) return;

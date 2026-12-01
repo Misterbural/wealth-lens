@@ -137,10 +137,11 @@ All detailed setup and operational guides are available in both English and Fren
 
 ## AI Assistant Integration (MCP)
 
-Wealth Lens includes a built-in Streamable HTTP **Model Context Protocol** endpoint at `POST /mcp` so AI assistants (Claude Code, Claude Desktop, Claude.ai, or any MCP client) can query your portfolio, analyze allocation drift, inspect cashflow budgets, and run backtests on demand.
+Wealth Lens includes a built-in Streamable HTTP **Model Context Protocol** endpoint at `POST /mcp` so AI assistants (**Claude.ai Web & Mobile**, **ChatGPT**, **Claude Code**, **Claude Desktop**, **Cursor**) can query your portfolio, analyze allocation drift, inspect cashflow budgets, and run backtests on demand.
 
+- **Built-in OAuth 2.1 + PKCE (`S256`) & Dynamic Client Registration** — connect Claude.ai Web/Mobile or ChatGPT directly to `https://<your-domain>/mcp` with an in-app consent screen and revocable 30-day rotating tokens — **no Cloudflare Access required**.
+- **Scoped Bearer keys (`wlm_...`) & optional Cloudflare Access** — create static per-profile keys in Settings for CLI clients or keep Cloudflare Access if preferred.
 - **Read-only by default** — write tools (creating transactions, logging movements, updating todos, triggering bank sync) require a **double lock**: both `MCP_WRITE_ENABLED=true` with explicit `MCP_WRITE_SCOPES` on the server *and* per-scope activation in **Settings → AI Access (MCP)**.
-- **Scoped authentication** — create revocable `wlm_...` API keys in Settings or authenticate through Cloudflare Access.
 
 → Full setup instructions in [docs/mcp.md](./docs/mcp.md).
 
@@ -164,14 +165,14 @@ Wealth Lens runs natively on mobile browsers via `/app`, and also ships companio
 ## Architecture & Security
 
 - **Runtime:** Pure ESM Node.js >= 22.13 (`node:http`, `node:sqlite`), zero frontend build step, zero external database server.
-- **Built-in Auth & Security defaults:** Optional master password (`scrypt` + per-IP brute-force throttling + sliding 30-day `HttpOnly` SQLite sessions with multi-device revocation), strict `127.0.0.1` loopback bind unless `ALLOW_NON_LOOPBACK=true`, anti-DNS rebinding `Host` validation (`PUBLIC_HOSTS`), same-origin CSRF checks, optional Cloudflare Access JWT verification (`CF_ACCESS_*`), sanitized SVG logo uploads, and all private data stored outside the repository.
+- **Built-in Auth & Security defaults:** Optional master password (`scrypt` + per-IP brute-force throttling + sliding 30-day `HttpOnly` SQLite sessions with multi-device revocation), built-in OAuth 2.1 + PKCE + DCR for `/mcp`, strict `127.0.0.1` loopback bind unless `ALLOW_NON_LOOPBACK=true`, anti-DNS rebinding `Host` validation (`PUBLIC_HOSTS`), same-origin CSRF checks, optional Cloudflare Access JWT verification (`CF_ACCESS_*`), sanitized SVG logo uploads, and all private data stored outside the repository.
 - **Built-in Scheduler:** Runs closing quote refreshes, weekday net-worth snapshots, threshold alerts, monthly email digests, PSD2 bank syncs, daily MSCI rebalance checks, weekly backtest dataset refreshes, and daily active-fund refreshes automatically inside the Node process.
 - **Backwards Compatibility:** Existing SQLite databases, JSON backups, `PATRIMOINE_*` environment variables, and `pdm_` MCP keys from legacy installations remain readable seamlessly.
 
 ### Development & Testing
 
 ```bash
-# Run unit & integration tests (344 tests)
+# Run unit & integration tests (347 tests)
 npm test
 
 # Run headless Chromium desktop & mobile E2E suite (20 tests)

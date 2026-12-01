@@ -605,6 +605,10 @@ function mcpSheet() {
       const id = `rg-mcp-${sc.replace(/[^a-z0-9]+/gi, '-')}`;
       return `<label class="switch-row ${ok ? '' : 'muted'}"><span><b>${esc(sc)}</b><small>${esc(labels[sc] || '')}</small></span><input id="${id}" name="${id}" type="checkbox" class="switch" data-mcp-scope="${sc}" ${s.uiScopes?.[sc] ? 'checked' : ''} ${!ok || local.mcpBusy ? 'disabled' : ''}></label>`;
     }).join('')}
+    <h3 class="sub-h">${esc(tr('OAuth 2.1 AI clients', 'Clients IA OAuth 2.1'))}</h3>
+    ${(s.oauthGrants || []).length
+      ? s.oauthGrants.map((g) => `<div class="srow"><span><b>${esc(g.clientName)}</b><small class="muted"> · ${esc((g.scopes || []).join(', '))}</small></span><button type="button" class="link small neg" data-mcp-revoke-oauth="${esc(g.familyId)}" ${busy}>${esc(tr('Revoke', 'Révoquer'))}</button></div>`).join('')
+      : `<p class="note">${esc(tr('Connect Claude.ai or ChatGPT directly to /mcp via built-in OAuth 2.1.', 'Connectez Claude.ai ou ChatGPT directement sur /mcp via OAuth 2.1 intégré.'))}</p>`}
     <h3 class="sub-h">${esc(tr('Bearer keys', 'Clés Bearer'))} (<code>/mcp</code>)</h3>
     ${local.mcpToken ? `<div class="card"><p class="small"><b>${esc(tr('Key created (shown once):', 'Clé créée (affichée une fois) :'))}</b></p><p class="small" style="word-break:break-all;margin-top:4px"><code>${esc(local.mcpToken)}</code></p><button type="button" class="btn block" data-mcp-copy>${esc(tr('Copy key', 'Copier la clé'))}</button></div>` : ''}
     <div class="field"><label for="m-mcp-keyname">${esc(tr('New key name', 'Nouvelle clé'))}</label><input id="m-mcp-keyname" name="m-mcp-keyname" placeholder="Claude Mobile, Claude Code…"></div>
@@ -889,6 +893,10 @@ document.addEventListener('click', (e) => {
   if (el.hasAttribute('data-mcp-copy') && local.mcpToken) {
     navigator.clipboard?.writeText(local.mcpToken).catch(() => {});
     return toast(tr('Key copied', 'Clé copiée'));
+  }
+  if (el.dataset.mcpRevokeOauth) {
+    if (!confirmTap(el, tr('Confirm', 'Confirmer'))) return;
+    return mcpRun(async () => { local.mcp = await api(mcpBase(), { op: 'revoke-oauth', familyId: el.dataset.mcpRevokeOauth }); });
   }
   if (el.dataset.mcpRevoke) {
     if (!confirmTap(el, tr('Confirm', 'Confirmer'))) return;

@@ -137,10 +137,11 @@ Tous les guides détaillés sont disponibles en français et en anglais :
 
 ## Intégration IA (MCP)
 
-Wealth Lens intègre un serveur **Model Context Protocol** (Streamable HTTP) sur `POST /mcp`, permettant à Claude Code, Claude Desktop, Claude.ai ou tout client MCP compatible d’interroger votre patrimoine, vos dérives d’allocation, votre budget et vos backtests.
+Wealth Lens intègre un serveur **Model Context Protocol** (Streamable HTTP) sur `POST /mcp`, permettant à **Claude.ai (Web & Mobile)**, **ChatGPT**, **Claude Code**, **Claude Desktop** ou **Cursor** d’interroger votre patrimoine, vos dérives d’allocation, votre budget et vos backtests.
 
+- **OAuth 2.1 + PKCE (`S256`) & Dynamic Client Registration intégré** — connectez Claude.ai Web/Mobile ou ChatGPT directement sur `https://<votre-domaine>/mcp` avec écran de consentement intégré et jetons rotatifs de 30 jours révocables — **sans Cloudflare Access**.
+- **Clés Bearer dédiées (`wlm_...`) & Cloudflare Access optionnel** — créez des clés statiques par profil dans les Paramètres pour les clients CLI, ou utilisez Cloudflare Access si vous le souhaitez.
 - **Lecture seule par défaut** — les outils d’écriture (catégoriser une transaction, saisir un mouvement, gérer les tâches, déclencher une synchro bancaire) sont protégés par un **double verrou** : activation serveur (`MCP_WRITE_ENABLED=true` + `MCP_WRITE_SCOPES`) **et** activation par scope dans **Paramètres → Accès IA (MCP)**.
-- **Authentification dédiée** — créez des clés révocables `wlm_...` dans les Paramètres ou utilisez Cloudflare Access.
 
 → Guide complet dans [docs/fr/mcp.md](./docs/fr/mcp.md).
 
@@ -164,14 +165,14 @@ Wealth Lens est utilisable directement sur mobile via `/app`, et fournit égalem
 ## Architecture & Sécurité
 
 - **Exécution :** Node.js >= 22.13 pur ESM (`node:http`, `node:sqlite`), aucun bundler frontend, aucun serveur de base de données externe.
-- **Authentification intégrée & sécurité par défaut :** mot de passe maître optionnel (`scrypt`, anti-brute-force par IP, sessions persistantes `HttpOnly` 30 jours en SQLite avec révocation multi-appareils), écoute `127.0.0.1` par défaut sauf `ALLOW_NON_LOOPBACK=true`, protection anti-DNS rebinding (`PUBLIC_HOSTS`), vérifications CSRF même origine, vérification JWT Cloudflare Access optionnelle (`CF_ACCESS_*`), assainissement des logos SVG personnalisés et stockage des données hors du dépôt Git.
+- **Authentification intégrée & sécurité par défaut :** mot de passe maître optionnel (`scrypt`, anti-brute-force par IP, sessions persistantes `HttpOnly` 30 jours en SQLite avec révocation multi-appareils), serveur OAuth 2.1 + PKCE + DCR intégré pour `/mcp`, écoute `127.0.0.1` par défaut sauf `ALLOW_NON_LOOPBACK=true`, protection anti-DNS rebinding (`PUBLIC_HOSTS`), vérifications CSRF même origine, vérification JWT Cloudflare Access optionnelle (`CF_ACCESS_*`), assainissement des logos SVG personnalisés et stockage des données hors du dépôt Git.
 - **Planificateur intégré :** gère automatiquement les cours de clôture, les instantanés quotidiens de la courbe, les alertes de seuils, les bilans mensuels par email, la synchronisation bancaire DSP2, la veille quotidienne des rebalancements MSCI, la mise à jour hebdomadaire des séries de backtest et la mise à jour quotidienne des fonds actifs.
 - **Rétrocompatibilité :** les bases SQLite existantes, sauvegardes JSON, variables d’environnement `PATRIMOINE_*` et clés MCP `pdm_` issues d’anciennes installations restent lues sans migration manuelle.
 
 ### Développement & Tests
 
 ```bash
-# Lancer les tests unitaires et d'intégration (344 tests)
+# Lancer les tests unitaires et d'intégration (347 tests)
 npm test
 
 # Lancer les tests navigateur E2E Desktop & Mobile (20 tests)

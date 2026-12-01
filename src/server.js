@@ -37,7 +37,8 @@ import { openCustomLogos } from './custom-logos.js';
 import { parseHistoryCurveText } from './history-import.js';
 import { BACKTEST_DIR, updateBacktestData } from './backtest-data.js';
 import { updateFunds } from './fund-update.js';
-import { authConfigFromEnv, openAuth, safeNextPath } from './auth.js';
+import { authConfigFromEnv, clientIp, openAuth, safeNextPath } from './auth.js';
+import { authorizationServerMetadata, openOAuthMcp, protectedResourceMetadata, publicOrigin } from './oauth-mcp.js';
 
 const MAX_BODY = 25 * 1024 * 1024;
 
@@ -146,14 +147,47 @@ function hostnameOf(value) {
   }
 }
 
-function rejectForeign(req) {
+const OAUTH_CROSS_ORIGIN = new Set([
+  '/.well-known/oauth-protected-resource',
+  '/.well-known/oauth-protected-resource/mcp',
+  '/.well-known/oauth-authorization-server',
+  '/oauth/register',
+  '/oauth/token',
+  '/oauth/revoke',
+]);
+const FORM_POST_PATHS = new Set(['/oauth/token', '/oauth/revoke', '/oauth/authorize']);
+
+function rejectForeign(req, url) {
   if (!isAllowedHost(hostnameOf(req.headers.host || ''))) return [403, 'Access restricted to local or configured PUBLIC_HOSTS.'];
+  const pathname = url?.pathname || '';
+  const hasBearer = /^Bearer\s+\S+/i.test(String(req.headers.authorization || ''));
+  const allowCrossOrigin = OAUTH_CROSS_ORIGIN.has(pathname) || (pathname === '/mcp' && (hasBearer || req.method === 'OPTIONS'));
   const origin = req.headers.origin;
-  if (origin && origin !== 'null' && !isAllowedHost(hostnameOf(origin))) return [403, 'Request rejected: cross-site Origin header.'];
-  if (req.method === 'POST' && !/^application\/json\b/i.test(req.headers['content-type'] || '')) {
-    return [415, 'POST requests must use Content-Type: application/json.'];
+  if (!allowCrossOrigin && origin && origin !== 'null' && !isAllowedHost(hostnameOf(origin))) {
+    return [403, 'Request rejected: cross-site Origin header.'];
+  }
+  if (req.method === 'POST') {
+    const ct = req.headers['content-type'] || '';
+    const isJson = /^application\/json\b/i.test(ct);
+    const isForm = /^application\/x-www-form-urlencoded\b/i.test(ct);
+    if (!isJson && !(FORM_POST_PATHS.has(pathname) && isForm)) {
+      return [415, 'POST requests must use Content-Type: application/json.'];
+    }
   }
   return null;
+}
+
+function corsHeaders(req, pathname) {
+  const origin = req.headers.origin;
+  if (!origin || origin === 'null') return {};
+  if (!OAUTH_CROSS_ORIGIN.has(pathname) && pathname !== '/mcp') return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, Mcp-Session-Id, MCP-Protocol-Version',
+    'Access-Control-Expose-Headers': 'WWW-Authenticate, Mcp-Session-Id',
+    Vary: 'Origin',
+  };
 }
 
 const SECURITY_HEADERS = {
@@ -185,15 +219,37 @@ function sendStatic(req, res, file, type) {
   return sendStaticFile(req, res, path.join(PROJECT_ROOT, file), type);
 }
 
-async function readJson(req) {
+async function readText(req, maxBytes = MAX_BODY) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY) throw new Error('Request body too large.');
+    if (size > maxBytes) throw new Error('Request body too large.');
     chunks.push(chunk);
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function readJson(req) {
+  return JSON.parse((await readText(req)) || '{}');
+}
+
+async function readFormOrJson(req) {
+  const raw = await readText(req, 64 * 1024);
+  const ct = String(req.headers['content-type'] || '');
+  if (/^application\/x-www-form-urlencoded\b/i.test(ct)) {
+    const params = new URLSearchParams(raw);
+    const obj = {};
+    for (const [k, v] of params.entries()) if (!(k in obj)) obj[k] = v;
+    return { params, obj };
+  }
+  const obj = JSON.parse(raw || '{}');
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (Array.isArray(v)) for (const item of v) params.append(k, String(item));
+    else if (v !== undefined && v !== null) params.set(k, String(v));
+  }
+  return { params, obj };
 }
 
 function apiCatalog() {
@@ -322,7 +378,11 @@ async function apiPatrimoine(req, url, getStore, options) {
     return { ...today.moves(pid, { amounts: !!url.searchParams.get('amounts') }), ...(url.searchParams.get('detail') && { detail: today.detail(pid) }) };
   }
   if (id && action === 'widget' && req.method === 'GET') return (await options.getToday()).status(decodeURIComponent(id));
-  if (id && action === 'mcp' && !sub && req.method === 'GET') return (await options.getMcpStore()).status(decodeURIComponent(id));
+  if (id && action === 'mcp' && !sub && req.method === 'GET') {
+    const pid = decodeURIComponent(id);
+    const [st, oauth] = await Promise.all([(await options.getMcpStore()).status(pid), options.getOAuth()]);
+    return { ...st, oauthGrants: oauth.listGrants(pid) };
+  }
   if (id && action === 'lens' && req.method === 'GET') return (await options.getLens()).get(decodeURIComponent(id));
   if (id && action === 'report' && req.method === 'GET') {
     const pid = decodeURIComponent(id);
@@ -354,21 +414,27 @@ async function apiPatrimoine(req, url, getStore, options) {
     if (action === 'mcp') {
       const pid = decodeURIComponent(id);
       const mcpStore = await options.getMcpStore();
+      const oauth = await options.getOAuth();
+      const withGrants = () => ({ ...mcpStore.status(pid), oauthGrants: oauth.listGrants(pid) });
       if (body.op === 'scopes') {
         const writeScopes = {};
         for (const s of WRITE_SCOPES) {
           if (Object.hasOwn(body.writeScopes || {}, s)) writeScopes[s] = !!body.writeScopes[s];
         }
         store.write(pid, 'settings-patch', { mcp: { writeScopes } });
-        return mcpStore.status(pid);
+        return withGrants();
       }
       if (body.op === 'create-key') {
         const key = mcpStore.createKey(pid, { name: body.name, scopes: body.scopes, expiresInDays: body.expiresInDays });
-        return { key, status: mcpStore.status(pid) };
+        return { key, status: withGrants() };
       }
       if (body.op === 'revoke-key') {
         mcpStore.revokeKey(pid, body.id);
-        return mcpStore.status(pid);
+        return withGrants();
+      }
+      if (body.op === 'revoke-oauth') {
+        oauth.revokeGrant(pid, body.familyId);
+        return withGrants();
       }
       throw new Error('Unknown MCP operation.');
     }
@@ -587,11 +653,22 @@ async function reportPreview(url, getStore, getReports) {
   return (await (await getReports()).build(id, month)).html;
 }
 
-const ACCESS_EXEMPT = new Set(['/.well-known/assetlinks.json', '/api/widget', '/healthz', '/api/catalog']);
+const ACCESS_EXEMPT = new Set([
+  '/.well-known/assetlinks.json',
+  '/.well-known/oauth-protected-resource',
+  '/.well-known/oauth-protected-resource/mcp',
+  '/.well-known/oauth-authorization-server',
+  '/api/widget',
+  '/healthz',
+  '/api/catalog',
+]);
 const AUTH_PUBLIC_GET = new Set([
   '/login',
   '/healthz',
   '/.well-known/assetlinks.json',
+  '/.well-known/oauth-protected-resource',
+  '/.well-known/oauth-protected-resource/mcp',
+  '/.well-known/oauth-authorization-server',
   '/api/widget',
   '/api/auth/status',
   '/style.css',
@@ -612,6 +689,7 @@ const HTML_NAV_ROUTES = new Set([
   '/',
   '/patrimoine',
   '/app',
+  '/oauth/authorize',
   '/report',
   '/patrimoine/bilan',
   '/bank/callback',
@@ -758,6 +836,14 @@ export function createAppServer({
     mcpStorePromise = null;
     throw e;
   }));
+  let oauthPromise = null;
+  const getOAuth = () => (oauthPromise ||= getStore().then((store) => openOAuthMcp(store, {
+    getMcpStore,
+    ...(authNow && { now: authNow }),
+  })).catch((e) => {
+    oauthPromise = null;
+    throw e;
+  }));
   const mcp = createMcpHandler({
     getStore,
     getToday,
@@ -771,19 +857,32 @@ export function createAppServer({
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
+    const cors = corsHeaders(req, url.pathname);
     try {
-      const refused = rejectForeign(req);
-      if (refused) return send(res, refused[0], { error: refused[1] });
+      const refused = rejectForeign(req, url);
+      if (refused) return send(res, refused[0], { error: refused[1] }, undefined, cors);
+      if (req.method === 'OPTIONS' && (OAUTH_CROSS_ORIGIN.has(url.pathname) || url.pathname === '/mcp')) {
+        res.writeHead(204, { ...SECURITY_HEADERS, ...cors });
+        return res.end();
+      }
+      const origin = publicOrigin(req, activePublicHosts);
+      const mcpWwwAuth = (err) => ({
+        ...cors,
+        'WWW-Authenticate': `Bearer realm="Wealth Lens MCP"${err ? `, error="${err}"` : ''}, resource_metadata="${origin}/.well-known/oauth-protected-resource"`,
+      });
+
       const authHeader = String(req.headers.authorization || '');
       const bearerMatch = /^Bearer\s+(\S+)$/i.exec(authHeader);
       const bearer = bearerMatch ? bearerMatch[1] : null;
-      if (bearer && (bearer.startsWith('wlm_') || bearer.startsWith('pdm_')) && url.pathname !== '/mcp') {
-        return send(res, 403, { error: 'Access denied: MCP Bearer keys are restricted to /mcp.' });
+      if (bearer && /^(?:wlm_|pdm_|wlo_|wlr_)/.test(bearer) && url.pathname !== '/mcp') {
+        return send(res, 403, { error: 'Access denied: MCP tokens are restricted to /mcp.' });
       }
       let keyAuth = null;
       if (url.pathname === '/mcp' && bearer) {
-        keyAuth = (await getMcpStore()).verifyKey(bearer);
-        if (!keyAuth) return send(res, 401, { error: 'Invalid, revoked, or expired MCP key.' });
+        keyAuth = bearer.startsWith('wlo_')
+          ? (await getOAuth()).verifyAccessToken(bearer)
+          : (await getMcpStore()).verifyKey(bearer);
+        if (!keyAuth) return send(res, 401, { error: 'Invalid, revoked, or expired MCP token.' }, undefined, mcpWwwAuth('invalid_token'));
       }
       if (accessVerifier && !(req.method === 'GET' && ACCESS_EXEMPT.has(url.pathname))) {
         const cfToken = accessToken(req);
@@ -796,6 +895,30 @@ export function createAppServer({
           }
         }
       }
+
+      // Public OAuth 2.1 Discovery (RFC 9728 / RFC 8414), DCR (RFC 7591), Token & Revocation endpoints
+      if (req.method === 'GET' && (url.pathname === '/.well-known/oauth-protected-resource' || url.pathname === '/.well-known/oauth-protected-resource/mcp')) {
+        return send(res, 200, protectedResourceMetadata(origin), undefined, cors);
+      }
+      if (req.method === 'GET' && url.pathname === '/.well-known/oauth-authorization-server') {
+        return send(res, 200, authorizationServerMetadata(origin), undefined, cors);
+      }
+      if (req.method === 'POST' && url.pathname === '/oauth/register') {
+        const body = await readJson(req);
+        const reg = (await getOAuth()).registerClient(body, clientIp(req));
+        return send(res, 201, reg, undefined, cors);
+      }
+      if (req.method === 'POST' && url.pathname === '/oauth/token') {
+        const { obj } = await readFormOrJson(req);
+        const tok = (await getOAuth()).exchangeToken(req, obj);
+        return send(res, 200, tok, undefined, { ...cors, Pragma: 'no-cache' });
+      }
+      if (req.method === 'POST' && url.pathname === '/oauth/revoke') {
+        const { obj } = await readFormOrJson(req);
+        (await getOAuth()).revokeToken(obj.token);
+        return send(res, 200, { ok: true }, undefined, cors);
+      }
+
       const auth = await getAuth();
       if (req.method === 'GET' && url.pathname === '/api/auth/status') {
         return send(res, 200, auth.status(req, { publicHosts: activePublicHosts, cfAccess: Boolean(accessVerifier) }));
@@ -816,6 +939,9 @@ export function createAppServer({
         if (!publicGet && !mcpAuthed) {
           authSession = auth.verifyRequest(req);
           if (!authSession) {
+            if (url.pathname === '/mcp') {
+              return send(res, 401, { error: 'Authentication required.' }, undefined, mcpWwwAuth());
+            }
             if (req.method === 'GET' && HTML_NAV_ROUTES.has(url.pathname)) {
               const next = `${url.pathname}${url.search || ''}`;
               return send(res, 302, '', 'text/plain; charset=utf-8', { Location: `/login?next=${encodeURIComponent(next)}` });
@@ -824,6 +950,22 @@ export function createAppServer({
           }
           if (authSession.renewCookie) res.setHeader('Set-Cookie', authSession.renewCookie);
         }
+      }
+      // Protected OAuth 2.1 Authorization & Consent screen (requires login when built-in auth is enabled)
+      if (url.pathname === '/oauth/authorize') {
+        const oauth = await getOAuth();
+        if (req.method === 'GET') {
+          const al = String(req.headers['accept-language'] || '').toLowerCase();
+          const lang = al.startsWith('fr') ? 'fr' : 'en';
+          const html = await oauth.renderConsentPage(url.searchParams, { lang });
+          return send(res, 200, html, 'text/html; charset=utf-8');
+        }
+        if (req.method === 'POST') {
+          const { params } = await readFormOrJson(req);
+          const location = await oauth.handleConsentDecision(params);
+          return send(res, 302, '', 'text/plain; charset=utf-8', { Location: location });
+        }
+        return send(res, 405, { error: 'Method not allowed.' }, undefined, { Allow: 'GET, POST' });
       }
       if (req.method === 'POST' && url.pathname === '/api/auth/password') {
         const body = await readJson(req);
@@ -848,19 +990,19 @@ export function createAppServer({
         );
       }
       if (url.pathname === '/mcp') {
-        if (req.method !== 'POST') return send(res, 405, { error: 'MCP server expects POST.' }, undefined, { Allow: 'POST' });
+        if (req.method !== 'POST') return send(res, 405, { error: 'MCP server expects POST.' }, undefined, { ...cors, Allow: 'POST' });
         let body;
         try {
           body = await readJson(req);
         } catch {
-          return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Invalid JSON.' } });
+          return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Invalid JSON.' } }, undefined, cors);
         }
         const reply = await mcp.handle(body, { keyAuth });
         if (!reply) {
-          res.writeHead(202, { 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+          res.writeHead(202, { 'Cache-Control': 'no-store', ...SECURITY_HEADERS, ...cors });
           return res.end();
         }
-        return send(res, 200, reply);
+        return send(res, 200, reply, undefined, cors);
       }
       if (req.method === 'GET' && url.pathname === '/healthz') return send(res, 200, { ok: true });
       if (req.method === 'GET' && url.pathname === '/app' && url.searchParams.has(OPEN_PARAM) && !isMobileAgent(req.headers['user-agent'])) {
@@ -935,13 +1077,16 @@ export function createAppServer({
         if (result) return send(res, 200, result);
       }
       if (/^\/api\/patrimoine(-export|-import|\/|$)/.test(url.pathname)) {
-        const result = await apiPatrimoine(req, url, getStore, { fetchQuotes, fetchHistory, getAlerts, notify, getReports, getBank, getBudget, getMcpStore, getToday, getLens });
+        const result = await apiPatrimoine(req, url, getStore, { fetchQuotes, fetchHistory, getAlerts, notify, getReports, getBank, getBudget, getMcpStore, getOAuth, getToday, getLens });
         if (result) return send(res, 200, result);
       }
       return send(res, 404, { error: 'Not found' });
     } catch (e) {
       const code = Number.isInteger(e.status) && e.status >= 400 && e.status < 600 ? e.status : 400;
-      const extraHeaders = e.retryAfter ? { 'Retry-After': String(e.retryAfter) } : {};
+      const extraHeaders = { ...cors, ...(e.retryAfter ? { 'Retry-After': String(e.retryAfter) } : {}) };
+      if (e.oauthCode) {
+        return send(res, code, { error: e.oauthCode, error_description: e.oauthDescription || e.message }, undefined, extraHeaders);
+      }
       return send(
         res,
         code,
@@ -957,6 +1102,7 @@ export function createAppServer({
   });
   server.patrimoineStore = getStore;
   server.patrimoineAuth = getAuth;
+  server.patrimoineOAuth = getOAuth;
   server.patrimoineRebalances = getRebalances;
   server.patrimoineAlerts = getAlerts;
   server.notify = notify;

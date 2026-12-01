@@ -12,8 +12,8 @@ Wealth Lens embarque un serveur **Model Context Protocol (MCP)** (Streamable HTT
 - **Double verrou pour l’écriture :** Pour autoriser un outil d’écriture, **les deux verrous** doivent être ouverts simultanément :
   1. **Verrou serveur (`.env`) :** `MCP_WRITE_ENABLED=true` et `MCP_WRITE_SCOPES=...`
   2. **Verrou interface par profil :** Activez le scope souhaité dans **Réglages → Accès IA (MCP)** sur le profil concerné.
-- **Clés Bearer dédiées (`wlm_...`) :** Clés optionnelles restreintes à **un seul profil**, à un **sous-ensemble de scopes**, et **uniquement à `/mcp`** (refusées sur toutes les autres routes API).
-- **Aperçu & Journal d’audit :** Chaque outil d’écriture accepte `dry_run: true`, respecte une limite horaire (`MCP_WRITE_LIMIT`, défaut `30`), et est journalisé dans **Réglages → Accès IA (MCP) → Journal d’audit**.
+- **Jetons scopés (`wlo_...` via OAuth 2.1 ou clés Bearer `wlm_...`) :** Restreints à **un seul profil**, à un **sous-ensemble de scopes**, et **uniquement à `/mcp`** (refusés en HTTP 403 sur toutes les autres routes API).
+- **Aperçu & Journal d’audit :** Chaque outil d’écriture accepte `dry_run: true`, respecte une limite horaire (`MCP_WRITE_RATE_LIMIT`, défaut `60`), et est journalisé dans **Réglages → Accès IA (MCP) → Journal d’audit**.
 
 ### Scopes d’écriture disponibles
 
@@ -28,25 +28,49 @@ Wealth Lens embarque un serveur **Model Context Protocol (MCP)** (Streamable HTT
 
 ## 2. Méthodes d’authentification
 
-### Option A — Clé Bearer dédiée (`wlm_...`)
+### Option A — OAuth 2.1 + PKCE intégré (Recommandé pour Claude.ai, ChatGPT & clients distants)
 
-Idéal pour **Claude Code**, **Cursor**, **Claude Desktop** en local ou à distance (si une règle Cloudflare Access **Bypass** est posée sur `/mcp`) :
+Wealth Lens embarque un serveur **OAuth 2.1 + PKCE (`S256`) + Dynamic Client Registration (RFC 7591)** sans dépendance externe (`src/oauth-mcp.js`) — **sans avoir besoin de Cloudflare Access** :
+
+1. Exposez votre serveur en HTTPS (Caddy, Nginx, Traefik ou Cloudflare Tunnel simple) avec le mot de passe intégré activé (`WEALTH_LENS_PASSWORD` / `WEALTH_LENS_PASSWORD_HASH` ou via **Réglages → Sécurité**).
+2. Ajoutez `https://patrimoine.exemple.fr/mcp` comme connecteur personnalisé dans **Claude.ai (Web & Mobile)**, **ChatGPT** ou **Claude Code**.
+3. Le client IA découvre automatiquement `/.well-known/oauth-protected-resource` et `/.well-known/oauth-authorization-server`, s’enregistre sur `/oauth/register` et ouvre la page de consentement `/oauth/authorize` de Wealth Lens.
+4. Connectez-vous avec votre mot de passe Wealth Lens, choisissez le profil (et les scopes d’écriture optionnels) à partager, puis cliquez sur **Autoriser**.
+5. Les jetons d’accès (`wlo_...`, validité 1 h) se renouvellent automatiquement via des `refresh_token` de 30 jours (avec rotation et détection de rejeu) et sont révocables en un clic dans **Réglages → Accès IA (MCP)**.
+
+### Option B — Clé Bearer dédiée (`wlm_...`)
+
+Idéal pour **Claude Code**, **Cursor**, **Claude Desktop** en local ou vos scripts :
 
 1. Ouvrez Wealth Lens → **Réglages → Accès IA (MCP)**.
 2. Saisissez un nom (ex. `Claude Code`), cochez éventuellement les scopes d’écriture, puis cliquez sur **Créer une clé**.
 3. Copiez la clé (`wlm_...`) — elle n’est affichée **qu’une seule fois**.
 
-### Option B — Cloudflare Access (OAuth géré / Service Token)
+### Option C — Cloudflare Access (OAuth Zero Trust / Service Token en option)
 
-Si vous ne souhaitez pas contourner Cloudflare Access sur `/mcp` :
-- **Claude.ai (Web & Mobile) :** Utilisez un connecteur distant avec l’OAuth géré de Cloudflare Access vers `https://patrimoine.exemple.fr/mcp`.
-- **Clients automatisés :** Ajoutez les en-têtes `CF-Access-Client-Id` et `CF-Access-Client-Secret`.
+Si vous utilisez déjà Cloudflare Access devant Wealth Lens :
+- **Avec OAuth 2.1 intégré ou clés `wlm_...` :** Ajoutez des règles Cloudflare Access **Bypass** sur `/mcp`, `/.well-known/oauth-*` et `/oauth/*` (ou laissez `/oauth/authorize` derrière Cloudflare Access).
+- **Ou utilisez l’OAuth géré / Service Token de Cloudflare Access** (`CF-Access-Client-Id` et `CF-Access-Client-Secret`) directement sur `/mcp`.
 
 ---
 
 ## 3. Connecter vos clients IA
 
+### Claude.ai (Web & Mobile) & ChatGPT
+
+1. Ouvrez **Paramètres → Connecteurs → Ajouter un connecteur personnalisé**.
+2. URL : `https://patrimoine.exemple.fr/mcp`.
+3. Cliquez sur **Connecter** → Wealth Lens ouvre sa page de connexion & consentement OAuth 2.1 intégrée → choisissez votre profil → **Autoriser**.
+
 ### Claude Code (CLI)
+
+Avec OAuth 2.1 intégré (ouvre le navigateur une fois pour autoriser) :
+
+```bash
+claude mcp add --transport http wealth-lens https://patrimoine.exemple.fr/mcp
+```
+
+Ou avec une clé Bearer statique (`wlm_...`) :
 
 ```bash
 claude mcp add --transport http wealth-lens https://patrimoine.exemple.fr/mcp \
@@ -61,7 +85,7 @@ claude mcp add --transport http wealth-lens http://127.0.0.1:3000/mcp
 
 ### Claude Desktop (`claude_desktop_config.json`)
 
-Via la passerelle `mcp-remote` (macOS, Linux, Windows) :
+Via la passerelle `mcp-remote` (macOS, Linux, Windows — compatible OAuth 2.1 intégré et en-tête Bearer) :
 
 ```json
 {
@@ -80,12 +104,6 @@ Via la passerelle `mcp-remote` (macOS, Linux, Windows) :
 }
 ```
 
-### Claude.ai (Web & Mobile)
-
-1. Ouvrez **Paramètres → Connecteurs → Ajouter un connecteur personnalisé**.
-2. URL : `https://patrimoine.exemple.fr/mcp`.
-3. Authentifiez-vous via Cloudflare Access OAuth (ou renseignez la clé Bearer).
-
 ---
 
 ## 4. Activer les outils d’écriture (optionnel)
@@ -95,7 +113,7 @@ Dans votre `.env` côté serveur :
 ```env
 MCP_WRITE_ENABLED=true
 MCP_WRITE_SCOPES=budget:write,suivi:write
-MCP_WRITE_LIMIT=30
+MCP_WRITE_RATE_LIMIT=60
 ```
 
 Redémarrez Wealth Lens, puis activez les scopes voulus dans **Réglages → Accès IA (MCP)** pour chaque profil.
