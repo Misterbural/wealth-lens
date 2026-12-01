@@ -1,0 +1,190 @@
+> 🇬🇧 **English** | [🇫🇷 Français](./README.fr.md)
+
+# Wealth Lens
+
+**Self-hosted, local-first personal wealth, ETF look-through, budget, MSCI rebalance tracking, strategy backtesting, and AI (MCP) companion — backed by a single SQLite file.**
+
+Wealth Lens gives you a unified view of your net worth across brokerage accounts, ETFs, active funds, real estate (REITs / SCPI), cash, savings, and crypto, paired with a full cashflow budget manager, historical strategy backtester, daily MSCI index rebalance tracker, and a read-only-by-default [Model Context Protocol (MCP)](./docs/mcp.md) server for AI assistants.
+
+- **100% self-hosted & private** — runs on Node.js 22 with built-in `node:sqlite`, zero external database, zero telemetry, zero accounts required.
+- **Multi-profile from first launch** — starts cleanly with 0 profiles and guides you to create your first profile (or import a JSON backup); add, rename, or delete additional profiles anytime in Settings.
+- **Full Desktop & Mobile parity** — Desktop (`/`) and Mobile web app / PWA (`/app`) share the same features, live intraday quotes, look-through analytics, budget engine, and backtester, plus an in-app **EN / FR** language toggle and dark/light themes.
+
+---
+
+## Feature Showcase
+
+### Net Worth Overview & Live Intraday Tracking
+Track your total net worth over time against your personal expected growth curve, monitor live intraday performance with the **Today** chip & breakdown drawer, inspect effective market exposure (including daily leveraged ETFs), run instant crash stress tests (`-10%` to `-50%`), and surface allocation drift alerts.
+
+<table>
+  <tr>
+    <td width="72%">
+      <img src="docs/screenshots/desktop-overview.png" alt="Wealth Lens Desktop Overview" />
+    </td>
+    <td width="28%">
+      <img src="docs/screenshots/mobile-overview.png" alt="Wealth Lens Mobile Overview" />
+    </td>
+  </tr>
+</table>
+
+### Target Allocation, Drift Guardrails & Look-Through ETF Composition
+Define target weights by asset class and equity sleeve with custom alert bands, plan rebalancing contributions, and see right through your ETFs and active funds (including Indépendance AM funds) to your **true underlying companies, countries, economic zones, and GICS sectors** — weighted by both capital and effective levered exposure.
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/desktop-allocation.png" alt="Target Allocation & Drift Guardrails" />
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/desktop-composition.png" alt="Equity Look-Through Composition" />
+    </td>
+  </tr>
+</table>
+
+### MSCI Index Rebalance Tracker
+Keep an eye on constituent additions, removals, and index weight turnover across MSCI indices. **MSCI World (`990100`)** is watched out of the box, and you can add or remove any index from the catalog or by MSCI code directly in **Allocation → Rebalances** (desktop). A built-in daily scheduler automatically checks for new rebalances and stores snapshot diffs in SQLite.
+
+![MSCI Index Rebalances Tracker](docs/screenshots/desktop-rebalances.png)
+
+### Historical Strategy Backtester (Desktop & Mobile)
+Compare two daily-replayed equity strategies going back to 1999 in EUR net total return — complete with daily leveraged ETFs (€STR financing), recurring DCA contributions, rebalancing bands, calendar rebalancing, and brokerage fees.
+
+On launch and on profile switch, **Starting Capital automatically defaults to your profile's long-term equity sleeve** (editable for the session with a one-click reset), and Strategy A syncs directly with your target equity allocation.
+
+<table>
+  <tr>
+    <td width="72%">
+      <img src="docs/screenshots/desktop-backtest.png" alt="Desktop Strategy Backtest" />
+    </td>
+    <td width="28%">
+      <img src="docs/screenshots/mobile-backtest.png" alt="Mobile Strategy Backtest" />
+    </td>
+  </tr>
+</table>
+
+### Cashflow Budget, Sankey Diagram & Open Banking (PSD2)
+Understand where every euro goes with interactive Sankey cashflow charts (net or gross), automatic internal transfer cancellation, recurring subscription detection, monthly spending envelopes, customizable categorization rules, and optional Open Banking sync via **Enable Banking (PSD2)**.
+
+<table>
+  <tr>
+    <td width="72%">
+      <img src="docs/screenshots/desktop-budget.png" alt="Desktop Budget Sankey Cashflow" />
+    </td>
+    <td width="28%">
+      <img src="docs/screenshots/mobile-budget.png" alt="Mobile Budget Overview" />
+    </td>
+  </tr>
+</table>
+
+### Portfolio Ledger, Performance, Projections, Tax & More
+- **Portfolio & Ledger** — Group positions by account, asset class, sleeve, or goal; log buys, sells, dividends, and cash transfers; view multi-period returns (`1D` to `All`); assign any broker and built-in or uploaded custom SVG/PNG logos.
+- **Performance & Attribution** — Track TWR/MWR returns, monthly performance heatmaps, benchmark comparisons, and unrealized vs. realized gains.
+- **Goals, Projections, Monte Carlo & Retirement** — Model savings goals, deterministic growth curves, 10,000-path Monte Carlo simulations, retirement withdrawal horizons, and French tax estimates (PFU / PEA / life insurance).
+- **Advice & Automation** — Guided contribution planner, personal notes & tasks, rule checks, automated email reports (SMTP), Web Push notifications (VAPID), and off-site encrypted backups to Cloudflare R2.
+
+<p align="center">
+  <img src="docs/screenshots/mobile-portfolio.png" alt="Mobile Portfolio Ledger" width="320" />
+</p>
+
+---
+
+## Quick Start
+
+### Option 1 — Docker Compose (Recommended)
+
+```bash
+git clone https://github.com/Misterbural/wealth-lens.git
+cd wealth-lens
+cp .env.example .env
+docker compose up -d
+```
+
+Open **http://localhost:3000** (Desktop) or **http://localhost:3000/app** (Mobile). On first launch with an empty database, Wealth Lens walks you through creating your first profile or importing an existing JSON backup.
+
+> [!TIP]
+> Want to expose your instance securely from anywhere with zero open router ports? Set `CLOUDFLARE_TUNNEL_TOKEN` in `.env` and run:
+> ```bash
+> docker compose --profile cloudflare up -d
+> ```
+> See the full [Installation & Self-Hosting Guide](./docs/installation.md) for Cloudflare Tunnel, Cloudflare Access JWT verification, R2 backups, and an **AI-assisted setup prompt** you can paste directly into Claude or ChatGPT.
+
+### Option 2 — Bare-Metal Node.js 22
+
+Requires **Node.js >= 22.13** (uses the built-in `node:sqlite` module — no native database compilation required):
+
+```bash
+git clone https://github.com/Misterbural/wealth-lens.git
+cd wealth-lens
+npm ci
+npm start
+```
+
+By default, the server binds strictly to `127.0.0.1:3000` and stores its SQLite database outside the repository at `~/.local/share/wealth-lens/wealth-lens.db`.
+
+---
+
+## Documentation Guides
+
+All detailed setup and operational guides are available in both English and French:
+
+| Guide | English | Français | What it covers |
+| :--- | :--- | :--- | :--- |
+| **Installation & Self-Hosting** | [docs/installation.md](./docs/installation.md) | [docs/fr/installation.md](./docs/fr/installation.md) | Docker Compose, bare-metal Node.js 22 + `systemd`, **AI-assisted install prompt**, Cloudflare Tunnel & Access, automated R2 SQLite backups, Enable Banking (PSD2), SMTP, Web Push, and full `.env` reference. |
+| **AI Integration (MCP)** | [docs/mcp.md](./docs/mcp.md) | [docs/fr/mcp.md](./docs/fr/mcp.md) | Connect Claude Code, Claude Desktop, or Claude.ai to `/mcp`, scoped `wlm_` Bearer keys, Cloudflare Access auth, double-lock write scopes, and the complete tool reference. |
+| **Mobile Apps & Widgets** | [docs/mobile.md](./docs/mobile.md) | [docs/fr/mobile.md](./docs/fr/mobile.md) | Building & installing the Android APK + Home-Screen **Today** widget (GitHub Actions or local Gradle SDK), iOS Safari PWA, and the experimental native iOS SwiftUI + WidgetKit app. |
+| **Importing Wealth History** | [docs/import-history.md](./docs/import-history.md) | [docs/fr/import-history.md](./docs/fr/import-history.md) | How the wealth curve merges `history` and `points` in `src/patrimoine-model.js`, supported CSV/JSON formats, and step-by-step instructions to recreate your curve from **Finary**, spreadsheets, or HTTP API. |
+
+---
+
+## AI Assistant Integration (MCP)
+
+Wealth Lens includes a built-in Streamable HTTP **Model Context Protocol** endpoint at `POST /mcp` so AI assistants (Claude Code, Claude Desktop, Claude.ai, or any MCP client) can query your portfolio, analyze allocation drift, inspect cashflow budgets, and run backtests on demand.
+
+- **Read-only by default** — write tools (creating transactions, logging movements, updating todos, triggering bank sync) require a **double lock**: both `MCP_WRITE_ENABLED=true` with explicit `MCP_WRITE_SCOPES` on the server *and* per-scope activation in **Settings → AI Access (MCP)**.
+- **Scoped authentication** — create revocable `wlm_...` API keys in Settings or authenticate through Cloudflare Access.
+
+→ Full setup instructions in [docs/mcp.md](./docs/mcp.md).
+
+---
+
+## Mobile Apps & Home-Screen Widget
+
+Wealth Lens runs natively on mobile browsers via `/app`, and also ships companion mobile wrappers:
+
+- **Android (`android/`)** — Native Android wrapper (Trusted Web Activity / WebView) + Home-Screen **Today** widget displaying your net worth and live intraday change. Build signed APKs either with **GitHub Actions** (`.github/workflows/android.yml`, zero local SDK required) or locally via Gradle + Android SDK.
+- **iOS Safari PWA** — Recommended & tested on iOS: open `https://<your-domain>/app` in Safari → Share → **Add to Home Screen**.
+- **Native iOS (`ios/`)** — SwiftUI `WKWebView` wrapper + `WidgetKit` Today widget with `ios/project.yml` (XcodeGen) and `.github/workflows/ios.yml`.
+
+> [!WARNING]
+> **Native iOS (`ios/`) is experimental and untested.** Because it could not be compiled and verified on physical Apple hardware by the maintainer, treat `ios/` and `.github/workflows/ios.yml` as a community starting point — PRs and Xcode test feedback are welcome! For daily use on iOS today, use the tested **Safari PWA** (`/app`).
+
+→ Full SDK, keystore, pairing, and build instructions in [docs/mobile.md](./docs/mobile.md).
+
+---
+
+## Architecture & Security
+
+- **Runtime:** Pure ESM Node.js >= 22.13 (`node:http`, `node:sqlite`), zero frontend build step, zero external database server.
+- **Security defaults:** Binds to `127.0.0.1` only unless `ALLOW_NON_LOOPBACK=true`, blocks DNS rebinding via strict `Host` validation (`PUBLIC_HOSTS`), enforces same-origin CSRF checks on mutations, supports defense-in-depth Cloudflare Access JWT verification (`CF_ACCESS_*`), sanitizes uploaded custom SVG logos, and keeps all private data outside the repository.
+- **Built-in Scheduler:** Runs closing quote refreshes, weekday net-worth snapshots, threshold alerts, monthly email digests, PSD2 bank syncs, daily MSCI rebalance checks, weekly backtest dataset refreshes, and daily active-fund refreshes automatically inside the Node process.
+- **Backwards Compatibility:** Existing SQLite databases, JSON backups, `PATRIMOINE_*` environment variables, and `pdm_` MCP keys from legacy installations remain readable seamlessly.
+
+### Development & Testing
+
+```bash
+# Run unit & integration tests (340 tests)
+npm test
+
+# Run headless Chromium desktop & mobile E2E suite (19 tests)
+CHROME_PATH=/usr/bin/google-chrome npm run test:app
+
+# Regenerate dark-mode README screenshots in docs/screenshots/
+CHROME_PATH=/usr/bin/google-chrome npm run screenshots
+```
+
+---
+
+## License
+
+Released under the [MIT License](./LICENSE).

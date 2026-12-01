@@ -1,0 +1,20 @@
+{"indexCode": 892400, "indexName": "MSCI ACWI", "asOfDate": "2026-09-25",
+ "constituents": [
+  {"securityName": "NVIDIA", "isin": "US67066G1040", "country": "USA", "sector": "Information Technology", "weight": 0.0521},
+  {"securityName": "MICROSOFT CORP", "isin": "US5949181045", "country": "USA", "sector": "Information Technology", "weight": 0.0402},
+  {"securityName": "APPLE", "isin": "US0378331005", "country": "USA", "sector": "Information Technology", "weight": 0.0398},
+  {"securityName": "AMAZON.COM", "isin": "US0231351067", "country": "USA", "sector": "Consumer Discretionary", "weight": 0.0231},
+  {"securityName": "META PLATFORMS A", "isin": "US30303M1027", "country": "USA", "sector": "Communication Services", "weight": 0.0165},
+  {"securityName": "BROADCOM", "isin": "US11135F1012", "country": "USA", "sector": "Information Technology", "weight": 0.0152},
+  {"securityName": "ALPHABET A", "isin": "US02079K3059", "country": "USA", "sector": "Communication Services", "weight": 0.0124},
+  {"securityName": "TAIWAN SEMICONDUCTOR MFG", "isin": "TW0002330008", "country": "Taiwan", "sector": "Information Technology", "weight": 0.0118},
+  {"securityName": "ALPHABET C", "isin": "US02079K1079", "country": "USA", "sector": "Communication Services", "weight": 0.0103},
+  {"securityName": "TESLA", "isin": "US88160R1014", "country": "USA", "sector": "Consumer Discretionary", "weight": 0.0098},
+  {"securityName": "JPMORGAN CHASE & CO", "isin": "US46625H1005", "country": "USA", "sector": "Financials", "weight": 0.0089},
+  {"securityName": "TENCENT HOLDINGS LI (CN)", "isin": "KYG875721634", "country": "China", "sector": "Communication Services", "weight": 0.0052},
+  {"securityName": "ASML HOLDING", "isin": "NL0010273215", "country": "Netherlands", "sector": "Information Technology", "weight": 0.0041},
+  {"securityName": "SAMSUNG ELECTRONICS CO", "isin": "KR7005930003", "country": "Korea", "sector": "Information Technology", "weight": 0.0038},
+  {"securityName": "NESTLE", "isin": "CH0038863350", "country": "Switzerland", "sector": "Consumer Staples", "weight": 0.0029},
+  {"securityName": "LVMH MOET HENNESSY", "isin": "FR0000121014", "country": "France", "sector": "Consumer Discretionary", "weight": 0.0021},
+  {"securityName": "TOYOTA MOTOR CORP", "isin": "JP3633400001", "country": "Japan", "sector": "Consumer Discretionary", "weight": 0.0019}
+ ]}

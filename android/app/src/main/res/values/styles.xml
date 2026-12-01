@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark launch theme: prevents white flash on startup and styles system bars. -->
+    <style name="Theme.WealthLens" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bar</item>
+        <item name="android:colorBackground">@color/bar</item>
+        <item name="android:statusBarColor">@color/bar</item>
+        <item name="android:navigationBarColor">@color/nav</item>
+    </style>
+</resources>

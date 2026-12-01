@@ -1,0 +1,436 @@
+// Mise à jour automatique du suivi de patrimoine :
+// - cours des positions (quantité connue) depuis Yahoo Finance / CoinGecko, à
+//   l'ouverture de la page (cache de 10 minutes pendant la bourse, jusqu'à la
+//   réouverture quand elle est fermée) et chaque jour de bourse à la clôture
+//   (17 h 35, heure de Paris) ;
+// - juste après la mise à jour de clôture : point daté de la valeur du
+//   patrimoine chaque jour de bourse (du lundi au vendredi par défaut) et le
+//   dernier jour du mois, avec le relevé mensuel ce jour-là.
+// - le dernier jour du mois : frais de gestion des assurances-vie qui ont un taux
+//   (mouvement « frais » par ligne, quantité de la position diminuée d'autant).
+// Aucune action n'est demandée : le planificateur tourne dans le serveur.
+
+import { ALL_BENCHMARKS, benchmarkKey, ledger, positionKey } from './patrimoine-ledger.js';
+import { r2ConfigFromEnv, uploadBackup } from './r2-backup.js';
+import { fetchHistory as defaultFetchHistory, fetchQuotes as defaultFetchQuotes, historySymbolForIsin } from './quotes.js';
+
+const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
+
+export const MARKET = { open: '09:00', close: '17:35' };
+export const CACHE_MINUTES = 10;
+const RETRY_UNTIL = '19:00';
+
+const symKey = (v) => String(v ?? '').trim().toLowerCase();
+/** Positions dont le cours peut être mis à jour : quantité saisie et source connue. */
+const quotable = (p) => Number(p.quantity) > 0 && String(p.quoteSymbol || '').toLowerCase() !== 'manuel' && (p.isin || p.quoteSymbol || p.assetClass === 'Crypto');
+
+/** Date, heure et jour de la semaine à Paris (le VPS est à l'heure UTC). local : « AAAA-MM-JJ HH:MM ». */
+export function parisNow(now = new Date()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short',
+    })
+      .formatToParts(now)
+      .map((x) => [x.type, x.value]),
+  );
+  const date = `${parts.year}-${parts.month}-${parts.day}`;
+  const time = `${parts.hour}:${parts.minute}`;
+  const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.weekday);
+  const next = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day) + 1));
+  return { date, time, local: `${date} ${time}`, month: date.slice(0, 7), weekday, lastDayOfMonth: next.getUTCDate() === 1 };
+}
+
+const tradingDay = (weekday) => weekday >= 1 && weekday <= 5;
+const shiftDate = (date, days) => {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+
+/** Bourse ouverte (Euronext, du lundi au vendredi, 9 h – 17 h 35 ; jours fériés non gérés). */
+export function marketOpen(now = new Date()) {
+  const t = parisNow(now);
+  return tradingDay(t.weekday) && t.time >= MARKET.open && t.time < MARKET.close;
+}
+
+/** Dernière clôture passée, en heure de Paris (« AAAA-MM-JJ 17:35 »). */
+export function lastClose(now = new Date()) {
+  const t = parisNow(now);
+  let date = t.date;
+  let weekday = t.weekday;
+  if (tradingDay(weekday) && t.time >= MARKET.close) return `${date} ${MARKET.close}`;
+  do {
+    date = shiftDate(date, -1);
+    weekday = (weekday + 6) % 7;
+  } while (!tradingDay(weekday));
+  return `${date} ${MARKET.close}`;
+}
+
+/**
+ * Faut-il redemander les cours ? Bourse ouverte : plus de 10 minutes depuis la
+ * dernière mise à jour. Bourse fermée : seulement si la dernière mise à jour
+ * précède la dernière clôture.
+ */
+export function pricesStale(pricesAt, now = new Date()) {
+  if (!pricesAt) return true;
+  const at = new Date(pricesAt);
+  if (Number.isNaN(at.getTime())) return true;
+  if (marketOpen(now)) return now - at > CACHE_MINUTES * 60_000;
+  return parisNow(at).local < lastClose(now);
+}
+
+let requestNumber = 0;
+const lastAppliedByStore = new WeakMap();
+
+/**
+ * Met à jour les cours d'une personne. Avec ifStale, ne fait rien si le cache est encore valable.
+ * Renvoie { updated, failed: [{ label, error }], skipped, data }.
+ */
+export async function refreshPrices(store, id, { fetchQuotes = defaultFetchQuotes, ifStale = false, now = new Date() } = {}) {
+  const data = store.read(id);
+  if (ifStale && !pricesStale(data.pricesAt, now)) return { updated: 0, failed: [], skipped: true, data };
+  const targets = data.positions.map((p, index) => ({ p, index, symbol: symKey(p.quoteSymbol) })).filter(({ p }) => quotable(p));
+  if (!targets.length) return { updated: 0, failed: [], skipped: false, data };
+  const request = ++requestNumber;
+  if (!lastAppliedByStore.has(store)) lastAppliedByStore.set(store, new Map());
+  const appliedRequests = lastAppliedByStore.get(store);
+  const quotes = await fetchQuotes(targets.map(({ p }) => p));
+  // Les cours arrivent après quelques secondes : entre-temps, la page a pu enregistrer des positions
+  // (quantité recalculée après un achat, nouvelle ligne…). On repart donc des positions du moment
+  // et on n'y change que les cours, ligne par ligne (clé enveloppe + ISIN ou nom), sans écraser le reste.
+  const latest = store.read(id);
+  if (request < (appliedRequests.get(id) || 0)) return { updated: 0, failed: [], skipped: true, data: latest };
+  const positions = latest.positions.map((p) => ({ ...p }));
+  const byKey = new Map();
+  positions.forEach((p, index) => {
+    const key = positionKey(p);
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(index);
+  });
+  let updated = 0;
+  const failed = [];
+  const day = [];
+  for (const q of quotes) {
+    const { p, symbol } = targets[q.index];
+    if (q.error || !(q.price > 0)) {
+      failed.push({ label: p.label, envelope: p.envelope, error: q.error || 'Pas de cours' });
+      continue;
+    }
+    const indexes = byKey.get(positionKey(p)) || [];
+    let applied = false;
+    for (const index of indexes) {
+      // Ligne changée pendant la requête (autre symbole, passée en « manuel », plus cotable) :
+      // ce cours a été demandé pour l'ancien réglage, il ne s'applique pas.
+      const cur = symKey(positions[index].quoteSymbol);
+      if (!quotable(positions[index]) || (cur !== symbol && !(symbol === '' && cur === symKey(q.symbol)))) continue;
+      if (positions[index].priceDate > (q.date || now.toISOString().slice(0, 10))) continue;
+      positions[index].price = round(q.price, 4);
+      positions[index].priceDate = q.date || now.toISOString().slice(0, 10);
+      if (!positions[index].quoteSymbol && q.symbol) positions[index].quoteSymbol = q.symbol;
+      applied = true;
+    }
+    if (!applied) continue;
+    updated++;
+    if (q.prev > 0) day.push({ key: positionKey(p), date: q.date || now.toISOString().slice(0, 10), price: q.price, prev: q.prev });
+  }
+  if (updated) {
+    store.write(id, 'positions', positions, null, { quotes: true });
+    // Une ligne introuvable n'empêche pas le cache : elle restera en prix manuel.
+    appliedRequests.set(id, request);
+    const previous = Date.parse(latest.pricesAt);
+    const at = Number.isFinite(previous) ? new Date(Math.max(now.getTime(), previous + 1)) : now;
+    store.setPricesAt(id, at.toISOString());
+    // Cours du jour gardés pour le calcul de la performance (TWR) des lignes.
+    store.recordPrices(id, now.toISOString().slice(0, 10));
+    if (day.length && store.setDayQuotes) store.setDayQuotes(id, day, at.toISOString());
+  }
+  return { updated, failed, skipped: false, data: store.read(id) };
+}
+
+const historyFetchedOn = new Map();
+// Symbole trouvé pour l'ISIN d'une ligne entièrement vendue (plus de position) : une recherche par ISIN.
+const symbolByIsin = new Map();
+
+/**
+ * Complète les cours historiques quotidiens des lignes qui ont des mouvements, depuis leur
+ * premier mouvement : lignes détenues, lignes à 0 part et lignes entièrement vendues (symbole
+ * retrouvé par l'ISIN du journal), Yahoo ou justETF. Une fois par jour et par personne
+ * (sauf force). Renvoie { added, failed: [{ label, error }], skipped }.
+ */
+export async function backfillPrices(store, id, { fetchHistory = defaultFetchHistory, findSymbol = historySymbolForIsin, force = false, now = new Date() } = {}) {
+  const day = now.toISOString().slice(0, 10);
+  if (!force && historyFetchedOn.get(id) === day) return { added: 0, failed: [], skipped: true };
+  historyFetchedOn.set(id, day);
+  const data = store.read(id);
+  const firstByKey = new Map();
+  for (const m of data.movements) {
+    if (!m.label) continue;
+    const k = positionKey(m);
+    if (!firstByKey.has(k) || m.date < firstByKey.get(k)) firstByKey.set(k, m.date);
+  }
+  // Lignes dont les dividendes sont saisis au journal : cours cotés (non ajustés des distributions),
+  // sinon le dividende compterait deux fois (dans le cours ajusté et comme flux).
+  const withDividends = new Set(data.movements.filter((m) => m.label && (m.type === 'dividende' || m.type === 'reinvesti')).map(positionKey));
+  let added = 0;
+  const failed = [];
+  function saveHistory(key, label, source, rows, dates = rows.missingDates || []) {
+    if (!rows.length && !dates.length) return;
+    added += store.addPrices(id, rows.map((r) => ({ key, date: r.date, price: round(r.price, 4), source })), { key, source, dates });
+    if (dates.length) failed.push({ label, error: `Taux de change indisponible pour ${dates.length} date(s).`, dates });
+  }
+  const lines = new Map();
+  for (const p of data.positions) {
+    const key = positionKey(p);
+    if (firstByKey.has(key) && !lines.has(key)) lines.set(key, { label: p.label, symbol: p.quoteSymbol || null, isin: p.isin, crypto: p.assetClass === 'Crypto' });
+  }
+  for (const [key, line] of ledger(data.movements)) {
+    if (lines.has(key) || !firstByKey.has(key)) continue;
+    // Même ISIN dans une autre enveloppe : même symbole.
+    const twin = line.isin && data.positions.find((p) => p.isin && p.isin.toUpperCase() === line.isin.toUpperCase() && p.quoteSymbol);
+    lines.set(key, { label: line.label, symbol: twin?.quoteSymbol || null, isin: line.isin, crypto: false });
+  }
+  for (const [key, line] of lines) {
+    try {
+      let symbol = line.symbol;
+      if (!symbol && line.isin && !line.crypto) {
+        const isin = line.isin.trim().toUpperCase();
+        if (!symbolByIsin.has(isin)) symbolByIsin.set(isin, await findSymbol(isin));
+        symbol = symbolByIsin.get(isin);
+      }
+      if (!symbol) continue;
+      const rows = await fetchHistory(symbol, firstByKey.get(key), '1d', { adjusted: !withDividends.has(key) });
+      saveHistory(key, line.label, 'historique', rows);
+    } catch (e) {
+      if (e.missingDates) saveHistory(key, line.label, 'historique', [], e.missingDates);
+      else failed.push({ label: line.label, error: e.message });
+    }
+  }
+  // Indices de comparaison (fonds actions), cours quotidiens depuis le premier mouvement.
+  const first = [...firstByKey.values()].sort()[0];
+  if (first) {
+    for (const [bid, b] of ALL_BENCHMARKS()) {
+      try {
+        // Plusieurs sources possibles (Yahoo, puis justETF) : la première qui répond.
+        let rows = [];
+        let lastError = null;
+        for (const symbol of b.symbols || [b.symbol]) {
+          try {
+            rows = await fetchHistory(symbol, first, '1d');
+          } catch (e) {
+            lastError = e;
+          }
+          if (rows.length) break;
+        }
+        if (!rows.length && lastError) throw lastError;
+        saveHistory(benchmarkKey(bid), b.label, 'indice', rows);
+      } catch (e) {
+        if (e.missingDates) saveHistory(benchmarkKey(bid), b.label, 'indice', [], e.missingDates);
+        else failed.push({ label: b.label, error: e.message });
+      }
+    }
+  }
+  return { added, failed, skipped: false };
+}
+
+/** Jours des points datés par défaut : chaque jour de bourse, à la clôture. */
+export const SNAPSHOT_DAYS = [1, 2, 3, 4, 5];
+
+const historyScheduledOn = new Map();
+
+const previousMonth = (m) => {
+  const [y, mo] = m.split('-').map(Number);
+  return mo === 1 ? `${y - 1}-12` : `${y}-${String(mo - 1).padStart(2, '0')}`;
+};
+
+/**
+ * Un passage du planificateur. Options : days (jours des points datés, 0 = dimanche),
+ * now, fetchQuotes, log. À partir de la clôture (17 h 35) : cours du jour (jour de
+ * bourse ou dernier jour du mois), puis point daté et relevé mensuel s'il y a lieu.
+ * Renvoie la liste des actions faites.
+ */
+export async function runSchedule(store, { days = SNAPSHOT_DAYS, now = new Date(), fetchQuotes, fetchHistory = null, log = () => {}, alerts = null, notify = null, today = null } = {}) {
+  const t = parisNow(now);
+  const done = [];
+  const afterClose = t.time >= MARKET.close;
+  for (const { id } of store.people()) {
+    // Rattrapage : relevé du mois précédent à partir de son dernier point.
+    if (store.closeMonth(id, previousMonth(t.month))) done.push(`${id}: relevé ${previousMonth(t.month)}`);
+    const data = store.read(id);
+    if (!afterClose || !data.positions.length) continue;
+    const pointDue = (days.includes(t.weekday) || t.lastDayOfMonth) && !data.points.some((p) => p.date === t.date && p.source === 'auto');
+    let pricesOk = true;
+    if (tradingDay(t.weekday) || pointDue) {
+      try {
+        const r = await refreshPrices(store, id, { fetchQuotes, ifStale: true, now });
+        if (!r.skipped) done.push(`${id}: cours (${r.updated})`);
+        if (r.failed.length) log(`patrimoine ${id} : cours non trouvés pour ${r.failed.map((f) => f.label).join(', ')}`);
+        pricesOk = r.skipped || r.updated > 0 || !r.failed.length;
+      } catch (e) {
+        pricesOk = false;
+        log(`patrimoine ${id} : mise à jour des cours impossible (${e.message})`);
+      }
+    }
+    // Historique quotidien des cours (performance) une fois par jour de bourse après la clôture :
+    // la page n'a plus à attendre ces téléchargements à sa première ouverture.
+    if (fetchHistory && tradingDay(t.weekday) && pricesOk && historyScheduledOn.get(id) !== t.date) {
+      historyScheduledOn.set(id, t.date);
+      try {
+        const r = await backfillPrices(store, id, { fetchHistory, force: true, now });
+        if (r.added) done.push(`${id}: historique (${r.added})`);
+        if (r.failed.length) log(`patrimoine ${id} : historique non trouvé pour ${r.failed.map((f) => f.label).join(', ')}`);
+      } catch (e) {
+        log(`patrimoine ${id} : historique des cours en erreur (${e.message})`);
+      }
+    }
+    // Alertes de la séance (une fois par jour de bourse, après les cours de clôture).
+    if (alerts && tradingDay(t.weekday) && (pricesOk || t.time >= RETRY_UNTIL) && !alerts.hasMark(id, t.date)) {
+      try {
+        const opened = await alerts.check(id, { today: t.date, withMark: true, now, notify });
+        if (opened.length) done.push(`${id}: ${opened.length} alerte${opened.length > 1 ? 's' : ''}`);
+      } catch (e) {
+        log(`patrimoine ${id} : alertes en erreur (${e.message})`);
+      }
+    }
+    // Récapitulatif de la séance en notification (variation du jour en %), si l'option est cochée.
+    if (today && tradingDay(t.weekday) && (pricesOk || t.time >= RETRY_UNTIL)) {
+      try {
+        if (await today.closeSummary(id, t.date)) done.push(`${id}: récapitulatif de séance`);
+      } catch (e) {
+        log(`patrimoine ${id} : récapitulatif de séance en erreur (${e.message})`);
+      }
+    }
+    // Cours indisponibles (réseau, source en panne) : nouvel essai au passage suivant,
+    // le point est enregistré quand même à partir de 19 h.
+    // Frais de gestion des assurances-vie (taux de l'enveloppe) : le dernier jour du mois
+    // après les cours de clôture, avec rattrapage du mois précédent si le serveur était arrêté.
+    for (const month of [previousMonth(t.month), ...(t.lastDayOfMonth && (pricesOk || t.time >= RETRY_UNTIL) ? [t.month] : [])]) {
+      try {
+        const added = store.applyManagementFees(id, month);
+        if (added.length) done.push(`${id}: frais de gestion ${month} (${added.length})`);
+      } catch (e) {
+        log(`patrimoine ${id} : frais de gestion en erreur (${e.message})`);
+      }
+    }
+    if (!pointDue || (!pricesOk && t.time < RETRY_UNTIL)) continue;
+    store.recordPoint(id, t.date, 'auto');
+    done.push(`${id}: point ${t.date}`);
+    if (t.lastDayOfMonth && store.closeMonth(id, t.month, { replace: true })) done.push(`${id}: relevé ${t.month}`);
+  }
+  return done;
+}
+
+/**
+ * Lance le planificateur (toutes les 5 minutes). Jours des points datés : PATRIMOINE_SNAPSHOT_DAYS (« 1,2,3,4,5 »).
+ * getReports : bilans mensuels par email (voir patrimoine-report.js), facultatif.
+ * getBank : soldes bancaires par open banking (voir patrimoine-bank.js), facultatif.
+ * getToday : récapitulatif de séance en notification (voir patrimoine-today.js), facultatif.
+ */
+const offsite = { date: null, done: false, tries: 0 };
+/**
+ * Envoie la sauvegarde du jour dans le bucket R2 (voir r2-backup.js). Une fois par jour ;
+ * en cas d'échec, nouvel essai aux passages suivants, 6 au plus. Renvoie le nom envoyé ou null.
+ */
+export async function offsiteBackup(store, date, log = console.log, { config = r2ConfigFromEnv(), upload = uploadBackup } = {}) {
+  if (!config) return null;
+  if (offsite.date !== date) Object.assign(offsite, { date, done: false, tries: 0 });
+  const file = store.backupFile?.(date);
+  if (offsite.done || offsite.tries >= 6 || !file) return null;
+  offsite.tries++;
+  try {
+    const key = await upload(file, config);
+    offsite.done = true;
+    return key;
+  } catch (e) {
+    log(`patrimoine : sauvegarde hors serveur en échec, essai ${offsite.tries}/6 (${e.message})`);
+    return null;
+  }
+}
+
+const rebalanceCheckedOn = { date: null };
+const backtestRefreshedWeek = { week: null };
+const activeFundsCheckedOn = { date: null };
+
+export function startScheduler(
+  getStore,
+  { log = console.log, getAlerts = null, notify = null, getReports = null, getBank = null, getToday = null, getRebalances = null, refreshBacktest = null, refreshActiveFunds = null } = {},
+) {
+  const days = String(process.env.WEALTH_LENS_SNAPSHOT_DAYS || process.env.PATRIMOINE_SNAPSHOT_DAYS || SNAPSHOT_DAYS.join(','))
+    .split(',')
+    .map((d) => Number(d.trim()))
+    .filter((d) => d >= 0 && d <= 6);
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const store = await getStore();
+      const now = parisNow();
+      const done = getBank ? await (await getBank()).tick() : [];
+      done.push(...await runSchedule(store, { days, log, fetchHistory: defaultFetchHistory, alerts: getAlerts ? await getAlerts() : null, notify, today: getToday ? await getToday() : null }));
+      if (getReports) done.push(...(await (await getReports()).tick()));
+
+      // Daily MSCI index rebalance check (from 07:00 Europe/Paris).
+      if (getRebalances && now.time >= '07:00' && rebalanceCheckedOn.date !== now.date) {
+        rebalanceCheckedOn.date = now.date;
+        try {
+          const reb = await getRebalances();
+          const { results, changes } = await reb.checkAll();
+          const changedCount = changes.length;
+          if (changedCount) {
+            done.push(`rebalances (${changedCount} change${changedCount > 1 ? 's' : ''})`);
+            if (notify) {
+              const defId = store.defaultPerson();
+              if (defId) {
+                const alertList = changes.map((c) => ({
+                  level: 'warn',
+                  title: `${c.label}: ${c.kind === 'rebalancement' ? 'rebalance' : 'constituent change'}`,
+                  text: `${c.entries} added, ${c.exits} removed (turnover ${c.turnoverPct.toFixed(1)}%).`,
+                }));
+                await notify(defId, alertList, store.read(defId)).catch(() => {});
+              }
+            }
+          } else if (results.some((r) => r.status === 'baseline')) {
+            done.push('rebalances baseline recorded');
+          }
+        } catch (e) {
+          log(`wealth-lens: rebalance check failed (${e.message})`);
+        }
+      }
+
+      // Weekly backtest historical series refresh (Saturday from 07:00 Europe/Paris).
+      const weekKey = `${now.date.slice(0, 7)}-${Math.floor(Number(now.date.slice(8, 10)) / 7)}`;
+      if (refreshBacktest && now.weekday === 6 && now.time >= '07:00' && backtestRefreshedWeek.week !== weekKey) {
+        backtestRefreshedWeek.week = weekKey;
+        try {
+          const added = await refreshBacktest();
+          if (added) done.push(`backtest data refreshed (+${added})`);
+        } catch (e) {
+          log(`wealth-lens: backtest data refresh failed (${e.message})`);
+        }
+      }
+
+      // Daily active funds monthly report check (from 06:30 Europe/Paris).
+      if (refreshActiveFunds && now.time >= '06:30' && activeFundsCheckedOn.date !== now.date) {
+        activeFundsCheckedOn.date = now.date;
+        try {
+          const updated = await refreshActiveFunds();
+          if (updated) done.push(`active funds updated (${updated})`);
+        } catch (e) {
+          log(`wealth-lens: active funds check failed (${e.message})`);
+        }
+      }
+
+      const saved = store.backup?.({ date: now.date });
+      if (saved) done.push(`backup ${saved}`);
+      const sent = await offsiteBackup(store, now.date, log);
+      if (sent) done.push(`off-site backup uploaded (${sent})`);
+      if (done.length) log(`wealth-lens: ${done.join('; ')}`);
+    } catch (e) {
+      log(`wealth-lens: scheduler error (${e.message})`);
+    } finally {
+      running = false;
+    }
+  };
+  setTimeout(tick, 60_000).unref();
+  return setInterval(tick, 5 * 60_000).unref();
+}

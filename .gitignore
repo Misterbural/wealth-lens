@@ -1,0 +1,16 @@
+node_modules/
+config/captures/
+.cache/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.local
+backups/
+custom-logos/
+ios/WealthLens.xcodeproj/
+ios/build/
+ios/*.ipa
+*.apk
+captures/
+shots/

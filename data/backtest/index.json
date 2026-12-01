@@ -1,0 +1,104 @@
+{
+ "series": [
+  {
+   "id": "msci_world",
+   "label": "MSCI World",
+   "kind": "msci",
+   "variant": "net (dividendes nets réinvestis)",
+   "source": "MSCI, niveaux de clôture quotidiens en euros (code 990100)",
+   "first": "1998-12-31",
+   "last": "2026-11-27",
+   "updated": "2026-11-28"
+  },
+  {
+   "id": "msci_acwi",
+   "label": "MSCI ACWI",
+   "kind": "msci",
+   "variant": "net (dividendes nets réinvestis)",
+   "source": "MSCI, niveaux de clôture quotidiens en euros (code 892400)",
+   "first": "1998-12-31",
+   "last": "2026-11-27",
+   "updated": "2026-11-28"
+  },
+  {
+   "id": "msci_usa",
+   "label": "MSCI USA",
+   "kind": "msci",
+   "variant": "net (dividendes nets réinvestis)",
+   "source": "MSCI, niveaux de clôture quotidiens en euros (code 984000)",
+   "first": "1998-12-31",
+   "last": "2026-11-27",
+   "updated": "2026-11-28"
+  },
+  {
+   "id": "msci_europe",
+   "label": "MSCI Europe",
+   "kind": "msci",
+   "variant": "net (dividendes nets réinvestis)",
+   "source": "MSCI, niveaux de clôture quotidiens en euros (code 990500)",
+   "first": "1998-12-31",
+   "last": "2026-11-27",
+   "updated": "2026-11-28"
+  },
+  {
+   "id": "msci_em",
+   "label": "MSCI Emerging Markets",
+   "kind": "msci",
+   "variant": "net (dividendes nets réinvestis)",
+   "source": "MSCI, niveaux de clôture quotidiens en euros (code 891800)",
+   "first": "1998-12-31",
+   "last": "2026-11-27",
+   "updated": "2026-11-28"
+  },
+  {
+   "id": "msci_world_momentum",
+   "label": "MSCI World Momentum",
+   "kind": "msci",
+   "variant": "net (dividendes nets réinvestis)",
+   "source": "MSCI, niveaux de clôture quotidiens en euros (code 703755)",
+   "first": "1998-12-31",
+   "last": "2026-11-27",
+   "updated": "2026-11-28"
+  },
+  {
+   "id": "msci_world_quality",
+   "label": "MSCI World Quality",
+   "kind": "msci",
+   "variant": "net (dividendes nets réinvestis)",
+   "source": "MSCI, niveaux de clôture quotidiens en euros (code 702787)",
+   "first": "1998-12-31",
+   "last": "2026-11-27",
+   "updated": "2026-11-28"
+  },
+  {
+   "id": "nasdaq100",
+   "label": "Nasdaq-100",
+   "kind": "yahoo",
+   "variant": "cours + dividende net estimé à 0,6 %/an",
+   "source": "Yahoo Finance (^NDX) en dollars, converti au cours de référence BCE",
+   "first": "1999-01-04",
+   "last": "2026-11-27",
+   "updated": "2026-11-28"
+  },
+  {
+   "id": "sp500",
+   "label": "S&P 500",
+   "kind": "yahoo",
+   "variant": "rendement global (dividendes réinvestis)",
+   "source": "Yahoo Finance (^SP500TR, ^GSPC) en dollars, converti au cours de référence BCE",
+   "first": "1999-01-04",
+   "last": "2026-11-27",
+   "updated": "2026-11-28"
+  },
+  {
+   "id": "eur_rate",
+   "label": "Taux au jour le jour en euros (EONIA puis €STR)",
+   "kind": "rate",
+   "variant": "taux annuel en %, base exact/360",
+   "source": "BCE : EONIA (EON/D.EONIA_TO.RATE) jusqu'au 30/09/2019, puis €STR (EST/B.EU000A2X2A25.WT)",
+   "first": "1999-01-04",
+   "last": "2026-11-26",
+   "updated": "2026-11-28"
+  }
+ ]
+}

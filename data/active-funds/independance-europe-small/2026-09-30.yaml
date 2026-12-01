@@ -1,0 +1,226 @@
+# Généré automatiquement par « node src/cli.js update-funds » à partir du rapport
+# mensuel du gérant : https://www.independance-am.com/wp-content/uploads/2026/10/260930-reporting-europe-small-x-eur-c2-fr.pdf
+# Poids publiés : 10 premières lignes (champ weight). Les autres sont estimés par
+# l'outil (src/report.js). Pays et secteurs : data/active-funds/companies.yaml.
+
+label: Indépendance AM Europe Small
+report: Rapport mensuel Indépendance AM
+as_of: 2026-09-30
+url: https://www.independance-am.com/wp-content/uploads/2026/10/260930-reporting-europe-small-x-eur-c2-fr.pdf
+invested_pct: 99.92
+countries:
+  France: 20.8
+  Espagne: 12.8
+  Italie: 9.7
+  Grèce: 9
+  Allemagne: 7.9
+  rest: 39.8
+holdings:
+  - name: Construcciones y Auxiliar de Ferrocarriles (CAF)
+    country: Spain
+    sector: Industrials
+    weight: 4.8
+  - name: Royal BAM Group
+    country: Netherlands
+    sector: Industrials
+    weight: 4.1
+  - name: Danieli
+    country: Italy
+    sector: Industrials
+    weight: 3.4
+  - name: Dassault Aviation
+    country: France
+    sector: Industrials
+    weight: 3.3
+  - name: SAF-Holland
+    country: Germany
+    sector: Industrials
+    weight: 3.3
+  - name: Keller Group
+    country: United Kingdom
+    sector: Industrials
+    weight: 3
+  - name: Motor Oil Hellas
+    country: Greece
+    sector: Energy
+    weight: 2.5
+  - name: Porr
+    country: Austria
+    sector: Industrials
+    weight: 2.5
+  - name: Hoegh Autoliners
+    country: Norway
+    sector: Industrials
+    weight: 2.5
+  - name: Havas
+    country: Netherlands
+    sector: Communication Services
+    weight: 2.5
+  - name: Capgemini
+    country: France
+    sector: Information Technology
+  - name: Indra Sistemas
+    country: Spain
+    sector: Information Technology
+  - name: Metlen Energy & Metals
+    country: Greece
+    sector: Industrials
+  - name: Nexans
+    country: France
+    sector: Industrials
+  - name: Azimut Holding
+    country: Italy
+    sector: Financials
+  - name: Cenergy Holdings
+    country: Greece
+    sector: Industrials
+  - name: Technip Energies
+    country: France
+    sector: Energy
+  - name: Maire
+    country: Italy
+    sector: Industrials
+  - name: Titan Cement International
+    country: Greece
+    sector: Materials
+  - name: Jumbo
+    country: Greece
+    sector: Consumer Discretionary
+  - name: Stadler Rail
+    country: Switzerland
+    sector: Industrials
+  - name: CIE Automotive
+    country: Spain
+    sector: Consumer Discretionary
+  - name: DOF Group
+    country: Norway
+    sector: Energy
+  - name: Vicat
+    country: France
+    sector: Materials
+  - name: Trigano
+    country: France
+    sector: Consumer Discretionary
+  - name: Heijmans
+    country: Netherlands
+    sector: Industrials
+  - name: Theon International
+    country: Greece
+    sector: Industrials
+  - name: Cementir Holding
+    country: Italy
+    sector: Materials
+  - name: Tecnicas Reunidas
+    country: Spain
+    sector: Energy
+  - name: Pluxee
+    country: France
+    sector: Financials
+  - name: Cairn Homes
+    country: Ireland
+    sector: Consumer Discretionary
+  - name: ElvalHalcor
+    country: Greece
+    sector: Materials
+  - name: STEF
+    country: France
+    sector: Industrials
+  - name: Maurel & Prom
+    country: France
+    sector: Energy
+  - name: Mota-Engil
+    country: Portugal
+    sector: Industrials
+  - name: Gens Aurea
+    country: Italy
+    sector: Financials
+  - name: Derichebourg
+    country: France
+    sector: Industrials
+  - name: Implenia
+    country: Switzerland
+    sector: Industrials
+  - name: Glenveagh Properties
+    country: Ireland
+    sector: Consumer Discretionary
+  - name: Viel et Compagnie
+    country: France
+    sector: Financials
+  - name: Piraeus Port Authority
+    country: Greece
+    sector: Industrials
+  - name: Befesa
+    country: Germany
+    sector: Industrials
+  - name: Palfinger
+    country: Austria
+    sector: Industrials
+  - name: Jost Werke
+    country: Germany
+    sector: Industrials
+  - name: Draegerwerk
+    country: Germany
+    sector: Health Care
+  - name: Inwido
+    country: Sweden
+    sector: Industrials
+  - name: ICOP
+    country: Italy
+    sector: Industrials
+  - name: Clinica Baviera
+    country: Spain
+    sector: Health Care
+  - name: Compagnie des Alpes
+    country: France
+    sector: Consumer Discretionary
+  - name: Hanza
+    country: Sweden
+    sector: Industrials
+  - name: Scanfil
+    country: Finland
+    sector: Information Technology
+  - name: KSB
+    country: Germany
+    sector: Industrials
+  - name: Synsam
+    country: Sweden
+    sector: Consumer Discretionary
+  - name: Aubay
+    country: France
+    sector: Information Technology
+  - name: Italian Exhibition Group
+    country: Italy
+    sector: Communication Services
+  - name: Avax
+    country: Greece
+    sector: Industrials
+  - name: SMCP
+    country: France
+    sector: Consumer Discretionary
+  - name: Origin Enterprises
+    country: Ireland
+    sector: Consumer Staples
+  - name: Groupe Guillin
+    country: France
+    sector: Materials
+  - name: Reway Group
+    country: Italy
+    sector: Industrials
+  - name: Moury Construct
+    country: Belgium
+    sector: Industrials
+  - name: Campine
+    country: Belgium
+    sector: Materials
+  - name: Sword Group
+    country: France
+    sector: Information Technology
+  - name: Orsero
+    country: Italy
+    sector: Consumer Staples
+  - name: Fountaine Pajot
+    country: France
+    sector: Consumer Discretionary
+  - name: Dekuple
+    country: France
+    sector: Communication Services

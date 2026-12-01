@@ -1,0 +1,1729 @@
+// Test navigateur de l'appli mobile (/app) : ouvre chaque écran, chaque sous-onglet et chaque
+// panneau du bas dans un vrai Chromium (taille téléphone, thème sombre), sur un patrimoine
+// fictif (demo-data.js), sans réseau extérieur. Échoue à la moindre erreur JavaScript, requête
+// en échec ou écran vide. Lancé par `npm run test:app` (pas par `npm test`, qui reste sans
+// navigateur). Captures d'écran : SCREENSHOTS=dossier npm run test:app
+//
+// Chromium : celui de Playwright (`npx playwright install chromium`), ou CHROME_PATH.
+
+import '../people.js';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { chromium } from 'playwright';
+
+import { createAppServer } from '../../src/server.js';
+import { demoCompute, demoData, demoQuotes, seedDemoBudget } from './demo-data.js';
+
+const SHOTS = process.env.SCREENSHOTS || '';
+const PHONE = { width: 412, height: 915 };
+
+// Écrans : [route, attribut des sous-onglets, sous-onglets].
+const SCREENS = [
+  ['synthese'],
+  ['allocation', 'data-kind', ['class', 'pocket', 'bond', 'lens']],
+  ['portefeuille', 'data-pf-sub', ['positions', 'mouvements', 'perf', 'tax']],
+  ['budget', 'data-bg-sub', ['synthese', 'ops', 'abos', 'envelopes']],
+  ['avenir', 'data-av-sub', ['objectifs', 'projection', 'rente', 'backtest']],
+  ['conseils'],
+  ['reglages'],
+];
+// Boutons qui ouvrent un panneau du bas : un essai par attribut (et par valeur pour les menus).
+const OPENERS = [
+  'data-row', 'data-open', 'data-today', 'data-bg-tx', 'data-bg-newtx', 'data-bg-newenv', 'data-bg-newrec', 'data-bg-rec-open',
+  'data-av-goal', 'data-av-newgoal', 'data-av-params', 'data-av-mcparams', 'data-todo-new', 'data-todo-edit',
+  'data-note-new', 'data-note-edit', 'data-pe-row', 'data-pf-pos', 'data-pf-newmv', 'data-pf-cash', 'data-pf-mv', 'data-rg-open', 'data-rg-account',
+  'data-bt-strat', 'data-bt-params',
+];
+const BY_VALUE = new Set(['data-open', 'data-rg-open']);
+
+let server;
+let browser;
+let base;
+let dir;
+let demo;
+
+before(async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'app-browser-'));
+  demo = demoData();
+  // Aucune requête vers l'extérieur : cours du jour fictifs, pas d'historique à compléter.
+  // Composition calculée d'avance par le serveur : même réponse fictive que /api/compute ci-dessous.
+  server = createAppServer({ patrimoineDb: path.join(dir, 'p.db'), computeLens: async (body) => demoCompute(body), fetchQuotes: demoQuotes(demo.quotes), fetchHistory: async () => [], pushSend: async () => {}, mailSend: async () => {}, access: null });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+  const post = (url, body) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => {
+    assert.equal(r.status, 200, `${url} : ${await r.clone().text()}`);
+    return r.json();
+  });
+  await post('/api/patrimoine-import', demo.data);
+  await post('/api/patrimoine/alice/refresh-prices', {});
+  await seedDemoBudget(server);
+  browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+  if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+});
+
+after(async () => {
+  await browser?.close();
+  await new Promise((resolve) => server.close(resolve));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/** Page de l'appli sur téléphone, thème sombre ; les erreurs s'accumulent dans errors. */
+async function openApp({ offline = false } = {}) {
+  const context = await browser.newContext({ viewport: PHONE, deviceScaleFactor: SHOTS ? 2 : 1, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+  // Polices Google et autres adresses extérieures : remplacées par du vide (test sans réseau).
+  await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  // Composition des indices : réponse fictive (le vrai calcul télécharge les fichiers des fournisseurs).
+  await context.route('**/api/compute', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(demoCompute(route.request().postDataJSON())) }));
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`Erreur JavaScript : ${e.message}`));
+  page.on('console', (m) => m.type() === 'error' && !(offline && /ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(m.text())) && errors.push(`Console : ${m.text()}`));
+  page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+  return { context, page, errors };
+}
+
+const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 120))));
+
+async function shot(page, name) {
+  if (!SHOTS) return;
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
+}
+
+async function goTo(page, route) {
+  await page.evaluate((r) => {
+    location.hash = r;
+  }, route);
+  await page.waitForFunction((r) => location.hash === `#${r}` && document.querySelector('#main .screen'), route);
+  await settle(page);
+}
+
+/** Ouvre puis referme chaque panneau de l'écran affiché ; renvoie le nombre de panneaux ouverts. */
+async function openSheets(page, errors, label) {
+  let opened = 0;
+  for (const attr of OPENERS) {
+    const values = BY_VALUE.has(attr) ? await page.$$eval(`#main [${attr}]`, (els, a) => [...new Set(els.map((e) => e.getAttribute(a)))], attr) : [null];
+    for (const value of values) {
+      const target = page.locator(value === null ? `#main [${attr}]` : `#main [${attr}="${value}"]`).first();
+      if (!(await target.count()) || !(await target.isVisible())) continue;
+      await target.click();
+      await page.waitForSelector('.sheet.open', { timeout: 3000 }).catch(() => {
+        throw new Error(`${label} : aucun panneau après un appui sur [${attr}${value ? `="${value}"` : ''}]`);
+      });
+      await settle(page);
+      const text = (await page.locator('.sheet').innerText()).trim();
+      assert.ok(text.length > 10, `${label} : panneau vide pour [${attr}]`);
+      assert.doesNotMatch(text, /undefined|NaN|\[object/, `${label} : panneau [${attr}${value ? `="${value}"` : ''}] avec une valeur cassée`);
+      assert.deepEqual(errors, [], `${label} : panneau [${attr}]`);
+      if (SHOTS) await shot(page, `${label}--${attr.replace('data-', '')}${value ? `-${value}` : ''}`);
+      opened++;
+      await page.goBack();
+      await page.waitForSelector('.sheet', { state: 'detached' });
+      await settle(page);
+    }
+  }
+  return opened;
+}
+
+test('appli : chaque écran, sous-onglet et panneau s’affiche sans erreur', async () => {
+  const { context, page, errors } = await openApp();
+  try {
+    await page.goto(`${base}/app`);
+    await page.waitForSelector('#main .screen');
+    let sheets = 0;
+    for (const [route, attr, subs = [null]] of SCREENS) {
+      await goTo(page, route);
+      for (const sub of subs) {
+        const label = sub ? `${route}-${sub}` : route;
+        if (sub) {
+          const tab = page.locator(`#main [${attr}="${sub}"]`).first();
+          assert.ok(await tab.count(), `${label} : sous-onglet introuvable`);
+          await tab.click();
+          await settle(page);
+        }
+        // Courbes et calculs lancés après l'affichage (Monte-Carlo, performance).
+        await page.waitForFunction(() => !document.querySelector('#main .loading, #main [aria-busy="true"]'), null, { timeout: 20000 }).catch(() => {});
+        await settle(page);
+        const text = (await page.locator('#main').innerText()).trim();
+        assert.ok(text.length > 40, `${label} : écran vide`);
+        assert.doesNotMatch(text, /undefined|NaN|\[object|Chargement impossible/, `${label} : valeur cassée à l’écran`);
+        assert.deepEqual(errors, [], label);
+        // Rien ne dépasse de l'écran en largeur.
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        assert.ok(overflow <= 1, `${label} : l’écran dépasse de ${overflow} px en largeur`);
+        await shot(page, label);
+        sheets += await openSheets(page, errors, label);
+      }
+    }
+    assert.ok(sheets >= 15, `seulement ${sheets} panneaux ouverts`);
+  } finally {
+    await context.close();
+  }
+});
+
+test('appli : montants masqués par l’œil sur tous les écrans', async () => {
+  const { context, page, errors } = await openApp();
+  try {
+    await page.goto(`${base}/app`);
+    await page.waitForSelector('#main .screen');
+    await page.click('#eye');
+    for (const route of ['synthese', 'allocation', 'budget', 'portefeuille', 'performance']) {
+      await goTo(page, route);
+      await settle(page);
+      const text = await page.locator('#main').innerText();
+      const seen = text.match(/[^\n]*\d[\d\s\u202f\u00a0]*\d\s?€[^\n]*/);
+      assert.equal(seen, null, `${route} : un montant en euros reste visible (« ${seen?.[0]} »)`);
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('appli : s’ouvre hors ligne sur la copie de l’appareil, en lecture seule, puis se remet à jour', async () => {
+  const { context, page, errors } = await openApp({ offline: true });
+  try {
+    await page.goto(`${base}/app`);
+    await page.waitForSelector('#main .screen');
+    // Fichiers de l'appli gardés par le service worker, données gardées par la page.
+    await page.waitForFunction(async () => (await (await caches.open('wealth-lens-app-shell-v1')).keys()).length >= 15 && !!localStorage.getItem('patrimoine-app-data-alice'), null, { timeout: 15000 });
+    await page.reload();
+    await page.waitForSelector('#main .screen');
+    assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller), 'page servie par le service worker');
+    // Écran vu en ligne : ses lectures (cours historiques) restent disponibles hors ligne.
+    await goTo(page, 'performance');
+    await page.waitForFunction(() => !document.querySelector('#main .loading'), null, { timeout: 20000 });
+    assert.deepEqual(errors, []);
+
+    await context.setOffline(true);
+    await page.goto(`${base}/app`);
+    await page.waitForSelector('#main .screen');
+    await page.waitForSelector('#subtitle .off');
+    assert.match(await page.locator('#subtitle').innerText(), /Offline · cached/);
+    assert.match(await page.locator('#main').innerText(), /Total net worth/);
+    await shot(page, 'hors-ligne');
+    for (const route of ['allocation', 'portefeuille', 'performance', 'avenir', 'conseils', 'reglages']) {
+      await goTo(page, route);
+      await page.waitForTimeout(300);
+      const text = await page.locator('#main').innerText();
+      assert.ok(text.trim().length > 40, `${route} hors ligne : écran vide`);
+      assert.doesNotMatch(text, /undefined|NaN|Chargement impossible|Failed to load/, `${route} hors ligne`);
+    }
+    // Lecture seule : une tâche cochée hors ligne est refusée et reste à faire.
+    await goTo(page, 'synthese');
+    const todos = await page.locator('#todos [data-todo]').count();
+    assert.ok(todos > 0);
+    await page.locator('#todos [data-todo]').first().click();
+    await page.waitForFunction(() => /Offline/.test(document.querySelector('#toast').textContent));
+    await settle(page);
+    assert.equal(await page.locator('#todos [data-todo]').count(), todos);
+    assert.deepEqual(errors, []);
+
+    // Connexion revenue : données du serveur, mention retirée, modifications de nouveau possibles.
+    await context.setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForSelector('#subtitle .off', { state: 'detached' });
+    await page.locator('#todos [data-todo]').first().click();
+    await page.waitForFunction(() => /Task completed/.test(document.querySelector('#toast').textContent));
+    assert.deepEqual(errors, []);
+
+    // Nouvelle version déployée (fichier modifié) : l'ouverture suivante la télécharge en
+    // arrière-plan, remplace les fichiers gardés et recharge l'appli.
+    const css = path.join(import.meta.dirname, '../../public/mobile.css');
+    const etag = () => page.evaluate(async () => (await (await caches.open('wealth-lens-app-shell-v1')).match('/mobile.css')).headers.get('ETag'));
+    const before = await etag();
+    // Un fichier gardé qui n'existe plus sur le serveur (logo renommé) ne bloque pas la mise à jour.
+    await page.evaluate(async () => (await caches.open('wealth-lens-app-shell-v1')).put('/logos/ancien-nom.png', new Response('x', { headers: { ETag: '"ancien"' } })));
+    const later = new Date(Date.now() + 5000);
+    fs.utimesSync(css, later, later);
+    // Chargements comptés dans sessionStorage (le rechargement peut survenir avant toute
+    // lecture de la page) : l'ouverture, puis le rechargement automatique.
+    await page.addInitScript(() => sessionStorage.setItem('loads', String(Number(sessionStorage.getItem('loads') || 0) + 1)));
+    await page.evaluate(() => sessionStorage.setItem('loads', '0'));
+    await page.goto(`${base}/app`);
+    const loads = () => page.evaluate(() => Number(sessionStorage.getItem('loads')) >= 2 && !!document.querySelector('#main .screen')).catch(() => false);
+    for (const end = Date.now() + 15000; !(await loads()); ) {
+      assert.ok(Date.now() < end, 'appli rechargée après la mise à jour');
+      await page.waitForTimeout(200);
+    }
+    assert.notEqual(await etag(), before);
+    assert.equal(await page.evaluate(async () => !!(await (await caches.open('wealth-lens-app-shell-v1')).match('/logos/ancien-nom.png'))), false, 'fichier disparu retiré du cache');
+
+    // Appli reprise depuis l'arrière-plan (sans nouvelle ouverture) : les fichiers sont revérifiés
+    // et la nouvelle version rechargée. Horloge avancée de 6 min (revérification au plus toutes les 5 min).
+    const before2 = await etag();
+    const later2 = new Date(Date.now() + 10000);
+    fs.utimesSync(css, later2, later2);
+    await page.evaluate(() => sessionStorage.setItem('loads', '0'));
+    await page.evaluate(() => {
+      const now = Date.now;
+      Date.now = () => now() + 6 * 60_000;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const reloaded = () => page.evaluate(() => Number(sessionStorage.getItem('loads')) >= 1 && !!document.querySelector('#main .screen')).catch(() => false);
+    for (const end = Date.now() + 15000; !(await reloaded()); ) {
+      assert.ok(Date.now() < end, 'appli rechargée au retour');
+      await page.waitForTimeout(200);
+    }
+    assert.notEqual(await etag(), before2);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('site : onglet Analyse en donuts (survol, liste dépliable)', async () => {
+  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: SHOTS ? 2 : 1, colorScheme: 'dark', locale: 'en-US', timezoneId: 'Europe/Paris' });
+  await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  await context.route('**/api/compute', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(demoCompute(route.request().postDataJSON())) }));
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`Erreur JavaScript : ${e.message}`));
+  page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+  try {
+    await page.goto(`${base}/patrimoine`);
+    // Allocation desktop : vue 2-en-1 (donut + lignes avec barres, cible et écart, sans switch).
+    await page.click('#tabs [data-group="allocation"]');
+    await page.waitForSelector('#site-alloc-class', { state: 'visible' });
+    assert.equal(await page.locator('[data-alloc-view]').count(), 0, 'plus de switch Barres / Donut');
+    assert.match(await page.textContent('#site-alloc-class-c'), /%/);
+    assert.ok((await page.locator('#alloc-class .alloc-row .alloc-bar').count()) > 0, 'barres de cible présentes');
+    await page.waitForSelector('#site-alloc-pocket', { state: 'visible' });
+    assert.match(await page.textContent('#site-alloc-pocket-c'), /%/);
+    assert.ok((await page.locator('#alloc-pocket .alloc-row .alloc-bar').count()) > 0, 'barres poches présentes');
+    await shot(page, 'site-allocation-donut');
+
+    await page.click('#subtabs [data-tab="analyse"]');
+    // Analyse lancée d'office : trois donuts, première tranche sélectionnée par défaut.
+    await page.waitForSelector('#lens-donuts canvas', { state: 'visible' });
+    assert.equal(await page.locator('#lens-donuts .lens-donut').count(), 3, 'sociétés (avec filtres), pays, secteurs');
+    assert.match(await page.textContent('#site-lens-company-c'), /NVIDIA/, 'première société présélectionnée');
+    assert.ok(await page.isVisible('#lens-evolutions'), 'Principales évolutions affichées');
+    // Secteurs : tous affichés par défaut, sans bouton « Tout voir » ni tranche « Autres ».
+    assert.equal(await page.locator('[data-lens-more="sector"]').count(), 0, 'plus de « Tout voir » sur les secteurs');
+    assert.equal(await page.locator('[data-dim="sector"] .lg.rest').count(), 0, 'tous les secteurs par défaut');
+    // Bascule Countries / Economic zones sur la carte géographique.
+    await page.click('[data-lens-geo="zone"]');
+    await page.waitForFunction(() => document.querySelector('[data-dim="country"] h3')?.textContent === 'Economic zones');
+    const siteZones = await page.textContent('[data-dim="country"] .lg-list');
+    assert.match(siteZones, /North America/);
+    assert.match(siteZones, /Europe/);
+    assert.doesNotMatch(siteZones, /\(dév\.\)/, 'plus de mention (dév.)');
+    assert.match(siteZones, /France, Germany.*…/, 'principaux pays affichés sous la zone Europe');
+    await page.click('[data-lens-geo="country"]');
+    await page.waitForFunction(() => document.querySelector('[data-dim="country"] h3')?.textContent === 'Countries');
+    // Survol d'une ligne : la tranche s'affiche au centre.
+    await page.hover('[data-slice="site-lens-company:0"]');
+    assert.match(await page.textContent('#site-lens-company-c'), /%/);
+    // Liste dépliable : 30 sociétés.
+    const before = await page.locator('[data-dim="company"] .lg').count();
+    await page.click('[data-lens-more="company"]');
+    assert.ok((await page.locator('[data-dim="company"] .lg').count()) > before, 'liste des sociétés dépliée');
+    // Recherche par début de mot (loupe dépliable en face de « Companies », donut toujours visible).
+    assert.equal(await page.getAttribute('[data-lens-search-toggle]', 'aria-expanded'), 'false');
+    await page.click('[data-lens-search-toggle]');
+    assert.equal(await page.getAttribute('[data-lens-search-toggle]', 'aria-expanded'), 'true');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'site-lens-filter-query', 'focus sur le champ de recherche');
+    await page.type('#site-lens-filter-query', 'Micro');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'site-lens-filter-query', 'focus conservé pendant la frappe');
+    assert.ok(await page.isVisible('#site-lens-company'), 'donut toujours visible pendant la recherche');
+    const siteHits = await page.locator('[data-dim="company"] .lg:not(.rest) .n').allTextContents();
+    assert.ok(siteHits.length > 0 && siteHits.some((n) => /MICROSOFT/i.test(n)), 'filtre par début de mot sur le site');
+    assert.ok(siteHits.every((n) => /(?:^|[\s\-/'’.,(&])micro/i.test(n)), 'uniquement des débuts de mot');
+    await page.click('[data-lens-search-toggle]');
+    assert.equal(await page.getAttribute('[data-lens-search-toggle]', 'aria-expanded'), 'false');
+    assert.equal(await page.inputValue('#site-lens-filter-query'), '', 'fermer la loupe efface la recherche');
+    await page.hover('#site-lens-country');
+    await shot(page, 'site-analyse');
+    await page.screenshot({ path: SHOTS ? path.join(SHOTS, 'site-analyse-full.png') : path.join(dir, 'x.png'), fullPage: true });
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('appli : Allocation Classes & Actions en 2-en-1 (donut + barres) + Composition (Zones, tous secteurs)', async () => {
+  const { context, page, errors } = await openApp();
+  try {
+    await page.goto(`${base}/app`);
+    await goTo(page, 'allocation');
+    // Vue 2-en-1 directe sur Actions puis Classes (donut + barre de cible + écart, sans switch).
+    await page.click('[data-kind="pocket"]');
+    await page.waitForSelector('#alloc-donut-pocket', { state: 'visible' });
+    assert.equal(await page.locator('[data-alloc-view]').count(), 0, 'plus de switch Barres / Donut');
+    assert.match(await page.textContent('#alloc-donut-pocket-c'), /%/);
+    assert.ok((await page.locator('.alloc-donut .alloc-item .bar').count()) > 0, 'barres de cible présentes sous le donut');
+    assert.ok((await page.locator('.alloc-donut .alloc-item .gap').count()) > 0, 'écarts à la cible présents');
+    await shot(page, 'allocation-actions-donut');
+    // Appui sur › ouvre bien le panneau de réglage de la cible.
+    await page.click('.alloc-donut .donut-go >> nth=0');
+    await page.waitForSelector('.sheet.open', { state: 'visible' });
+    await page.goBack();
+    await page.waitForSelector('.sheet', { state: 'detached' });
+    await page.click('[data-kind="class"]');
+    await page.waitForSelector('#alloc-donut-class', { state: 'visible' });
+    assert.match(await page.textContent('#alloc-donut-class-c'), /Equities/);
+    assert.ok((await page.locator('.alloc-donut .alloc-item .bar').count()) > 0, 'barres présentes sur Classes');
+    await shot(page, 'allocation-classes-donut');
+
+    await page.click('[data-kind="lens"]');
+    await page.waitForSelector('#lens canvas', { state: 'visible' });
+    assert.equal(await page.locator('#lens [data-lens-view]').count(), 0, 'plus de bascule Liste / Donut');
+    assert.match(await page.textContent('#lens-company-c'), /NVIDIA/, 'première société présélectionnée');
+    await page.click('[data-slice="lens-company:3"]');
+    assert.match(await page.textContent('#lens-company-c'), /ALPHABET/);
+    // Appui à côté : retour à la première société, jamais de centre vide.
+    await page.click('[data-dim="company"] h3');
+    assert.match(await page.textContent('#lens-company-c'), /NVIDIA/);
+    // Secteurs : tous affichés par défaut, sans bouton « Tout voir » ni ligne « Autres ».
+    assert.equal(await page.locator('[data-lens-more="sector"]').count(), 0, 'plus de bouton Tout voir sur les secteurs');
+    assert.equal(await page.locator('[data-dim="sector"] .lg.rest').count(), 0, 'tous les secteurs, sans ligne « Autres »');
+    // Countries → Economic zones.
+    await page.click('[data-lens-geo="zone"]');
+    await page.waitForFunction(() => document.querySelector('[data-dim="country"] h3')?.textContent === 'Economic zones');
+    const appZones = await page.textContent('[data-dim="country"] .lg-list');
+    assert.match(appZones, /North America/);
+    assert.match(appZones, /Europe/);
+    assert.doesNotMatch(appZones, /\(dév\.\)/, 'plus de mention (dév.)');
+    assert.match(appZones, /France, Germany.*…/, 'principaux pays affichés sous Europe');
+    assert.equal(await page.locator('[data-dim="country"] .lg.rest').count(), 0, 'toutes les zones affichées');
+    await page.locator('[data-dim="country"]').scrollIntoViewIfNeeded();
+    await shot(page, 'allocation-lens-zones');
+    await page.click('[data-lens-geo="country"]');
+    await page.waitForFunction(() => document.querySelector('[data-dim="country"] h3')?.textContent === 'Countries');
+    // Liste dépliée : le donut se complète (une tranche par ligne, survol compris).
+    await page.click('[data-lens-more="company"]');
+    await page.waitForSelector('[data-lens-more="company"]:text("Show less")');
+    assert.ok((await page.locator('[data-dim="company"] [data-slice]').count()) > 11, 'tranches des 30 sociétés');
+    // Palier suivant : 100 sociétés, puis seulement « Show less ».
+    assert.match(await page.textContent('[data-lens-more="company"][data-lens-level="2"]'), /Show top 100/);
+    await page.click('[data-lens-more="company"][data-lens-level="2"]');
+    await page.waitForSelector('[data-lens-more="company"][data-lens-level="2"]', { state: 'detached' });
+    assert.equal(await page.locator('[data-lens-more="company"]').count(), 1, 'à 100 : seulement Show less');
+    // À 100, le donut garde les 30 premières ; la suite y forme une tranche grise.
+    assert.equal(await page.evaluate(() => Chart.getChart(document.querySelector('#lens-company')).data.labels.length), 31);
+    await page.click('[data-slice="lens-company:31"]');
+    assert.match(await page.textContent('#lens-company-c'), /%/);
+    await page.click('[data-slice="lens-company:20"]');
+    assert.match(await page.textContent('#lens-company-c'), /%/);
+    await page.locator('[data-dim="company"] canvas').scrollIntoViewIfNeeded();
+    await shot(page, 'allocation-lens-touch');
+    // « Show less » en bas d'une longue liste : retour en douceur en haut de la carte repliée.
+    await page.locator('[data-lens-more="company"][data-lens-level="0"]').scrollIntoViewIfNeeded();
+    await page.click('[data-lens-more="company"][data-lens-level="0"]');
+    await page.waitForFunction(() => {
+      const top = document.querySelector('.lens-donut[data-dim="company"]').getBoundingClientRect().top;
+      return top >= 0 && top < 200;
+    }, null, { timeout: 3000 });
+    // Filtres de la carte Companies : tous les pays et secteurs par défaut, puis France + un secteur.
+    assert.equal(await page.locator('[data-dim="filter"]').count(), 0, 'plus de carte séparée');
+    assert.equal(await page.inputValue('[data-lens-filter="country"]'), '');
+    assert.equal(await page.inputValue('[data-lens-filter="sector"]'), '');
+    await page.selectOption('[data-lens-filter="country"]', 'France');
+    await page.waitForFunction(() => document.querySelector('[data-lens-filter="country"]')?.value === 'France');
+    const fr = await page.locator('[data-dim="company"] .lg .n').allTextContents();
+    assert.ok(fr.length > 0 && fr.length <= 101, 'sociétés françaises');
+    assert.ok(!fr.includes('NVIDIA'), 'filtre pays appliqué');
+    await page.selectOption('[data-lens-filter="sector"]', { index: 1 });
+    await page.waitForFunction(() => document.querySelector('[data-lens-filter="sector"]')?.selectedIndex === 1);
+    await page.click('[data-slice="lens-sector:0"]');
+    await page.locator('[data-dim="sector"] canvas').scrollIntoViewIfNeeded();
+    await shot(page, 'allocation-lens-secteur');
+    await page.locator('[data-dim="company"] .lens-filters').scrollIntoViewIfNeeded();
+    await shot(page, 'allocation-lens-filtre');
+    // Recherche par début d'un mot sur la carte Companies (loupe dépliable, combinée avec Pays/Secteur, donut visible).
+    assert.equal(await page.getAttribute('#lens [data-lens-search-toggle]', 'aria-expanded'), 'false');
+    assert.equal(await page.isVisible('#lens-search-wrap'), false);
+    await page.selectOption('[data-lens-filter="sector"]', '');
+    await page.click('#lens [data-lens-search-toggle]');
+    assert.equal(await page.getAttribute('#lens [data-lens-search-toggle]', 'aria-expanded'), 'true');
+    assert.equal(await page.isVisible('#lens-search-wrap'), true);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'lens-filter-query', 'focus sur le champ après clic loupe');
+    // Début d'un mot (2e mot : « ste » → SOPRA STERIA, combiné avec Pays = France).
+    await page.type('#lens-filter-query', 'ste');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'lens-filter-query', 'focus préservé pendant la saisie');
+    assert.ok(await page.isVisible('#lens-company'), 'donut toujours visible pendant la recherche');
+    const frHits = await page.locator('[data-dim="company"] .lg:not(.rest) .n').allTextContents();
+    assert.ok(frHits.length > 0 && frHits.some((n) => /SOPRA STERIA/i.test(n)), 'correspondance début de 2e mot + pays France');
+    assert.ok((await page.locator('[data-dim="company"] .lens-hl').count()) > 0, 'préfixe mis en évidence');
+    // Vérification unitaire de matchesCompanyQuery (début de mot, accents, rejet milieu de mot).
+    const matchChecks = await page.evaluate(async () => {
+      const { matchesCompanyQuery } = await import('/lens-donut.js');
+      return {
+        start: matchesCompanyQuery('Antofagasta', 'Ant'),
+        secondWord: matchesCompanyQuery('Bank of America', 'amer'),
+        midWord: matchesCompanyQuery('Banco Santander', 'Ant'),
+        accent: matchesCompanyQuery('Électricité de France', 'elec'),
+        apostrophe: matchesCompanyQuery("L'Oréal", 'or'),
+      };
+    });
+    assert.deepEqual(matchChecks, { start: true, secondWord: true, midWord: false, accent: true, apostrophe: true });
+    // Aucun résultat : message dédié sans erreur.
+    await page.fill('#lens-filter-query', 'zzzzzz');
+    assert.match(await page.textContent('[data-dim="company"] .lens-empty'), /No companies matching "zzzzzz"/);
+    // Bouton × : efface la saisie, garde le focus et réaffiche le donut.
+    await page.click('#lens [data-lens-search-clear]');
+    assert.equal(await page.inputValue('#lens-filter-query'), '');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'lens-filter-query');
+    assert.ok(await page.isVisible('#lens-company'));
+    // Échap sur champ vide : referme le bandeau de recherche.
+    await page.keyboard.press('Escape');
+    assert.equal(await page.isVisible('#lens-search-wrap'), false);
+    assert.equal(await page.getAttribute('#lens [data-lens-search-toggle]', 'aria-expanded'), 'false');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('appli : un rafraîchissement garde l’écran, le sous-onglet et la position', async () => {
+  const { context, page, errors } = await openApp();
+  try {
+    await page.goto(`${base}/app`);
+    await goTo(page, 'allocation');
+    await page.click('[data-kind="lens"]');
+    await page.waitForSelector('#lens canvas', { state: 'visible' });
+    await page.click('[data-lens-more="country"]');
+    await page.waitForSelector('[data-lens-more="country"]:text("Show less")');
+    await page.evaluate(() => window.scrollTo(0, 900));
+    const y = await page.evaluate(() => window.scrollY);
+    assert.ok(y > 500, 'page assez longue pour défiler');
+    await page.reload();
+    await page.waitForSelector('#lens canvas', { state: 'visible' });
+    assert.equal(await page.getAttribute('[data-kind="lens"]', 'aria-selected'), 'true', 'toujours sur Composition');
+    await page.waitForSelector('[data-lens-more="country"]:text("Show less")');
+    await page.waitForFunction((want) => Math.abs(window.scrollY - want) < 2, y, { timeout: 5000 });
+    await shot(page, 'refresh-composition');
+    // Autre écran, autre sous-onglet : Avenir › Rente.
+    await goTo(page, 'avenir');
+    await page.click('[data-av-sub="rente"]');
+    await page.reload();
+    await page.waitForSelector('#main .screen');
+    assert.equal(await page.getAttribute('[data-av-sub="rente"]', 'aria-selected'), 'true', 'toujours sur Rente');
+    assert.equal(new URL(page.url()).hash, '#avenir/rente');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('appli : « Tester ma cible » ouvre le backtest calqué sur la cible actions', async () => {
+  const { context, page, errors } = await openApp();
+  try {
+    await page.goto(`${base}/app#allocation`);
+    await page.waitForSelector('#main .screen');
+    await page.click('[data-kind="pocket"]');
+    await page.click('[data-alloc-backtest]');
+    await page.waitForFunction(() => location.hash === '#avenir/backtest');
+    await page.waitForSelector('#bt-value', { timeout: 20000 });
+    assert.equal(await page.getAttribute('[data-av-sub="backtest"]', 'aria-selected'), 'true');
+    const card = await page.locator('[data-bt-strat="0"]').innerText();
+    assert.match(card, /Synced with your equity target/);
+    assert.match(card, /My target/);
+    const text = await page.locator('#main').innerText();
+    assert.match(text, /Max drawdown/);
+    assert.doesNotMatch(text, /undefined|NaN|\[object/);
+    // Changer de période recalcule sans erreur.
+    await page.click('[data-bt-start="2009-03"]');
+    await page.waitForSelector('#bt-value');
+    assert.match(await page.locator('.bt-verdict').innerText(), /March 2009|Mar 2009/i);
+    // Modifier A dans le panneau la détache de la cible.
+    await page.click('[data-bt-strat="0"]');
+    await page.waitForSelector('.sheet.open');
+    await page.click('.sheet [data-bt-preset="world"]');
+    await page.goBack();
+    await page.waitForSelector('.sheet', { state: 'detached' });
+    await page.waitForSelector('#bt-value');
+    assert.doesNotMatch(await page.locator('[data-bt-strat="0"]').innerText(), /Synced with your equity target/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('appli : un achat saisi part avec ses quantités en une seule écriture (audit A3)', async () => {
+  const { context, page, errors } = await openApp();
+  try {
+    await page.goto(`${base}/app`);
+    await page.waitForSelector('#main .screen');
+    await goTo(page, 'portefeuille');
+    const before = await (await fetch(`${base}/api/patrimoine/alice`)).json();
+    const line = before.positions.findIndex((p) => Number(p.quantity) > 0 && Number(p.price) > 0);
+    const target = before.positions[line];
+    await page.locator('#main [data-pf-newmv]').first().click();
+    await page.waitForSelector('.sheet.open');
+    await page.selectOption('.sheet [data-mvf="line"]', String(line));
+    await page.fill('.sheet [data-mvf="quantity"]', '3');
+    await page.fill('.sheet [data-mvf="price"]', String(target.price));
+    const journal = page.waitForResponse((r) => r.url().endsWith('/api/patrimoine/alice/journal'));
+    await page.locator('.sheet [data-pf-mvadd]').click();
+    assert.equal((await journal).status(), 200);
+    await settle(page);
+    const after = await (await fetch(`${base}/api/patrimoine/alice`)).json();
+    assert.equal(after.movements.length, before.movements.length + 1);
+    const q = (d) => Number(d.positions.find((p) => p.label === target.label && p.envelope === target.envelope).quantity);
+    assert.ok(Math.abs(q(after) - (q(before) + 3)) < 1e-6, `${q(before)} + 3 ≠ ${q(after)}`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('site : Budget (6 sous-onglets, Sankey, Word Picker) et Réglages Profil/MCP (sans Indicateurs)', async () => {
+  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'dark', locale: 'en-US', timezoneId: 'Europe/Paris' });
+  await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`Erreur JavaScript : ${e.message}`));
+  page.on('console', (m) => m.type() === 'error' && errors.push(`Console : ${m.text()}`));
+  page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+  try {
+    await page.goto(`${base}/patrimoine`);
+    await page.waitForSelector('#hero-total', { state: 'visible' });
+    assert.equal(await page.locator('#indicators-summary-card').count(), 0, 'encart Indicateurs supprimé de Synthèse');
+    assert.equal(await page.locator('#subtabs [data-tab="indicateurs"]').count(), 0, 'sous-onglet Indicateurs supprimé');
+    assert.equal(await page.locator('#tab-indicateurs').count(), 0, 'panneau Indicateurs supprimé');
+
+    // 1. Onglet Budget + 6 sous-onglets + Donut Flux (Entrées/Dépenses) + Sankey SVG + Word Picker.
+    await page.click('#tabs [data-group="budget"]');
+    for (const sub of ['budget-overview', 'budget-flux', 'budget-ops', 'budget-abos', 'budget-envelopes', 'budget-rules']) {
+      await page.click(`#subtabs [data-tab="${sub}"]`);
+      await settle(page);
+      const txt = (await page.locator('#tab-budget').innerText()).trim();
+      assert.ok(txt.length > 40, `desktop ${sub} vide`);
+      assert.doesNotMatch(txt, /undefined|NaN|\[object/, `desktop ${sub} cassé`);
+      if (sub === 'budget-overview') {
+        assert.ok(await page.locator('#b-flow-donut').isVisible(), 'Donut Flux visible sur Vue d’ensemble desktop');
+        await page.click('[data-b-flow-tab="income"]');
+        await settle(page);
+        assert.ok(await page.locator('#b-flow-donut').isVisible(), 'Donut Entrées visible sur desktop');
+        await page.click('[data-b-flow-tab="expense"]');
+        await settle(page);
+      }
+      if (sub === 'budget-flux') {
+        assert.ok(await page.locator('#tab-budget .sankey-svg').isVisible(), 'Sankey SVG visible sur desktop');
+      }
+      if (sub === 'budget-ops') {
+        await page.locator('#tab-budget [data-b-picker]').first().click();
+        await page.waitForSelector('.b-modal', { state: 'visible' });
+        assert.ok((await page.locator('.b-word-chip').count()) >= 1, 'Word Picker affiche les jetons');
+        await page.locator('.b-modal button[data-pk-close]').first().click();
+      }
+    }
+
+    // 2. Réglages : Profil fiscal + Accès IA (MCP).
+    await page.click('#tabs [data-group="reglages"]');
+    await page.waitForSelector('#profile-form');
+    await page.waitForSelector('#mcp-key-form');
+    assert.match(await page.textContent('#mcp-card'), /read-only by default/i);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('appli : Budget Flux en donut (Entrées/Dépenses) dans Synthèse et filtre de catégorie dans Opérations', async () => {
+  const { context, page, errors } = await openApp();
+  try {
+    await page.goto(`${base}/app#allocation`);
+    await page.waitForSelector('#main .screen');
+    assert.equal(await page.locator('#main [data-kind="indicators"]').count(), 0, 'sous-onglet Indicateurs supprimé sur mobile');
+    await page.goto(`${base}/app#budget`);
+    await page.waitForSelector('#main .screen');
+    await page.waitForFunction(() => !document.querySelector('#main [aria-busy="true"]'), null, { timeout: 15000 });
+    await settle(page);
+    assert.equal(await page.locator('#main [data-bg-sub="flux"]').count(), 0, 'onglet Flux séparé supprimé sur mobile');
+    assert.ok(await page.locator('#bg-flow-donut').isVisible(), 'donut Flux Dépenses visible dans Synthèse');
+    assert.ok((await page.locator('#bg-flow-donut-c').innerText()).includes('%'));
+    await page.locator('#bg-flow-donut').scrollIntoViewIfNeeded();
+    await shot(page, 'budget-donut-depenses');
+
+    await page.click('[data-bg-flow-tab="income"]');
+    await settle(page);
+    assert.ok(await page.locator('#bg-flow-donut').isVisible(), 'donut Flux Entrées visible dans Synthèse');
+    assert.match(await page.locator('#main').innerText(), /Salary/);
+    await shot(page, 'budget-donut-entrees');
+
+    // Filtre de catégorie sur Opérations.
+    await page.click('#main [data-bg-sub="ops"]');
+    await page.waitForFunction(() => !document.querySelector('#main [aria-busy="true"]'), null, { timeout: 15000 });
+    await settle(page);
+    assert.ok(await page.locator('#bg-cat-filter').isVisible(), 'filtre de catégorie visible sur Opérations');
+    await shot(page, 'budget-ops-filtre');
+    const totalBefore = await page.locator('#main [data-bg-tx]').count();
+    assert.ok(totalBefore >= 2);
+    await page.selectOption('#bg-cat-filter', '__uncat__');
+    await page.waitForFunction(() => !document.querySelector('#main [aria-busy="true"]'), null, { timeout: 15000 });
+    await settle(page);
+    const uncatCount = await page.locator('#main [data-bg-tx]').count();
+    assert.ok(uncatCount >= 1 && uncatCount < totalBefore, `filtre Uncategorized réduit la liste (${uncatCount} < ${totalBefore})`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('site & appli (Lots 1, 2 & 3) : Jeux d’argent net dans Entrées, badge/filtre/1-clic Abonnement et filtre transversal Assurance', async () => {
+  const postJson = async (p, body) => {
+    const r = await fetch(`${base}${p}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    assert.equal(r.status, 200, `${p}: ${await r.clone().text()}`);
+    return r.json();
+  };
+  const getJson = async (p) => {
+    const r = await fetch(`${base}${p}`);
+    assert.equal(r.status, 200, `${p}: ${await r.clone().text()}`);
+    return r.json();
+  };
+
+  // Prépare les catégories & opérations des Lots 1, 2 et 3 sur le cycle en cours.
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const { accounts } = await getJson('/api/patrimoine/alice/budget/accounts');
+  const cc = accounts.find((a) => a.name === 'Compte courant');
+  const { categories: initialCats } = await getJson('/api/patrimoine/alice/budget/categories');
+  const logAssur = initialCats.find((c) => c.slug === 'assurance-habitation');
+  assert.ok(cc && logAssur);
+
+  const { category: jeux } = await postJson('/api/patrimoine/alice/budget/categories', {
+    op: 'save', name: 'Jeux d’argent', slug: 'jeux-argent', kind: 'expense', color: '#eab308',
+  });
+  const { category: sport } = await postJson('/api/patrimoine/alice/budget/categories', {
+    op: 'save', name: 'Sport', kind: 'expense', color: '#0ea5e9',
+  });
+  const { category: sportAssur } = await postJson('/api/patrimoine/alice/budget/categories', {
+    op: 'save', name: 'Assurance', parentId: sport.id, kind: 'expense', color: '#0284c7',
+  });
+  const { category: sportAct } = await postJson('/api/patrimoine/alice/budget/categories', {
+    op: 'save', name: 'Activités', slug: 'sport-activites', parentId: sport.id, kind: 'expense', color: '#38bdf8',
+  });
+  assert.equal(sportAssur.slug, 'assurance-sport');
+
+  await postJson('/api/patrimoine/alice/budget/transactions', {
+    op: 'create', date: todayIso, amount: -100, merchantLabel: 'AcmeGaming Stake', categoryId: jeux.id, manualAccountId: cc.id,
+  });
+  await postJson('/api/patrimoine/alice/budget/transactions', {
+    op: 'create', date: todayIso, amount: 150, merchantLabel: 'AcmeGaming Win', categoryId: jeux.id, manualAccountId: cc.id,
+  });
+  await postJson('/api/patrimoine/alice/budget/transactions', {
+    op: 'create', date: todayIso, amount: -18, merchantLabel: 'Lemonade Habitation', categoryId: logAssur.id, manualAccountId: cc.id,
+  });
+  await postJson('/api/patrimoine/alice/budget/transactions', {
+    op: 'create', date: todayIso, amount: -9.5, merchantLabel: 'AcmeGuard Assurance Vélo', categoryId: sportAssur.id, manualAccountId: cc.id,
+  });
+  await postJson('/api/patrimoine/alice/budget/transactions', {
+    op: 'create', date: todayIso, amount: -19.99, merchantLabel: 'Zwift Indoor', categoryId: sportAct.id, manualAccountId: cc.id,
+  });
+
+  const transversalVal = `ids:${logAssur.id},${sportAssur.id}`;
+
+  // 1. Desktop (/patrimoine)
+  {
+    const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'dark', locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+    await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(`Erreur JS : ${e.message}`));
+    page.on('console', (m) => m.type() === 'error' && errors.push(`Console : ${m.text()}`));
+    page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+    try {
+      await page.goto(`${base}/patrimoine`);
+      await page.waitForSelector('#hero-total', { state: 'visible' });
+      await page.click('#tabs [data-group="budget"]');
+      await settle(page);
+
+      // Lot 1 : gain net Gambling (+50 €) dans le donut Entrées, clic → Opérations filtrées (débit + crédit).
+      assert.equal(await page.locator('#b-flow-donut-c .logo.bd-center-logo').count(), 1, 'logo catégorie au centre du donut Dépenses desktop');
+      assert.ok((await page.locator('.bd-card .lg-list .lg .logo').count()) >= 1, 'logos catégorie dans la légende Dépenses desktop');
+      await page.click('[data-b-flow-tab="income"]');
+      await settle(page);
+      assert.equal(await page.locator('#b-flow-donut-c .logo.bd-center-logo').count(), 1, 'logo catégorie au centre du donut Entrées desktop');
+      const jeuxSlice = page.locator('.bd-card .lg-list .lg', { hasText: 'Gambling' });
+      assert.equal(await jeuxSlice.locator('.logo[data-icon="dice"]').count(), 1, 'logo dé sur Gambling dans la légende desktop');
+      await jeuxSlice.hover();
+      assert.equal(await page.locator('#b-flow-donut-c .logo.bd-center-logo[data-icon="dice"]').count(), 1, 'logo centre donut mis à jour au survol de la légende');
+      const jeuxBtn = page.locator(`.bd-card [data-flow-cat="${jeux.id}"]`);
+      assert.equal(await jeuxBtn.count(), 1, 'Gambling basculé dans Entrées avec bouton data-flow-cat');
+      await jeuxBtn.click();
+      await page.locator('#tab-budget .b-tx-table', { hasText: /Acmegaming Stake/i }).waitFor({ state: 'visible', timeout: 5000 });
+      const jeuxOpsTxt = await page.locator('#tab-budget .b-tx-table').innerText();
+      assert.match(jeuxOpsTxt, /Acmegaming Stake/i);
+      assert.match(jeuxOpsTxt, /Acmegaming Win/i);
+      assert.doesNotMatch(jeuxOpsTxt, /Zwift Indoor/);
+
+      // Lot 2 : 1-clic "Marquer comme abonnement" sur Zwift + badge coin ↻ + filtre Abonnements uniquement.
+      await page.click('[data-b-freset]');
+      const zwiftRow = page.locator('#tab-budget .b-tx-table tbody tr', { hasText: 'Zwift Indoor' });
+      const lemonadeRow = page.locator('#tab-budget .b-tx-table tbody tr', { hasText: 'Lemonade Habitation' });
+      await zwiftRow.locator('[data-b-mark-abo]').waitFor({ state: 'visible', timeout: 5000 });
+      assert.equal(await zwiftRow.locator('.logo[data-icon="bike"]').count(), 1, 'logo vélo hérité du parent Sport sur Zwift');
+      assert.equal(await zwiftRow.locator('.logo .lb-rec').count(), 0, 'pas de badge récurrent avant confirmation');
+      assert.equal(await lemonadeRow.locator('.logo[data-icon="shield"]').count(), 1, 'logo bouclier sur Assurance habitation');
+      assert.equal(await lemonadeRow.locator('.logo .lb-rec').count(), 0, 'pas de badge récurrent sur opération ponctuelle');
+      await zwiftRow.locator('[data-b-mark-abo]').click();
+      await zwiftRow.locator('.logo.has-badge .lb-rec').waitFor({ state: 'visible', timeout: 5000 });
+      assert.equal(await zwiftRow.locator('.logo.has-badge .lb-rec').count(), 1, 'badge ↻ en coin affiché après 1-clic');
+      await page.check('#b-f-rec');
+      await page.waitForFunction(() => {
+        const tbl = document.querySelector('#tab-budget .b-tx-table');
+        return tbl && tbl.innerText.includes('Zwift Indoor') && !tbl.innerText.includes('Lemonade Habitation');
+      }, null, { timeout: 5000 });
+      await page.uncheck('#b-f-rec');
+      await page.locator('#tab-budget .b-tx-table', { hasText: 'Lemonade Habitation' }).waitFor({ state: 'visible', timeout: 5000 });
+
+      // Lot 3 : optgroup Cross-category → All "Insurance" (Housing, Sport).
+      assert.equal(await page.locator('#b-f-cat optgroup[label="Cross-category"]').count(), 1, 'optgroup Cross-category présent sur desktop');
+      await page.selectOption('#b-f-cat', transversalVal);
+      await page.waitForFunction(() => {
+        const tbl = document.querySelector('#tab-budget .b-tx-table');
+        return tbl && tbl.innerText.includes('Lemonade Habitation') && /Acmeguard Assurance Vélo/i.test(tbl.innerText) && !tbl.innerText.includes('Zwift Indoor');
+      }, null, { timeout: 5000 });
+      assert.equal(await page.locator('#tab-budget .b-tx-table tbody tr .logo[data-icon="shield"]').count(), 2, 'logo bouclier sur Logement › Assurance et Sport › Assurance');
+
+      // Abonnements desktop : logo catégorie + badge ↻ en coin.
+      await page.click('#subtabs [data-tab="budget-abos"]');
+      await page.locator('#tab-budget .b-table tbody tr .logo.has-badge .lb-rec').first().waitFor({ state: 'visible', timeout: 5000 });
+      assert.ok((await page.locator('#tab-budget .b-table tbody tr .logo.has-badge .lb-rec').count()) >= 1, 'logos avec badge ↻ dans Abonnements desktop');
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 2. Mobile (/app#budget)
+  {
+    const { context, page, errors } = await openApp();
+    try {
+      await page.goto(`${base}/app#budget`);
+      await page.waitForSelector('#main .screen');
+      await page.waitForFunction(() => !document.querySelector('#main [aria-busy="true"]'), null, { timeout: 15000 });
+      await settle(page);
+
+      // Lot 1 : donut Entrées affiche Gambling (avec logo centre + légende), clic → Opérations filtrées sur débit + crédit.
+      assert.equal(await page.locator('#bg-flow-donut-c .logo.bd-center-logo').count(), 1, 'logo catégorie au centre du donut Dépenses mobile');
+      assert.ok((await page.locator('.bd-card .lg-list .lg .logo').count()) >= 1, 'logos catégorie dans la légende Dépenses mobile');
+      await page.click('[data-bg-flow-tab="income"]');
+      await settle(page);
+      const mobJeuxSlice = page.locator('.bd-card .lg-list .lg', { hasText: 'Gambling' });
+      assert.equal(await mobJeuxSlice.locator('.logo[data-icon="dice"]').count(), 1, 'logo dé sur Gambling dans la légende mobile');
+      await mobJeuxSlice.click();
+      assert.equal(await page.locator('#bg-flow-donut-c .logo.bd-center-logo[data-icon="dice"]').count(), 1, 'logo centre donut mobile mis à jour au tap sur la légende');
+      const mobJeuxBtn = page.locator(`.bd-card [data-flow-cat="${jeux.id}"]`);
+      assert.equal(await mobJeuxBtn.count(), 1, 'Gambling dans Entrées mobile');
+      await mobJeuxBtn.click();
+      await page.waitForFunction(() => /Acmegaming Stake/i.test(document.querySelector('#main')?.innerText || ''), null, { timeout: 10000 });
+      const mobJeuxTxt = await page.locator('#main').innerText();
+      assert.match(mobJeuxTxt, /Acmegaming Stake/i);
+      assert.match(mobJeuxTxt, /Acmegaming Win/i);
+
+      // Lot 3 : filtre transversal Assurance sur mobile.
+      assert.equal(await page.locator('#bg-cat-filter optgroup[label="Cross-category"]').count(), 1, 'optgroup Cross-category présent sur mobile');
+      await page.selectOption('#bg-cat-filter', transversalVal);
+      await page.waitForFunction(() => {
+        const txt = document.querySelector('#main')?.innerText || '';
+        return txt.includes('Lemonade Habitation') && /Acmeguard Assurance Vélo/i.test(txt) && !txt.includes('Zwift Indoor');
+      }, null, { timeout: 10000 });
+      assert.equal(await page.locator('#main [data-bg-tx] .logo[data-icon="shield"]').count(), 2, 'logos bouclier sur les 2 assurances mobile');
+
+      // Lot 2 : fiche détail mobile → 1-clic "↻ Mark as subscription" sur AcmeGuard + badge coin ↻ + filtre combiné au transversal.
+      await page.locator('#main [data-bg-tx]', { hasText: /Acmeguard Assurance Vélo/i }).click();
+      await page.waitForSelector('[data-bg-sh-abo]', { state: 'visible' });
+      assert.equal(await page.locator('.sheet h3.with-logo .logo.lg[data-icon="shield"]').count(), 1, 'logo bouclier dans la fiche détail txSheet');
+      await page.click('[data-bg-sh-abo]');
+      await page.locator('.sheet', { hasText: 'Confirmed (↻)' }).waitFor({ state: 'visible', timeout: 5000 });
+      assert.equal(await page.locator('.sheet h3.with-logo .logo.lg.has-badge .lb-rec').count(), 1, 'badge ↻ en coin dans txSheet après confirmation');
+      await page.goBack();
+      await page.waitForSelector('.sheet', { state: 'detached' });
+      await page.click('[data-bg-toggle-rec]');
+      await page.waitForFunction(() => {
+        const txt = document.querySelector('#main')?.innerText || '';
+        return /Acmeguard Assurance Vélo/i.test(txt) && !txt.includes('Lemonade Habitation');
+      }, null, { timeout: 10000 });
+      assert.equal(await page.locator('#main [data-bg-tx] .logo.has-badge .lb-rec').count(), 1, 'badge ↻ en coin sur AcmeGuard dans la liste mobile');
+
+      // Onglet Abonnements mobile : logo catégorie + badge ↻ en coin.
+      await page.click('#main [data-bg-sub="abos"]');
+      await page.locator('#main .bg-list-row .logo.has-badge .lb-rec').first().waitFor({ state: 'visible', timeout: 10000 });
+      assert.ok((await page.locator('#main .bg-list-row .logo.has-badge .lb-rec').count()) >= 1, 'logos avec badge ↻ dans Abonnements mobile');
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test('Budget Net | Brut (toggle & persistance) et report du salaire de fin de mois sur desktop (/patrimoine) et mobile (/app)', async () => {
+  const postJson = async (p, body) => {
+    const r = await fetch(`${base}${p}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    assert.equal(r.status, 200, `${p}: ${await r.clone().text()}`);
+    return r.json();
+  };
+  const getJson = async (p) => {
+    const r = await fetch(`${base}${p}`);
+    assert.equal(r.status, 200, `${p}: ${await r.clone().text()}`);
+    return r.json();
+  };
+
+  const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date());
+  const [ty, tm] = todayIso.split('-').map(Number);
+  const prevY = tm === 1 ? ty - 1 : ty;
+  const prevM = tm === 1 ? 12 : tm - 1;
+  const prev28 = `${prevY}-${String(prevM).padStart(2, '0')}-28`;
+  const MONTHS_SHORT_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const curMonthLbl = `${MONTHS_SHORT_EN[tm - 1]} ${ty}`;
+
+  const { accounts } = await getJson('/api/patrimoine/alice/budget/accounts');
+  const cc = accounts.find((a) => a.name === 'Compte courant');
+  const { categories } = await getJson('/api/patrimoine/alice/budget/categories');
+  const salaire = categories.find((c) => c.slug === 'salaire');
+  const jeux = categories.find((c) => c.slug === 'jeux-argent');
+  assert.ok(cc && salaire && jeux);
+
+  // Injecte un salaire tombé le 28 du mois précédent (sera reporté sur le mois courant une fois activé).
+  await postJson('/api/patrimoine/alice/budget/transactions', {
+    op: 'create', date: prev28, amount: 3456, merchantLabel: 'Salaire FinMois', categoryId: salaire.id, manualAccountId: cc.id,
+  });
+
+  // 1. Desktop (/patrimoine)
+  {
+    const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'dark', locale: 'en-US', timezoneId: 'Europe/Paris' });
+    await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(`Erreur JS : ${e.message}`));
+    page.on('console', (m) => m.type() === 'error' && errors.push(`Console : ${m.text()}`));
+    page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+    try {
+      await page.goto(`${base}/patrimoine`);
+      await page.waitForSelector('#hero-total', { state: 'visible' });
+      await page.click('#tabs [data-group="budget"]');
+      await settle(page);
+
+      // Lot 1 : par défaut en Net, Gambling (-100 / +150) n'apparaît pas dans Dépenses.
+      assert.equal(await page.locator('[data-b-flow-mode="net"]').getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator(`.bd-card [data-flow-cat="${jeux.id}"]`).count(), 0);
+
+      // Basculer en Gross : Gambling apparaît dans Expenses avec complément (net +50.00 €), et dans Income.
+      await page.click('[data-b-flow-mode="gross"]');
+      await page.locator(`.bd-card [data-flow-cat="${jeux.id}"]`).waitFor({ state: 'visible', timeout: 5000 });
+      const legendExpTxt = await page.locator('.bd-card .lg-list').innerText();
+      assert.match(legendExpTxt, /Gambling/);
+      assert.match(legendExpTxt, /net \+50[.,]00/);
+
+      // Vérifier la persistance dans localStorage ('bg-flow-mode') après rechargement de la page.
+      assert.equal(await page.evaluate(() => localStorage.getItem('bg-flow-mode')), 'gross');
+      await page.reload();
+      await page.locator('[data-b-flow-mode="gross"][aria-pressed="true"]').waitFor({ state: 'visible', timeout: 10000 });
+      await page.locator(`.bd-card [data-flow-cat="${jeux.id}"]`).waitFor({ state: 'visible', timeout: 5000 });
+
+      // Vérifier le toggle Net | Gross sur le sous-onglet Flux & Dépenses (Sankey).
+      await page.click('[data-b-sub="budget-flux"]');
+      await page.locator('[data-b-flow-mode="gross"][aria-pressed="true"]').waitFor({ state: 'visible', timeout: 5000 });
+      const fluxTableTxt = await page.locator('#tab-budget .b-cat-table').innerText();
+      assert.match(fluxTableTxt, /Gambling/);
+      assert.match(fluxTableTxt, /net \+50[.,]00/);
+
+      // Lot 2 : activer le report du salaire (jour 25) dans Règles & Catégories + vérifier note si cycleStartDay !== 1.
+      await page.click('#subtabs [data-tab="budget-rules"]');
+      await page.locator('#b-salary-carryover').waitFor({ state: 'visible', timeout: 5000 });
+      await page.check('#b-salary-carryover');
+      await page.locator('#b-salary-carryover-day').waitFor({ state: 'visible', timeout: 5000 });
+      await page.fill('#b-cycle-day', '15');
+      await page.locator('#b-carryover-warn').waitFor({ state: 'visible', timeout: 5000 });
+      await page.fill('#b-cycle-day', '1');
+      await page.locator('#b-carryover-warn').waitFor({ state: 'hidden', timeout: 5000 });
+      await page.click('[data-b-save-cfg]');
+      await page.locator('#tab-budget .b-notice', { hasText: /salary carryover from day 25/i }).waitFor({ state: 'visible', timeout: 5000 });
+
+      // Retour sur Synthèse → Entrées → clic sur Salary → Opérations affiche Salaire Finmois avec badge → <mois courant>.
+      await page.click('#subtabs [data-tab="budget-overview"]');
+      await page.locator('[data-b-flow-tab="income"]').waitFor({ state: 'visible', timeout: 5000 });
+      await page.click('[data-b-flow-tab="income"]');
+      await page.locator(`.bd-card [data-flow-cat="${salaire.id}"]`).waitFor({ state: 'visible', timeout: 5000 });
+      await page.click(`.bd-card [data-flow-cat="${salaire.id}"]`);
+      const salRow = page.locator('#tab-budget .b-tx-table tbody tr', { hasText: /Salaire Finmois/i });
+      await salRow.waitFor({ state: 'visible', timeout: 5000 });
+      const badgeTxt = await salRow.locator('.b-badge.carryover').innerText();
+      assert.equal(badgeTxt.trim(), `→ ${curMonthLbl}`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 2. Mobile (/app#budget)
+  {
+    const { context, page, errors } = await openApp();
+    try {
+      await page.goto(`${base}/app#budget`);
+      await page.waitForSelector('#main .screen');
+      await page.waitForFunction(() => !document.querySelector('#main [aria-busy="true"]'), null, { timeout: 15000 });
+      await settle(page);
+
+      // Basculer en Gross sur mobile et vérifier Gambling dans Expenses + persistance au reload.
+      await page.click('[data-bg-flow-mode="gross"]');
+      await page.locator(`.bd-card [data-flow-cat="${jeux.id}"]`).waitFor({ state: 'visible', timeout: 10000 });
+      const mobLegend = await page.locator('.bd-card .lg-list').innerText();
+      assert.match(mobLegend, /Gambling/);
+      assert.match(mobLegend, /net \+50[.,]00/);
+      assert.equal(await page.evaluate(() => localStorage.getItem('bg-flow-mode')), 'gross');
+
+      await page.reload();
+      await page.waitForSelector('#main .screen');
+      await page.waitForFunction(() => !document.querySelector('#main [aria-busy="true"]'), null, { timeout: 15000 });
+      await page.locator('[data-bg-flow-mode="gross"][aria-pressed="true"]').waitFor({ state: 'visible', timeout: 10000 });
+
+      // Clic sur Salary dans Income mobile → Opérations affiche Salaire Finmois avec tag → <mois courant>.
+      await page.click('[data-bg-flow-tab="income"]');
+      await page.locator(`.bd-card [data-flow-cat="${salaire.id}"]`).waitFor({ state: 'visible', timeout: 10000 });
+      await page.click(`.bd-card [data-flow-cat="${salaire.id}"]`);
+      const mobSalBtn = page.locator('#main [data-bg-tx]', { hasText: /Salaire Finmois/i });
+      await mobSalBtn.waitFor({ state: 'visible', timeout: 10000 });
+      assert.equal((await mobSalBtn.locator('.carry-tag').innerText()).trim(), `→ ${curMonthLbl}`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test('Budget : navigation sous-onglets, filtres locaux (0 requête, focus conservé) et cache de périodes sur desktop et mobile', async () => {
+  // 1. Desktop (/patrimoine)
+  {
+    const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'dark', locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+    await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    const page = await context.newPage();
+    const errors = [];
+    const budgetReqs = [];
+    page.on('pageerror', (e) => errors.push(`Erreur JS : ${e.message}`));
+    page.on('console', (m) => m.type() === 'error' && errors.push(`Console : ${m.text()}`));
+    page.on('response', (r) => {
+      if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`);
+      if (r.url().includes('/budget/')) budgetReqs.push(new URL(r.url()).pathname + new URL(r.url()).search);
+    });
+    try {
+      await page.goto(`${base}/patrimoine`);
+      await page.waitForSelector('#hero-total', { state: 'visible' });
+      // Attend que preloadBadge() ait préchauffé le bundle Budget en arrière-plan.
+      await page.waitForFunction(() => document.querySelector('#budget-uncat-count') !== null);
+      await settle(page);
+      const preloadCount = budgetReqs.length;
+      assert.equal(preloadCount, 1, `1 seule requête bundle=full au préchargement desktop (reçu : ${budgetReqs.join(', ')})`);
+
+      // Bascule vers Budget et visite les 6 sous-onglets : 0 requête supplémentaire !
+      budgetReqs.length = 0;
+      await page.click('#tabs [data-group="budget"]');
+      for (const sub of ['budget-overview', 'budget-flux', 'budget-ops', 'budget-abos', 'budget-envelopes', 'budget-rules', 'budget-ops']) {
+        await page.click(`#subtabs [data-tab="${sub}"]`);
+        await settle(page);
+      }
+      assert.deepEqual(budgetReqs, [], '0 requête réseau lors du parcours des 6 sous-onglets Budget desktop');
+
+      // Filtrage local sur Opérations : recherche sans perte de focus + filtres + reset → 0 requête.
+      await page.click('#b-f-search');
+      await page.type('#b-f-search', 'Carrefour');
+      await page.waitForFunction(() => {
+        const names = [...document.querySelectorAll('#tab-budget .b-tx-table .b-merchant')].map((el) => el.innerText.toLowerCase());
+        return names.length > 0 && names.every((n) => n.includes('carrefour'));
+      }, null, { timeout: 3000 });
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'b-f-search', 'champ recherche desktop garde le focus');
+
+      // Réinitialiser + filtre statut + filtre abos → toujours 0 requête.
+      await page.click('[data-b-freset]');
+      await page.selectOption('#b-f-status', 'PDNG');
+      await page.waitForFunction(() => {
+        const txt = document.querySelector('#b-ops-body')?.innerText || '';
+        return txt.includes('Pending');
+      }, null, { timeout: 3000 });
+      await page.click('[data-b-freset]');
+      await page.check('#b-f-rec');
+      await page.uncheck('#b-f-rec');
+      assert.deepEqual(budgetReqs, [], '0 requête réseau pour recherche, statut, abos et réinitialisation desktop');
+
+      // Sélection d'une ligne : ne reconstruit pas le tableau (la case cochée reste le même nœud DOM).
+      const keptNode = await page.evaluate(() => {
+        const cb = document.querySelector('#b-ops-body input[data-b-sel]');
+        window.__selCb = cb;
+        cb.click();
+        return document.querySelector('#b-ops-body input[data-b-sel]') === window.__selCb
+          && document.querySelector('#b-batch-wrap')?.innerText.includes('1 selected');
+      });
+      assert.equal(keptNode, true, 'sélection d’une ligne met à jour la barre de lot sans reconstruire le tableau');
+      await page.click('[data-b-batch-clear]');
+
+      // Changement de période : 1 seule requête bundle=period à l'aller, 0 au retour (cache de périodes).
+      await page.click('[data-b-shift="-1"]');
+      await page.waitForFunction(() => !document.querySelector('#tab-budget .b-tx-table')?.innerText.includes('Pending'), null, { timeout: 5000 }).catch(() => {});
+      await settle(page);
+      assert.equal(budgetReqs.length, 1, `1 seule requête lors du changement de période (reçu : ${budgetReqs.join(', ')})`);
+      assert.match(budgetReqs[0], /bundle=period/);
+
+      budgetReqs.length = 0;
+      await page.click('[data-b-shift="1"]');
+      await settle(page);
+      assert.deepEqual(budgetReqs, [], '0 requête réseau au retour sur la période déjà en cache desktop');
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 2. Mobile (/app#budget)
+  {
+    const { context, page, errors } = await openApp();
+    const budgetReqs = [];
+    page.on('response', (r) => {
+      if (r.url().includes('/budget/')) budgetReqs.push(new URL(r.url()).pathname + new URL(r.url()).search);
+    });
+    try {
+      await page.goto(`${base}/app#budget`);
+      await page.waitForSelector('#main .screen');
+      await page.waitForFunction(() => !document.querySelector('#main [aria-busy="true"]'), null, { timeout: 15000 });
+      await settle(page);
+      assert.equal(budgetReqs.length, 1, `1 seule requête bundle=full à l’ouverture mobile (reçu : ${budgetReqs.join(', ')})`);
+      assert.match(budgetReqs[0], /bundle=full/);
+
+      // Parcours des 4 sous-onglets : 0 requête supplémentaire !
+      budgetReqs.length = 0;
+      for (const sub of ['ops', 'abos', 'envelopes', 'synthese', 'ops']) {
+        await page.click(`#main [data-bg-sub="${sub}"]`);
+        await settle(page);
+      }
+      assert.deepEqual(budgetReqs, [], '0 requête réseau lors du parcours des 4 sous-onglets Budget mobile');
+
+      // Filtrage local : recherche sans perte de focus + toggle abos → 0 requête.
+      await page.click('#bg-search');
+      await page.type('#bg-search', 'Carrefour');
+      await page.waitForFunction(() => {
+        const list = document.querySelector('#bg-ops-list');
+        return list && list.innerText.includes('Carrefour') && !list.innerText.includes('Loyer');
+      }, null, { timeout: 3000 });
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'bg-search', 'champ recherche mobile garde le focus');
+
+      await page.fill('#bg-search', '');
+      await page.click('[data-bg-toggle-rec]');
+      await page.click('[data-bg-toggle-rec]');
+      await settle(page);
+      assert.deepEqual(budgetReqs, [], '0 requête réseau pour recherche et filtre Abos mobile');
+
+      // Changement de période mobile : 1 seule requête bundle=period à l'aller, 0 au retour.
+      await page.click('[data-bg-shift="-1"]');
+      await page.waitForFunction(() => !document.querySelector('#main [aria-busy="true"]'), null, { timeout: 10000 });
+      await settle(page);
+      assert.equal(budgetReqs.length, 1, `1 seule requête lors du changement de période mobile (reçu : ${budgetReqs.join(', ')})`);
+      assert.match(budgetReqs[0], /bundle=period/);
+
+      budgetReqs.length = 0;
+      await page.click('[data-bg-shift="1"]');
+      await settle(page);
+      assert.deepEqual(budgetReqs, [], '0 requête réseau au retour sur la période déjà en cache mobile');
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test('Budget › Abonnements : dates sans troncature (375 px), regroupement chronologique, fiche détail mobile et échéancier desktop', async () => {
+  const postJson = async (p, body) => {
+    const r = await fetch(`${base}${p}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    assert.equal(r.status, 200, `${p}: ${await r.clone().text()}`);
+    return r.json();
+  };
+  const getJson = async (p) => {
+    const r = await fetch(`${base}${p}`);
+    assert.equal(r.status, 200, `${p}: ${await r.clone().text()}`);
+    return r.json();
+  };
+  const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date());
+  const addDaysIso = (iso, delta) => {
+    const d = new Date(`${iso}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + delta);
+    return d.toISOString().slice(0, 10);
+  };
+
+  const { categories: cats } = await getJson('/api/patrimoine/alice/budget/categories');
+  const { accounts: accs } = await getJson('/api/patrimoine/alice/budget/accounts');
+  const cc = accs.find((a) => a.source === 'manual') || accs[0];
+  const logement = cats.find((c) => c.slug === 'logement' && !c.parentId);
+  const energie = cats.find((c) => c.parentId === logement?.id) || cats.find((c) => c.parentId && c.kind === 'expense');
+
+  // Crée des abonnements couvrant En retard, 7 prochains jours (dont 2 même date) et mois suivant.
+  await postJson('/api/patrimoine/alice/budget/transactions', {
+    op: 'create', date: todayIso, amount: -74, merchantLabel: 'Engie Gaz Elec', categoryId: energie.id, manualAccountId: cc.id,
+  });
+  await postJson('/api/patrimoine/alice/budget/recurring', {
+    op: 'create', label: 'Zwift Ret', amount: 19.99, cadence: 'monthly', direction: 'expense',
+    lastDate: addDaysIso(todayIso, -42), nextDueDate: addDaysIso(todayIso, -12), categoryId: energie.id, status: 'confirmed',
+  });
+  await postJson('/api/patrimoine/alice/budget/recurring', {
+    op: 'create', label: 'Engie Gaz Elec', amount: 74, cadence: 'monthly', direction: 'expense',
+    lastDate: addDaysIso(todayIso, -28), nextDueDate: addDaysIso(todayIso, 2), categoryId: energie.id, status: 'confirmed',
+  });
+  // Choisit une date dans les 7 prochains jours libre de tout autre récurrent (ex. salaire le 1er du mois).
+  const existingRecs = (await getJson('/api/patrimoine/alice/budget/recurring')).items || [];
+  const takenDates = new Set(existingRecs.map((r) => r.nextDueDate).filter(Boolean));
+  const comboOffset = [5, 6, 4, 3].find((d) => !takenDates.has(addDaysIso(todayIso, d))) ?? 5;
+  await postJson('/api/patrimoine/alice/budget/recurring', {
+    op: 'create', label: 'Orange Fibre Optique', amount: 24.99, cadence: 'monthly', direction: 'expense',
+    lastDate: addDaysIso(todayIso, -25), nextDueDate: addDaysIso(todayIso, comboOffset), categoryId: energie.id, status: 'confirmed',
+  });
+  await postJson('/api/patrimoine/alice/budget/recurring', {
+    op: 'create', label: 'YouTube Premium Abo', amount: 0.99, cadence: 'monthly', direction: 'expense',
+    lastDate: addDaysIso(todayIso, -25), nextDueDate: addDaysIso(todayIso, comboOffset), categoryId: energie.id, status: 'confirmed',
+  });
+  await postJson('/api/patrimoine/alice/budget/recurring', {
+    op: 'create', label: 'OVHcloud Serveur', amount: 45, cadence: 'quarterly', direction: 'expense',
+    lastDate: addDaysIso(todayIso, -65), nextDueDate: addDaysIso(todayIso, 25), categoryId: energie.id, status: 'confirmed',
+  });
+
+  // 1. Desktop (/patrimoine) : colonne Prochaine enrichie + Échéancier 30 jours groupé par date.
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'dark', locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+    await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+    try {
+      await page.goto(`${base}/patrimoine`);
+      await page.waitForSelector('#tabs [data-group="budget"]');
+      await page.click('#tabs [data-group="budget"]');
+      await page.waitForSelector('#subtabs [data-tab="budget-abos"]', { state: 'visible' });
+      await page.click('#subtabs [data-tab="budget-abos"]');
+      await page.waitForSelector('#tab-budget .b-sched-block', { state: 'visible', timeout: 10000 });
+
+      // Échéancier 30 jours : Orange Fibre Optique (24.99 €) + YouTube Premium Abo (0.99 €) cumulés à 25.98 € sur une seule carte date.
+      const schedTxt = await page.locator('#tab-budget .b-sched-block').innerText();
+      assert.match(schedTxt, /Next 30 days schedule/i);
+      const comboCard = page.locator('#tab-budget .b-sched-day', { hasText: 'Orange Fibre Optique' });
+      assert.equal(await comboCard.count(), 1, 'carte date groupée présente dans l’échéancier desktop');
+      const comboTxt = await comboCard.innerText();
+      assert.match(comboTxt, /YouTube Premium Abo/);
+      assert.match(comboTxt, /25[.,]98\s*€/);
+
+      // Colonne Prochaine : compte à rebours + dernier prélèvement.
+      const engieRow = page.locator('#tab-budget .b-table tbody tr', { hasText: 'Engie Gaz Elec' });
+      const engieDueTxt = await engieRow.locator('.b-due-col').innerText();
+      assert.match(engieDueTxt, /in 2d/);
+      assert.match(engieDueTxt, /last\s*:/i);
+
+      const zwiftRow = page.locator('#tab-budget .b-table tbody tr', { hasText: 'Zwift Ret' });
+      const zwiftDueTxt = await zwiftRow.locator('.b-due-col').innerText();
+      assert.match(zwiftDueTxt, /12d overdue/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 2. Mobile (/app#budget › Abos) à 375 px : dates non tronquées, groupes chronologiques et bottom-sheet détail.
+  {
+    const context = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US', timezoneId: 'Europe/Paris' });
+    await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+    try {
+      await page.goto(`${base}/app#budget`);
+      await page.waitForSelector('#main .screen');
+      await page.waitForFunction(() => !document.querySelector('#main [aria-busy="true"]'), null, { timeout: 15000 });
+      await page.click('#main [data-bg-sub="abos"]');
+      await page.waitForSelector('#main .bg-rec-item', { state: 'visible', timeout: 10000 });
+      await settle(page);
+
+      // Regroupement chronologique (Overdue, Next 7 days, mois suivant) avec sous-totaux.
+      const groupHeaders = await page.locator('#main h2[data-bg-rec-group]').allInnerTexts();
+      assert.ok(groupHeaders.some((h) => /overdue/i.test(h) && /€/.test(h)), `groupe Overdue attendu (reçu : ${groupHeaders.join(' | ')})`);
+      assert.ok(groupHeaders.some((h) => /next 7 days/i.test(h) && /€/.test(h)), `groupe Next 7 days attendu (reçu : ${groupHeaders.join(' | ')})`);
+      assert.ok(groupHeaders.length >= 3, 'au moins 3 groupes chronologiques affichés');
+
+      // Aucun bouton Ignorer permanent sur les lignes confirmées.
+      assert.equal(await page.locator('#main .bg-rec-item [data-bg-rec-op="ignore"]').count(), 0, 'plus de bouton Ignorer permanent sur chaque ligne mobile');
+
+      // 100 % des dates d'échéance visibles sans troncature ni dépassement sur 375 px.
+      const dueCheck = await page.evaluate(() => {
+        const els = [...document.querySelectorAll('#main .bg-rec-item .bg-due')];
+        return els.map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            text: el.textContent.trim(),
+            clipped: el.scrollWidth > el.clientWidth + 1,
+            offscreen: r.right > window.innerWidth + 1 || r.width === 0,
+          };
+        });
+      });
+      assert.ok(dueCheck.length >= 5, 'toutes les lignes confirmées possèdent un badge de date');
+      for (const d of dueCheck) {
+        assert.equal(d.clipped, false, `date tronquée sur 375 px : ${d.text}`);
+        assert.equal(d.offscreen, false, `date hors écran sur 375 px : ${d.text}`);
+      }
+
+      // Cadence affichée uniquement si != mensuelle (OVHcloud = Quarterly) et catégorie feuille sans parent ›.
+      const ovhMeta = await page.locator('#main .bg-rec-item', { hasText: 'OVHcloud Serveur' }).locator('.bg-sub-txt').innerText();
+      assert.match(ovhMeta, /Quarterly/);
+      assert.doesNotMatch(ovhMeta, /›/);
+      const engieMeta = await page.locator('#main .bg-rec-item', { hasText: 'Engie Gaz Elec' }).locator('.bg-sub-txt').innerText();
+      assert.doesNotMatch(engieMeta, /Monthly/);
+      assert.doesNotMatch(engieMeta, /›/);
+
+      // Tap sur Engie → bottom-sheet détail avec dates complètes et "View transactions".
+      await page.locator('#main .bg-rec-item', { hasText: 'Engie Gaz Elec' }).click();
+      await page.waitForSelector('.sheet', { state: 'visible', timeout: 5000 });
+      const sheetTxt = await page.locator('.sheet').innerText();
+      assert.match(sheetTxt, /Engie Gaz Elec/);
+      assert.match(sheetTxt, /in 2 days/);
+      assert.match(sheetTxt, /Last charge/);
+      assert.match(sheetTxt, /View transactions/);
+      assert.match(sheetTxt, /\bIgnore\b/);
+      assert.match(sheetTxt, /Delete/);
+
+      // Bouton "View transactions" → bascule sur Opérations filtré par Engie Gaz Elec.
+      await page.click('.sheet [data-bg-rec-ops]');
+      await page.waitForSelector('.sheet', { state: 'detached', timeout: 5000 });
+      await page.waitForSelector('#bg-search', { state: 'visible', timeout: 5000 });
+      assert.equal(await page.inputValue('#bg-search'), 'Engie Gaz Elec');
+      await page.waitForFunction(() => document.querySelector('#bg-ops-list')?.innerText.includes('Engie Gaz Elec'), null, { timeout: 5000 });
+
+      // Retour sur Abos → guidage retard + ignorer Zwift Ret depuis la fiche détail.
+      await page.click('#main [data-bg-sub="abos"]');
+      await page.waitForSelector('#main .bg-rec-item', { state: 'visible', timeout: 5000 });
+      await page.locator('#main .bg-rec-item', { hasText: 'Zwift Ret' }).click();
+      await page.waitForSelector('.sheet [data-bg-rec-op="ignore"]', { state: 'visible' });
+      const lateSheetTxt = await page.locator('.sheet').innerText();
+      assert.match(lateSheetTxt, /No charge detected since .*paused or canceled/);
+      assert.equal((await page.locator('.sheet [data-bg-rec-op="ignore"]').innerText()).trim(), 'Pause / Ignore');
+      await page.click('.sheet [data-bg-rec-op="ignore"]');
+      await page.waitForSelector('.sheet', { state: 'detached', timeout: 5000 });
+      await page.waitForFunction(() => !document.querySelector('#main')?.innerText.includes('Zwift Ret'), null, { timeout: 5000 });
+
+      // Supprimer OVHcloud Serveur depuis la fiche détail (double tap confirmTap).
+      await page.locator('#main .bg-rec-item', { hasText: 'OVHcloud Serveur' }).click();
+      await page.waitForSelector('.sheet [data-bg-rec-op="delete"]', { state: 'visible' });
+      await page.click('.sheet [data-bg-rec-op="delete"]');
+      await page.click('.sheet [data-bg-rec-op="delete"]');
+      await page.waitForSelector('.sheet', { state: 'detached', timeout: 5000 });
+      await page.waitForFunction(() => !document.querySelector('#main')?.innerText.includes('OVHcloud Serveur'), null, { timeout: 5000 });
+
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test('appli mobile (390×844) : finitions UX (Allocation 2 lignes, #conseils, axe Y Objectif, dédup Budget, tap enveloppe, Fiscalité repliée, passerelle Objectifs, vs aujourd’hui)', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US', timezoneId: 'Europe/Paris' });
+  await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  await context.route('**/api/compute', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(demoCompute(route.request().postDataJSON())) }));
+  const page = await context.newPage();
+  const errors = [];
+  const budgetOverviewReqs = [];
+  page.on('pageerror', (e) => errors.push(`Erreur JS : ${e.message}`));
+  page.on('console', (m) => m.type() === 'error' && errors.push(`Console : ${m.text()}`));
+  page.on('response', (r) => {
+    if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`);
+    if (r.url().includes('/budget/overview')) budgetOverviewReqs.push(new URL(r.url()).pathname + new URL(r.url()).search);
+  });
+  try {
+    // 1. Navigation initiale #budget/envelopes → Synthèse → Opérations → Abos : 1 seul /budget/overview.
+    await page.goto(`${base}/app#budget/envelopes`);
+    await page.waitForSelector('#main .bg-env-row', { state: 'visible', timeout: 15000 });
+    await page.click('#main [data-bg-sub="synthese"]');
+    await page.waitForSelector('#bg-flow-donut', { state: 'visible', timeout: 10000 });
+    await page.click('#main [data-bg-sub="ops"]');
+    await page.waitForSelector('#bg-ops-list', { state: 'visible', timeout: 10000 });
+    await page.click('#main [data-bg-sub="abos"]');
+    await page.waitForSelector('#main .bg-rec-item', { state: 'visible', timeout: 10000 });
+    await settle(page);
+    assert.equal(budgetOverviewReqs.length, 1, `1 seul appel /budget/overview attendu (reçu : ${budgetOverviewReqs.join(', ')})`);
+
+    // 2. Tap sur une enveloppe depuis Budget › Synthèse (avec chevron ›) → Opérations pré-filtré sur cette catégorie.
+    await page.click('#main [data-bg-sub="synthese"]');
+    await page.waitForSelector('#main .bg-env-row', { state: 'visible', timeout: 10000 });
+    const firstEnv = page.locator('#main .bg-env-row').first();
+    assert.equal(await firstEnv.locator('.chev').count(), 1, 'chevron discret présent sur les enveloppes de Synthèse');
+    const envCatId = await firstEnv.getAttribute('data-bg-env-ops');
+    await firstEnv.click();
+    await page.waitForFunction(() => location.hash === '#budget/ops' && document.querySelector('#bg-cat-filter'), null, { timeout: 5000 });
+    assert.equal(await page.inputValue('#bg-cat-filter'), envCatId, 'Opérations pré-filtré sur la catégorie de l’enveloppe');
+
+    // 3. Synthèse : mode Objectif (graduation Y haute ronde) et glissement sur Tout (comparaison vs today).
+    await goTo(page, 'synthese');
+    await page.click('[data-range="goal"]');
+    await settle(page);
+    const topTick = await page.evaluate(() => {
+      const ch = Chart.getChart(document.getElementById('chart-evo'));
+      const ticks = ch.scales.y.ticks;
+      return { value: ticks.at(-1).value, label: ticks.at(-1).label };
+    });
+    assert.ok(topTick.value > 0 && topTick.value % 10000 === 0, `graduation haute ronde attendue, reçu ${topTick.value} (${topTick.label})`);
+    assert.doesNotMatch(String(topTick.label), /1[.,]19\s*M€/);
+
+    await page.click('[data-range="all"]');
+    await settle(page);
+    const box = await page.locator('#chart-evo').boundingBox();
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
+    await page.mouse.down();
+    await settle(page);
+    const dragReadout = await page.locator('#readout').innerText();
+    assert.match(dragReadout, /today\s*:\s*[+−-]/i, `comparaison vs today attendue dans #readout (« ${dragReadout} »)`);
+    await page.mouse.up();
+
+    // 4. Allocation › Actions (390 px) : titre long « Europe Mid/Small Quality » affiché intégralement sans ellipsis ni débordement.
+    const liveData = await (await fetch(`${base}/api/patrimoine/alice`)).json();
+    const renamedTargets = liveData.targets.map((t) => (t.kind === 'pocket' && t.name === 'Europe Small' ? { ...t, name: 'Europe Mid/Small Quality' } : t));
+    const renamedPositions = liveData.positions.map((p) => (p.assetClass === 'Actions' && p.pocket === 'Europe Small' ? { ...p, pocket: 'Europe Mid/Small Quality' } : p));
+    await fetch(`${base}/api/patrimoine/alice/targets`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value: renamedTargets, rev: liveData.revisions.targets }) });
+    await fetch(`${base}/api/patrimoine/alice/positions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value: renamedPositions, rev: liveData.revisions.positions }) });
+    await page.reload();
+    await goTo(page, 'allocation');
+    await page.click('[data-kind="pocket"]');
+    await page.waitForSelector('.alloc-donut .alloc-item', { state: 'visible', timeout: 10000 });
+    await settle(page);
+    const pocketCheck = await page.evaluate(() => {
+      const items = [...document.querySelectorAll('.alloc-donut .alloc-item')];
+      const target = items.find((el) => el.textContent.includes('Europe Mid/Small Quality'));
+      if (!target) return { found: false };
+      const titleEl = target.querySelector('.ai-head .n');
+      const gapEl = target.querySelector('.gap');
+      const cs = getComputedStyle(titleEl);
+      return {
+        found: true,
+        whiteSpace: cs.whiteSpace,
+        textOverflow: cs.textOverflow,
+        clipped: titleEl.scrollWidth > titleEl.clientWidth + 1,
+        gapShrink: getComputedStyle(gapEl).flexShrink,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    assert.equal(pocketCheck.found, true, 'poche Europe Mid/Small Quality présente');
+    assert.equal(pocketCheck.whiteSpace, 'normal');
+    assert.equal(pocketCheck.clipped, false, 'titre de poche non tronqué sur 390 px');
+    assert.equal(pocketCheck.gapShrink, '0');
+    assert.ok(pocketCheck.overflow <= 1, `aucun débordement horizontal sur 390 px (${pocketCheck.overflow} px)`);
+
+    // 5. #conseils : aucune mention "% points" même si une alerte historique en contient en base.
+    await context.route('**/api/patrimoine/alice/alerts*', async (route) => {
+      const resp = await route.fetch();
+      const json = await resp.json();
+      json.alerts = [
+        ...(json.alerts || []),
+        { id: 9999, key: 'legacy:test', kind: 'drift', level: 'warn', title: 'World x2 : écart de 17,3 % points', text: 'Écart de 9,8 % points constaté.', openedAt: new Date().toISOString(), seenAt: new Date().toISOString(), closedAt: new Date().toISOString() },
+      ];
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(json) });
+    });
+    await page.reload();
+    await goTo(page, 'conseils');
+    await page.waitForFunction(() => /alerts over the last 30 days/i.test(document.querySelector('#main')?.innerText || ''), null, { timeout: 10000 });
+    const conseilsTxt = await page.locator('#main').innerText();
+    assert.doesNotMatch(conseilsTxt, /%\s*points/i, 'aucune mention "% points" dans #conseils');
+    assert.match(conseilsTxt, /17,3\s*points/);
+    assert.match(conseilsTxt, /9,8\s*points/);
+
+    // 6. Portefeuille › Fiscalité : enveloppes sans impôt estimé repliées dans <details class="tax-zero">.
+    await goTo(page, 'portefeuille');
+    await page.click('[data-pf-sub="tax"]');
+    await page.waitForSelector('#main .tax-zero', { state: 'visible', timeout: 10000 });
+    const taxZeroSummary = await page.locator('#main .tax-zero summary').innerText();
+    assert.match(taxZeroSummary, /accounts?\s+with no estimated tax\s*·/i);
+    assert.equal(await page.locator('#main .tax-zero').getAttribute('open'), null, 'bloc replié par défaut');
+
+    // 7. Avenir › Projection : passerelle vers Objectifs lorsque goals.length === 0.
+    const curData = await (await fetch(`${base}/api/patrimoine/alice`)).json();
+    await fetch(`${base}/api/patrimoine/alice/goals`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value: [], rev: curData.revisions.goals }) });
+    await page.reload();
+    await goTo(page, 'avenir');
+    await page.click('[data-av-sub="projection"]');
+    await page.waitForSelector('[data-av-go-goals]', { state: 'visible', timeout: 10000 });
+    await page.click('[data-av-go-goals]');
+    await page.waitForFunction(() => location.hash === '#avenir/objectifs', null, { timeout: 5000 });
+    assert.equal(await page.getAttribute('[data-av-sub="objectifs"]', 'aria-selected'), 'true');
+
+    // Vérification finale débordement horizontal sur 390×844.
+    const finalOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(finalOverflow <= 1, `débordement horizontal final (${finalOverflow} px)`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('appli : Synthèse › Répartition en donut compact avec légende sur le côté, logos et exposition intacte', async () => {
+  const { context, page, errors } = await openApp();
+  try {
+    await page.goto(`${base}/app`);
+    await page.waitForSelector('.rep-donut canvas#synthese-repartition');
+    await settle(page);
+
+    const layout = await page.evaluate(() => {
+      const card = document.querySelector('.rep-donut')?.getBoundingClientRect();
+      const dn = document.querySelector('.rep-donut .dn')?.getBoundingClientRect();
+      const leg = document.querySelector('.rep-donut .rep-legend')?.getBoundingClientRect();
+      const items = [...document.querySelectorAll('.rep-donut .rep-item')];
+      return {
+        dnWidth: dn?.width || 0,
+        dnHeight: dn?.height || 0,
+        dnSquare: !!(dn && Math.abs(dn.width - dn.height) <= 2),
+        legendRightGap: card && leg ? card.right - leg.right : Infinity,
+        sideBySide: !!(dn && leg && leg.left >= dn.right - 2),
+        count: items.length,
+        allHaveLogo: items.every((el) => !!el.querySelector('.logo svg, .logo img')),
+        noMonogramFallback: items.every((el) => !!el.querySelector('.logo path, .logo circle, .logo polygon, .logo img')),
+        hasExposureBar: !!document.querySelector('#exposure-box .ex-bar'),
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    assert.ok(layout.dnWidth >= 140 && layout.dnHeight >= 140, 'donut dessiné avec une taille lisible');
+    assert.equal(layout.dnSquare, true, 'le conteneur .dn reste carré (non écrasé par .lens-donut .dn)');
+    assert.ok(layout.legendRightGap <= 26, `légende calée à droite de la carte (marge droite ${layout.legendRightGap} px)`);
+    assert.equal(layout.sideBySide, true, 'légende placée à droite du donut');
+    assert.ok(layout.count >= 4, 'lignes de répartition présentes');
+    assert.equal(layout.allHaveLogo, true, 'chaque ligne a un logo');
+    assert.equal(layout.noMonogramFallback, true, 'aucun monogramme de repli sur les classes et liquidités');
+    assert.equal(layout.hasExposureBar, true, 'barre de progression Exposition actions effective conservée');
+    assert.ok(layout.overflow <= 1, `aucun débordement horizontal (${layout.overflow} px)`);
+
+    // Toucher la 2e ligne met à jour le centre du donut et marque la ligne active.
+    const secondItem = page.locator('.rep-donut .rep-item').nth(1);
+    const secondName = (await secondItem.locator('.rep-name').innerText()).trim();
+    await secondItem.click();
+    await settle(page);
+    const centerText = (await page.locator('#synthese-repartition-c').innerText()).trim();
+    assert.ok(centerText.includes(secondName), `centre mis à jour avec ${secondName} (reçu: ${centerText})`);
+    assert.equal(await secondItem.evaluate((el) => el.classList.contains('on')), true);
+
+    // Changer la période de la courbe d'évolution laisse le donut Répartition intact.
+    await page.locator('[data-range="12"]').click();
+    await settle(page);
+    const stillAlive = await page.evaluate(() => {
+      const c = document.getElementById('synthese-repartition');
+      return !!(c && window.Chart?.getChart(c));
+    });
+    assert.equal(stillAlive, true, 'donut Répartition conservé après changement de période');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('appli : Budget › Synthèse, Perf en boutons de période, synchro bancaire depuis Réglages', async () => {
+  const { context, page, errors } = await openApp();
+  // Banque fictive : aucune connexion réelle, la synchro demandée est enregistrée ici.
+  const syncBodies = [];
+  const links = [{ id: 1, aspsp: 'Banque Démo', status: 'ok', validUntil: '2027-03-01T00:00:00Z', daysLeft: 90, syncedAt: '2026-11-30T07:00:00Z', accounts: [] }];
+  const status = (at) => ({ configured: true, syncTimes: ['08:00', '12:30', '17:15', '21:30'], links: links.map((l) => ({ ...l, syncedAt: at })) });
+  await context.route('**/api/patrimoine/*/bank', async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(status('2026-11-30T07:00:00Z')) });
+    syncBodies.push(route.request().postDataJSON());
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updated: 1, txInserted: 2, failed: [], status: status('2026-11-30T13:00:00Z') }) });
+  });
+  try {
+    await page.goto(`${base}/app`);
+    await page.waitForSelector('#main .screen');
+
+    // Budget › Synthèse : la carte « Net savings » ne colle pas au sélecteur de mois.
+    await goTo(page, 'budget');
+    await page.locator('[data-bg-sub="synthese"]').click();
+    await page.waitForSelector('.bg-period + .card.hero');
+    const gap = await page.evaluate(() => document.querySelector('.bg-period + .card.hero').getBoundingClientRect().top - document.querySelector('.bg-period').getBoundingClientRect().bottom);
+    assert.ok(gap >= 6, `marge entre le sélecteur de période et l'épargne nette (${gap} px)`);
+    await shot(page, 'budget-synthese-marge');
+
+    // Perf : boutons courts à la place de la liste déroulante.
+    await goTo(page, 'portefeuille');
+    await page.locator('[data-pf-sub="perf"]').click();
+    await page.waitForSelector('.pe-periods [data-pe-period]');
+    assert.equal(await page.locator('select[data-pe-period]').count(), 0, 'plus de liste déroulante de période');
+    const labels = await page.$$eval('.pe-periods button', (els) => els.map((e) => e.textContent.trim()));
+    assert.deepEqual(labels, ['YTD', '1Y', '3Y', '5Y', 'All']);
+    await page.locator('.pe-periods [data-pe-period="1y"]').click();
+    await settle(page);
+    assert.equal(await page.locator('.pe-periods [data-pe-period="1y"]').getAttribute('aria-pressed'), 'true');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth <= 1), 'aucun débordement horizontal');
+    await shot(page, 'perf-periodes');
+
+    // Positions : mêmes boutons courts (1D … All), sans débordement sur téléphone.
+    await page.locator('[data-pf-sub="positions"]').click();
+    await page.waitForSelector('.pf-periods [data-pf-period]');
+    assert.equal(await page.locator('select[data-pf-period]').count(), 0, 'plus de liste déroulante de période (Positions)');
+    assert.deepEqual(await page.$$eval('.pf-periods button', (els) => els.map((e) => e.textContent.trim())), ['1D', '7D', '1M', '3M', '6M', 'YTD', '1Y', '3Y', '5Y', 'All']);
+    await page.locator('.pf-periods [data-pf-period="3y"]').click();
+    await settle(page);
+    assert.match(await page.locator('.hero .chips').innerText(), /3Y|3 years|unavailable|Loading/i);
+    await page.locator('.pf-periods [data-pf-period="1m"]').click();
+    await settle(page);
+    assert.equal(await page.locator('.pf-periods [data-pf-period="1m"]').getAttribute('aria-pressed'), 'true');
+    assert.match(await page.locator('.hero .chips').innerText(), /1M|1 month|unavailable|Loading/i);
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('.pf-periods button')].every((b) => b.scrollWidth <= b.clientWidth + 1)), 'libellés entiers dans chaque bouton');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth <= 1), 'aucun débordement horizontal (Positions)');
+    await shot(page, 'positions-periodes');
+
+    // Réglages : « Sync now » lit toutes les banques (sans linkId).
+    await goTo(page, 'reglages');
+    await page.waitForSelector('[data-bank-sync-all]');
+    await shot(page, 'reglages-banques');
+    await page.locator('[data-bank-sync-all]').click();
+    await page.waitForSelector('.okmsg');
+    assert.equal(syncBodies.length, 1);
+    assert.equal(syncBodies[0].op, 'sync');
+    assert.equal(syncBodies[0].linkId, undefined, 'toutes les banques');
+    assert.match(await page.locator('.okmsg').innerText(), /Banks synced/);
+    await shot(page, 'reglages-banques-apres');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('Wealth Lens : Desktop Backtest (equity sleeve capital default), Rebalances (MSCI World), and EN/FR switch', async () => {
+  const { seedDemoRebalances } = await import('./demo-data.js');
+  const { equityPocketCapital } = await import('../../src/patrimoine-model.js');
+  await seedDemoRebalances(server);
+
+  const liveData = await (await fetch(`${base}/api/patrimoine/alice`)).json();
+  const expectedEquityCap = equityPocketCapital(liveData.positions, liveData.targets, 10000);
+  assert.ok(expectedEquityCap > 10000, `equity sleeve capital expected > 10000 (got ${expectedEquityCap})`);
+
+  // 1. Desktop Backtest + Rebalances + EN/FR toggle
+  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'dark', locale: 'en-US', timezoneId: 'Europe/Paris' });
+  await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`JS error: ${e.message}`));
+  page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+  try {
+    await page.goto(`${base}/`);
+    await page.waitForSelector('#hero-total', { state: 'visible' });
+
+    // Future > Backtest on Desktop
+    await page.click('#tabs [data-group="avenir"]');
+    await page.waitForSelector('#subtabs [data-tab="backtest"]', { state: 'visible' });
+    await page.click('#subtabs [data-tab="backtest"]');
+    await page.waitForSelector('#bt-initial', { state: 'visible', timeout: 20000 });
+    const desktopInitial = Number(await page.inputValue('#bt-initial'));
+    assert.equal(desktopInitial, expectedEquityCap, `Desktop Backtest initial capital (${desktopInitial}) should equal equity sleeve (${expectedEquityCap})`);
+    await page.waitForSelector('#bt-chart-value', { state: 'visible', timeout: 20000 });
+    const btTxt = await page.locator('#tab-backtest').innerText();
+    assert.match(btTxt, /Max drawdown/i);
+    assert.doesNotMatch(btTxt, /undefined|NaN|\[object/);
+
+    // Allocation > Rebalances on Desktop (seeded MSCI World diff)
+    await page.click('#tabs [data-group="allocation"]');
+    await page.waitForSelector('#subtabs [data-tab="rebalances"]', { state: 'visible' });
+    await page.click('#subtabs [data-tab="rebalances"]');
+    await page.waitForSelector('#tab-rebalances .reb-watch-card', { state: 'visible', timeout: 10000 });
+    const rebalTxt = await page.locator('#tab-rebalances').innerText();
+    assert.match(rebalTxt, /MSCI World/i);
+    assert.match(rebalTxt, /PALANTIR|Additions|Entries/i);
+    assert.doesNotMatch(rebalTxt, /undefined|NaN|\[object/);
+
+    // EN -> FR language switch in header (page reloads and preserves active tab)
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: 'load' }),
+      page.click('#lang-switch label:has(input[value="fr"])'),
+    ]);
+    await page.waitForSelector('#tabs', { state: 'visible' });
+    assert.equal(await page.evaluate(() => localStorage.getItem('wealth-lens-lang')), 'fr');
+    const frNav = await page.locator('#tabs').innerText();
+    assert.match(frNav, /Synthèse/);
+    assert.match(frNav, /Avenir/);
+
+    // Switch back to EN
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: 'load' }),
+      page.click('#lang-switch label:has(input[value="en"])'),
+    ]);
+    await page.waitForSelector('#tabs', { state: 'visible' });
+    const enNav = await page.locator('#tabs').innerText();
+    assert.match(enNav, /Overview/);
+    assert.match(enNav, /Future/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+
+  // 2. Mobile Backtest equity-sleeve default capital
+  {
+    const { context: mCtx, page: mPage, errors: mErrs } = await openApp();
+    try {
+      await mPage.goto(`${base}/app#avenir/backtest`);
+      await mPage.waitForSelector('#bt-value', { timeout: 20000 });
+      const capChip = await mPage.locator('#main').innerText();
+      assert.ok(capChip.includes(expectedEquityCap.toLocaleString('en-US')) || capChip.includes(String(Math.round(expectedEquityCap / 1000))), `Mobile Backtest should default to equity sleeve capital (${expectedEquityCap})`);
+      assert.deepEqual(mErrs, []);
+    } finally {
+      await mCtx.close();
+    }
+  }
+});
+
+test('Wealth Lens : 0-profile onboarding on Desktop (/) and Mobile (/app)', async () => {
+  const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wealth-lens-empty-'));
+  const prevPeople = process.env.PATRIMOINE_PEOPLE;
+  delete process.env.PATRIMOINE_PEOPLE;
+  const emptyServer = createAppServer({ patrimoineDb: path.join(emptyDir, 'empty.db') });
+  let emptyBase;
+  try {
+    await new Promise((r) => emptyServer.listen(0, '127.0.0.1', r));
+    emptyBase = `http://127.0.0.1:${emptyServer.address().port}`;
+
+    // 1. Mobile (/app) shows onboarding when 0 profiles exist
+    {
+      const mCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US' });
+      await mCtx.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const mPage = await mCtx.newPage();
+      const errs = [];
+      mPage.on('pageerror', (e) => errs.push(e.message));
+      try {
+        await mPage.goto(`${emptyBase}/app`);
+        await mPage.waitForSelector('#m-onb-name', { state: 'visible', timeout: 10000 });
+        assert.match(await mPage.locator('#main').innerText(), /Welcome to Wealth Lens/i);
+        assert.deepEqual(errs, []);
+      } finally {
+        await mCtx.close();
+      }
+    }
+
+    // 2. Desktop (/) shows onboarding, creates first profile, and loads dashboard
+    {
+      const dCtx = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'dark', locale: 'en-US' });
+      await dCtx.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const dPage = await dCtx.newPage();
+      const errs = [];
+      dPage.on('pageerror', (e) => errs.push(e.message));
+      try {
+        await dPage.goto(`${emptyBase}/`);
+        await dPage.waitForSelector('#onboarding-name', { state: 'visible', timeout: 10000 });
+        assert.match(await dPage.locator('#onboarding-screen').innerText(), /Welcome to Wealth Lens/i);
+        await dPage.fill('#onboarding-name', 'Alex');
+        await dPage.click('#onboarding-create-form button[type="submit"]');
+        await dPage.waitForSelector('#hero-total', { state: 'visible', timeout: 10000 });
+        const people = await (await fetch(`${emptyBase}/api/patrimoine`)).json();
+        assert.equal(people.people.length, 1);
+        assert.equal(people.people[0].name, 'Alex');
+        assert.deepEqual(errs, []);
+      } finally {
+        await dCtx.close();
+      }
+    }
+  } finally {
+    if (prevPeople !== undefined) process.env.PATRIMOINE_PEOPLE = prevPeople;
+    await new Promise((r) => emptyServer.close(r));
+    fs.rmSync(emptyDir, { recursive: true, force: true });
+  }
+});

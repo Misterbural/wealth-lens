@@ -1,0 +1,196 @@
+# Généré automatiquement par « node src/cli.js update-funds » à partir du rapport
+# mensuel du gérant : https://www.independance-am.com/wp-content/uploads/2026/10/260930-reporting-europe-mid-i-eur-c3-fr.pdf
+# Poids publiés : 10 premières lignes (champ weight). Les autres sont estimés par
+# l'outil (src/report.js). Pays et secteurs : data/active-funds/companies.yaml.
+
+label: Indépendance AM Europe Mid
+report: Rapport mensuel Indépendance AM
+as_of: 2026-09-30
+url: https://www.independance-am.com/wp-content/uploads/2026/10/260930-reporting-europe-mid-i-eur-c3-fr.pdf
+invested_pct: 99.24
+countries:
+  France: 27.1
+  Espagne: 14.1
+  Pays-Bas: 9.1
+  Italie: 8.1
+  Royaume-Uni: 7.9
+  rest: 33.7
+holdings:
+  - name: Construcciones y Auxiliar de Ferrocarriles (CAF)
+    country: Spain
+    sector: Industrials
+    weight: 4.5
+  - name: Keller Group
+    country: United Kingdom
+    sector: Industrials
+    weight: 3.7
+  - name: Royal BAM Group
+    country: Netherlands
+    sector: Industrials
+    weight: 3.5
+  - name: Danieli
+    country: Italy
+    sector: Industrials
+    weight: 3.4
+  - name: Dassault Aviation
+    country: France
+    sector: Industrials
+    weight: 3.2
+  - name: Metlen Energy & Metals
+    country: Greece
+    sector: Industrials
+    weight: 2.8
+  - name: Capgemini
+    country: France
+    sector: Information Technology
+    weight: 2.8
+  - name: Strabag
+    country: Austria
+    sector: Industrials
+    weight: 2.6
+  - name: ASR Nederland
+    country: Netherlands
+    sector: Financials
+    weight: 2.5
+  - name: Motor Oil Hellas
+    country: Greece
+    sector: Energy
+    weight: 2.5
+  - name: Publicis Groupe
+    country: France
+    sector: Communication Services
+  - name: Traton
+    country: Germany
+    sector: Industrials
+  - name: Ageas
+    country: Belgium
+    sector: Financials
+  - name: Puig Brands
+    country: Spain
+    sector: Consumer Staples
+  - name: Indra Sistemas
+    country: Spain
+    sector: Information Technology
+  - name: Subsea 7
+    country: Norway
+    sector: Energy
+  - name: Renault
+    country: France
+    sector: Consumer Discretionary
+  - name: Securitas
+    country: Sweden
+    sector: Industrials
+  - name: Buzzi
+    country: Italy
+    sector: Materials
+  - name: Edenred
+    country: France
+    sector: Financials
+  - name: ISS
+    country: Denmark
+    sector: Industrials
+  - name: SBM Offshore
+    country: Netherlands
+    sector: Energy
+  - name: Nexans
+    country: France
+    sector: Industrials
+  - name: SCOR
+    country: France
+    sector: Financials
+  - name: Azimut Holding
+    country: Italy
+    sector: Financials
+  - name: Technip Energies
+    country: France
+    sector: Energy
+  - name: Elis
+    country: France
+    sector: Industrials
+  - name: Maire
+    country: Italy
+    sector: Industrials
+  - name: Titan Cement International
+    country: Greece
+    sector: Materials
+  - name: Hoegh Autoliners
+    country: Norway
+    sector: Industrials
+  - name: Krones
+    country: Germany
+    sector: Industrials
+  - name: Jumbo
+    country: Greece
+    sector: Consumer Discretionary
+  - name: Stadler Rail
+    country: Switzerland
+    sector: Industrials
+  - name: Autoliv
+    country: Sweden
+    sector: Consumer Discretionary
+  - name: CIE Automotive
+    country: Spain
+    sector: Consumer Discretionary
+  - name: Alten
+    country: France
+    sector: Information Technology
+  - name: DOF Group
+    country: Norway
+    sector: Energy
+  - name: SSAB
+    country: Sweden
+    sector: Materials
+  - name: Vicat
+    country: France
+    sector: Materials
+  - name: Trigano
+    country: France
+    sector: Consumer Discretionary
+  - name: Heijmans
+    country: Netherlands
+    sector: Industrials
+  - name: Theon International
+    country: Greece
+    sector: Industrials
+  - name: Tecnicas Reunidas
+    country: Spain
+    sector: Energy
+  - name: Pluxee
+    country: France
+    sector: Financials
+  - name: Havas
+    country: Netherlands
+    sector: Communication Services
+  - name: Cairn Homes
+    country: Ireland
+    sector: Consumer Discretionary
+  - name: Maurel & Prom
+    country: France
+    sector: Energy
+  - name: Derichebourg
+    country: France
+    sector: Industrials
+  - name: Implenia
+    country: Switzerland
+    sector: Industrials
+  - name: Glenveagh Properties
+    country: Ireland
+    sector: Consumer Discretionary
+  - name: Viel et Compagnie
+    country: France
+    sector: Financials
+  - name: Befesa
+    country: Germany
+    sector: Industrials
+  - name: Jost Werke
+    country: Germany
+    sector: Industrials
+  - name: SAF-Holland
+    country: Germany
+    sector: Industrials
+  - name: Clinica Baviera
+    country: Spain
+    sector: Health Care
+  - name: KSB
+    country: Germany
+    sector: Industrials

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_title">Today</string>
+    <string name="widget_caption">quoted holdings, weighted</string>
+    <string name="widget_desc">Daily % change of your ETFs and crypto, without amounts</string>
+    <string name="widget_label">Today</string>
+    <string name="widget_updating">updating…</string>
+    <string name="widget_tap_to_pair">tap to pair</string>
+    <string name="widget_key_rejected">key rejected</string>
+    <string name="widget_auth_blocked">Cloudflare Access</string>
+    <string name="widget_error_code">error %1$d</string>
+    <string name="widget_offline">offline</string>
+    <string name="widget_updated_at">upd %1$s</string>
+    <string name="widget_no_quoted">no quoted holdings</string>
+    <string name="widget_settings_hint">Settings › Mobile widget</string>
+    <string name="widget_paired_toast">Widget paired</string>
+    <string name="widget_invalid_link_toast">Invalid widget link</string>
+</resources>

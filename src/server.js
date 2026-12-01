@@ -1,0 +1,943 @@
+#!/usr/bin/env node
+// Wealth Lens HTTP server: `npm start` -> http://localhost:3000
+//
+// By default, binds strictly to loopback (127.0.0.1, ::1, localhost) and verifies
+// Host/Origin headers against DNS rebinding and CSRF. In containers behind a reverse
+// proxy or Cloudflare Tunnel, set HOST=0.0.0.0 together with ALLOW_NON_LOOPBACK=true.
+
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { analyze } from './analyze.js';
+import { fileEntry, loadCatalog, msciEntry } from './catalog.js';
+import { amountsFromPercentages } from './portfolio.js';
+import { openRebalances } from './rebalances.js';
+import { defaultDbPath, openStore } from './patrimoine-store.js';
+import { openBudgetStore } from './budget-store.js';
+import { openBudgetEngine } from './budget-engine.js';
+import { recurringSummary } from './budget-model.js';
+import { computeIndicators } from './patrimoine-indicators.js';
+import { dueLensSlot, openLens } from './lens-cache.js';
+import { alertSettings, openAlerts, ruleAlertEmail } from './patrimoine-alerts.js';
+import { openPush } from './patrimoine-push.js';
+import { missingDayQuotes, openToday } from './patrimoine-today.js';
+import { isMobileAgent, mailConfigFromEnv, OPEN_PARAM, openReports } from './patrimoine-report.js';
+import { bankConfigFromEnv, openBank, psuHeaders } from './patrimoine-bank.js';
+import { backfillPrices, parisNow, refreshPrices, startScheduler } from './patrimoine-sync.js';
+import { clearCache as clearHoldingsCache, PROJECT_ROOT } from './sources.js';
+import { LOGO_FILES } from './brand-logos.js';
+import { COMPANY_LOGO_FILES } from './company-logos.js';
+import { LOGO_ALIASES } from './logo-aliases.js';
+import { accessConfigFromEnv, accessToken, createAccessVerifier } from './cf-access.js';
+import { createMcpHandler } from './patrimoine-mcp.js';
+import { mcpWriteConfigFromEnv, openMcpStore, WRITE_SCOPES } from './patrimoine-mcp-write.js';
+import { openCustomLogos } from './custom-logos.js';
+import { parseHistoryCurveText } from './history-import.js';
+import { BACKTEST_DIR, updateBacktestData } from './backtest-data.js';
+import { updateFunds } from './fund-update.js';
+
+const MAX_BODY = 25 * 1024 * 1024;
+
+const STATIC = {
+  '/': ['public/patrimoine.html', 'text/html; charset=utf-8'],
+  '/patrimoine': ['public/patrimoine.html', 'text/html; charset=utf-8'],
+  '/style.css': ['public/style.css', 'text/css; charset=utf-8'],
+  '/theme.js': ['public/theme.js', 'text/javascript; charset=utf-8'],
+  '/favicon.svg': ['public/favicon.svg', 'image/svg+xml'],
+  '/favicon.ico': ['public/favicon.svg', 'image/svg+xml'],
+  '/i18n.js': ['src/i18n.js', 'text/javascript; charset=utf-8'],
+  '/i18n-client.js': ['public/i18n-client.js', 'text/javascript; charset=utf-8'],
+  '/history-import.js': ['src/history-import.js', 'text/javascript; charset=utf-8'],
+  '/target.js': ['src/target.js', 'text/javascript; charset=utf-8'],
+  '/company-name.js': ['src/company-name.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine.js': ['public/patrimoine.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine.css': ['public/patrimoine.css', 'text/css; charset=utf-8'],
+  '/patrimoine-model.js': ['src/patrimoine-model.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-ledger.js': ['src/patrimoine-ledger.js', 'text/javascript; charset=utf-8'],
+  '/budget-model.js': ['src/budget-model.js', 'text/javascript; charset=utf-8'],
+  '/budget-normalizer.js': ['src/budget-normalizer.js', 'text/javascript; charset=utf-8'],
+  '/mc-run.js': ['public/mc-run.js', 'text/javascript; charset=utf-8'],
+  '/mc-worker.js': ['public/mc-worker.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-perf.js': ['public/patrimoine-perf.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-alerts-ui.js': ['public/patrimoine-alerts-ui.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-bank-ui.js': ['public/patrimoine-bank-ui.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-budget.js': ['public/patrimoine-budget.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-indicators-ui.js': ['public/patrimoine-indicators-ui.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-mcp-ui.js': ['public/patrimoine-mcp-ui.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-backtest.js': ['public/patrimoine-backtest.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-rebalances.js': ['public/patrimoine-rebalances.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-history-import.js': ['public/patrimoine-history-import.js', 'text/javascript; charset=utf-8'],
+  '/budget-sankey.js': ['public/budget-sankey.js', 'text/javascript; charset=utf-8'],
+  '/confirm-dialog.js': ['public/confirm-dialog.js', 'text/javascript; charset=utf-8'],
+  '/sw.js': ['public/sw.js', 'text/javascript; charset=utf-8'],
+  '/manifest.webmanifest': ['public/manifest.webmanifest', 'application/manifest+json'],
+  '/icon-192.png': ['public/icon-192.png', 'image/png'],
+  '/icon-512.png': ['public/icon-512.png', 'image/png'],
+  '/apple-touch-icon.png': ['public/apple-touch-icon.png', 'image/png'],
+  // Mobile companion UI (/app, wrapped by Android APK / iOS WKWebView / PWA)
+  '/app': ['public/mobile.html', 'text/html; charset=utf-8'],
+  '/mobile.js': ['public/mobile.js', 'text/javascript; charset=utf-8'],
+  '/mobile.css': ['public/mobile.css', 'text/css; charset=utf-8'],
+  '/mobile-core.js': ['public/mobile-core.js', 'text/javascript; charset=utf-8'],
+  '/mobile-route.js': ['public/mobile-route.js', 'text/javascript; charset=utf-8'],
+  '/mobile-budget.js': ['public/mobile-budget.js', 'text/javascript; charset=utf-8'],
+  '/mobile-indicators.js': ['public/mobile-indicators.js', 'text/javascript; charset=utf-8'],
+  '/mobile-portefeuille.js': ['public/mobile-portefeuille.js', 'text/javascript; charset=utf-8'],
+  '/mobile-perf.js': ['public/mobile-perf.js', 'text/javascript; charset=utf-8'],
+  '/mobile-avenir.js': ['public/mobile-avenir.js', 'text/javascript; charset=utf-8'],
+  '/mobile-backtest.js': ['public/mobile-backtest.js', 'text/javascript; charset=utf-8'],
+  '/mobile-conseils.js': ['public/mobile-conseils.js', 'text/javascript; charset=utf-8'],
+  '/mobile-reglages.js': ['public/mobile-reglages.js', 'text/javascript; charset=utf-8'],
+  '/mobile-lens.js': ['public/mobile-lens.js', 'text/javascript; charset=utf-8'],
+  '/lens-donut.js': ['public/lens-donut.js', 'text/javascript; charset=utf-8'],
+  '/company-logos.js': ['src/company-logos.js', 'text/javascript; charset=utf-8'],
+  '/company-logo-index.js': ['src/company-logo-index.js', 'text/javascript; charset=utf-8'],
+  '/countries.js': ['src/countries.js', 'text/javascript; charset=utf-8'],
+  '/app.webmanifest': ['public/app.webmanifest', 'application/manifest+json'],
+  '/patrimoine-goals.js': ['src/patrimoine-goals.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-indicators.js': ['src/patrimoine-indicators.js', 'text/javascript; charset=utf-8'],
+  '/brand-logos.js': ['src/brand-logos.js', 'text/javascript; charset=utf-8'],
+  '/data/msci-world-eur-net-monthly.json': ['data/msci-world-eur-net-monthly.json', 'application/json; charset=utf-8'],
+  '/data/sp500-eur-tr-monthly-1971-2000.json': ['data/sp500-eur-tr-monthly-1971-2000.json', 'application/json; charset=utf-8'],
+  '/backtest-engine.js': ['src/backtest-engine.js', 'text/javascript; charset=utf-8'],
+  '/vendor/chart.js': ['node_modules/chart.js/dist/chart.umd.min.js', 'text/javascript; charset=utf-8'],
+  '/fonts/inter.woff2': ['node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2', 'font/woff2'],
+};
+
+export const androidConfig = (env = process.env) => ({
+  package: String(env.ANDROID_PACKAGE || '').trim() || null,
+  certs: String(env.ANDROID_CERT_SHA256 || '').split(',').map((c) => c.trim().toUpperCase()).filter(Boolean),
+});
+export const assetLinks = (env = process.env) => {
+  const a = androidConfig(env);
+  if (!a.package || !a.certs.length) return [];
+  return [{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: a.package, sha256_cert_fingerprints: a.certs },
+  }];
+};
+
+const LOOPBACK_HOSTS = ['127.0.0.1', '::1', 'localhost'];
+const isLoopback = (host) => LOOPBACK_HOSTS.includes(host);
+
+for (const n of [...LOGO_FILES, ...COMPANY_LOGO_FILES]) STATIC[`/logos/${n}.png`] = [`public/logos/${n}.png`, 'image/png'];
+for (const [old, n] of Object.entries(LOGO_ALIASES)) STATIC[`/logos/${old}.png`] ||= [`public/logos/${n}.png`, 'image/png'];
+
+const FLAGS_DIR = 'node_modules/flag-icons/flags/1x1';
+try {
+  for (const f of fs.readdirSync(path.join(PROJECT_ROOT, FLAGS_DIR))) if (/^[a-z]{2}\.svg$/.test(f)) STATIC[`/flags/${f}`] = [`${FLAGS_DIR}/${f}`, 'image/svg+xml'];
+} catch {
+  // flag-icons unavailable: countries fall back to monogram badges.
+}
+
+const PUBLIC_HOSTS = (process.env.PUBLIC_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+const isAllowedHost = (host) => isLoopback(host) || PUBLIC_HOSTS.includes(host) || (process.env.ALLOW_NON_LOOPBACK === 'true' && host === 'wealth-lens');
+
+function hostnameOf(value) {
+  try {
+    return new URL(value.includes('://') ? value : `http://${value}`).hostname.replace(/^\[|\]$/g, '');
+  } catch {
+    return null;
+  }
+}
+
+function rejectForeign(req) {
+  if (!isAllowedHost(hostnameOf(req.headers.host || ''))) return [403, 'Access restricted to local or configured PUBLIC_HOSTS.'];
+  const origin = req.headers.origin;
+  if (origin && origin !== 'null' && !isAllowedHost(hostnameOf(origin))) return [403, 'Request rejected: cross-site Origin header.'];
+  if (req.method === 'POST' && !/^application\/json\b/i.test(req.headers['content-type'] || '')) {
+    return [415, 'POST requests must use Content-Type: application/json.'];
+  }
+  return null;
+}
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+};
+
+function send(res, status, body, type = 'application/json; charset=utf-8', headers = {}) {
+  res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', ...SECURITY_HEADERS, ...headers });
+  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+}
+
+const staticCache = new Map();
+function sendStaticFile(req, res, full, type) {
+  const st = fs.statSync(full);
+  const etag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+  let hit = staticCache.get(full);
+  if (!hit || hit.etag !== etag) staticCache.set(full, (hit = { etag, body: fs.readFileSync(full) }));
+  const headers = { ETag: etag, 'Cache-Control': 'no-cache' };
+  if (String(req.headers['if-none-match'] || '').split(/\s*,\s*/).some((t) => t.replace(/^W\//, '') === etag)) {
+    res.writeHead(304, { ...SECURITY_HEADERS, ...headers });
+    return res.end();
+  }
+  return send(res, 200, hit.body, type, headers);
+}
+
+function sendStatic(req, res, file, type) {
+  return sendStaticFile(req, res, path.join(PROJECT_ROOT, file), type);
+}
+
+async function readJson(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new Error('Request body too large.');
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+}
+
+function apiCatalog() {
+  const { indices } = loadCatalog();
+  return { indices: Object.values(indices).map(({ key, label, kind, etfs }) => ({ key, label, kind, etfs })) };
+}
+
+function resolveEntry(indices, p) {
+  let entry;
+  if (p?.kind === 'catalog') entry = indices[p.key];
+  else if (p?.kind === 'msci') entry = msciEntry(p.code, p.label);
+  else if (p?.kind === 'file') entry = fileEntry(p.name, Buffer.from(String(p.data || ''), 'base64'));
+  if (!entry) throw new Error(`Unknown index: ${p?.key || p?.code || p?.name || '(none)'}`);
+  return entry;
+}
+
+async function apiCompute(body) {
+  const { indices, reference } = loadCatalog();
+  const entries = [];
+  const values = {};
+  for (const p of body.positions || []) {
+    const entry = resolveEntry(indices, p);
+    const value = Number(p.value);
+    if (!(value > 0)) continue;
+    entries.push(entry);
+    values[entry.key] = value;
+  }
+  let amounts = values;
+  let warning = null;
+  if (body.mode === 'percent') {
+    const res = amountsFromPercentages(values, Number(body.total));
+    amounts = res.amounts;
+    if (Math.abs(res.entered - 100) > 0.01) {
+      warning = `Percentages sum to ${res.entered.toFixed(2)}% and were normalized to 100%.`;
+    }
+  }
+  let benchmark = null;
+  if (body.benchmark) {
+    benchmark = indices[body.benchmark];
+    if (!benchmark) throw new Error(`Unknown benchmark index: ${body.benchmark}`);
+  }
+  const candidates = [];
+  for (const c of Array.isArray(body.candidates) ? body.candidates.slice(0, 20) : []) {
+    const entry = resolveEntry(indices, c);
+    if (!(values[entry.key] > 0)) candidates.push(entry);
+  }
+  return { ...(await analyze(entries, amounts, reference, { benchmark, candidates })), warning };
+}
+
+async function apiPatrimoine(req, url, getStore, options) {
+  const store = await getStore();
+  if (url.pathname === '/api/patrimoine-export' && req.method === 'GET') {
+    const dump = store.exportAll();
+    const budget = await options.getBudget();
+    for (const pid of Object.keys(dump.people)) {
+      const b = budget.store.exportPerson(pid);
+      if (b) dump.people[pid].budget = b;
+    }
+    return dump;
+  }
+  if (url.pathname === '/api/patrimoine-import' && req.method === 'POST') {
+    const body = await readJson(req);
+    const res = store.importAll(body);
+    const budget = await options.getBudget();
+    if (body?.people && typeof body.people === 'object') {
+      for (const [pid, p] of Object.entries(body.people)) {
+        if (p?.budget) {
+          budget.store.importPerson(pid, p.budget);
+          res.people[pid].budget = budget.store.exportPerson(pid);
+        }
+      }
+    }
+    return res;
+  }
+  if (url.pathname === '/api/patrimoine/people' && req.method === 'POST') {
+    const body = await readJson(req);
+    if (body.op === 'create') {
+      const created = store.createPerson({ name: body.name, id: body.id });
+      return { person: created, people: store.people(), defaultPerson: store.defaultPerson() };
+    }
+    if (body.op === 'rename') {
+      const updated = store.renamePerson(body.id, body.name);
+      return { person: updated, people: store.people(), defaultPerson: store.defaultPerson() };
+    }
+    if (body.op === 'set-default') {
+      const people = store.setDefaultPerson(body.id);
+      return { people, defaultPerson: store.defaultPerson() };
+    }
+    if (body.op === 'delete') {
+      const people = store.deletePerson(body.id);
+      return { people, defaultPerson: store.defaultPerson() };
+    }
+    throw new Error('Unknown profile operation.');
+  }
+
+  const [, , , id, action, sub] = url.pathname.split('/');
+  if (!id && req.method === 'GET') return { people: store.people(), defaultPerson: store.defaultPerson(), androidPackage: androidConfig().package };
+  if (id && !action && req.method === 'GET') {
+    const pid = decodeURIComponent(id);
+    return { ...store.read(pid), bankSynced: (await options.getBank()).synced(pid) };
+  }
+  if (id && action === 'budget' && sub) {
+    return apiBudget(req, url, decodeURIComponent(id), decodeURIComponent(sub), await options.getBudget(), options);
+  }
+  if (id && action === 'indicators' && !sub && req.method === 'GET') {
+    const pid = decodeURIComponent(id);
+    const data = store.read(pid);
+    const budget = await options.getBudget();
+    const ctx = budget.engine.indicatorsContext(pid);
+    return computeIndicators({
+      positions: data.positions,
+      targets: data.targets,
+      settings: data.settings,
+      goals: data.goals,
+      budgetSummary: ctx.budgetSummary,
+      essentialEstimate: ctx.essentialEstimate,
+    });
+  }
+  if (id && action === 'prices' && req.method === 'GET') return { prices: store.prices(decodeURIComponent(id)) };
+  if (id && action === 'price-changes' && req.method === 'GET') return { changes: store.priceChangesAll(decodeURIComponent(id)) };
+  if (id && action === 'alerts' && req.method === 'GET') return { alerts: (await options.getAlerts()).list(decodeURIComponent(id)) };
+  if (id && action === 'bank' && req.method === 'GET') return (await options.getBank()).status(decodeURIComponent(id));
+  if (id && action === 'today' && req.method === 'GET') {
+    const today = await options.getToday();
+    const pid = decodeURIComponent(id);
+    return { ...today.moves(pid, { amounts: !!url.searchParams.get('amounts') }), ...(url.searchParams.get('detail') && { detail: today.detail(pid) }) };
+  }
+  if (id && action === 'widget' && req.method === 'GET') return (await options.getToday()).status(decodeURIComponent(id));
+  if (id && action === 'mcp' && !sub && req.method === 'GET') return (await options.getMcpStore()).status(decodeURIComponent(id));
+  if (id && action === 'lens' && req.method === 'GET') return (await options.getLens()).get(decodeURIComponent(id));
+  if (id && action === 'report' && req.method === 'GET') {
+    const pid = decodeURIComponent(id);
+    store.read(pid);
+    return (await options.getReports()).status(pid);
+  }
+  if (id && action && !sub && req.method === 'POST') {
+    const body = await readJson(req);
+    if (action === 'import-history') {
+      const pid = decodeURIComponent(id);
+      const pts = Array.isArray(body.points) ? body.points : parseHistoryCurveText(body.text || '');
+      const hist = Array.isArray(body.history) ? body.history : [];
+      if (!pts.length && !hist.length) throw new Error('No valid dated points found to import.');
+      return store.mergeHistoryCurve(pid, {
+        points: pts,
+        history: hist,
+        mode: body.mode === 'replace' ? 'replace' : 'merge',
+        deriveMonthly: body.deriveMonthly !== false,
+      });
+    }
+    if (action === 'alerts') {
+      const alerts = await options.getAlerts();
+      const pid = decodeURIComponent(id);
+      if (body.seen) alerts.markSeen(pid, Array.isArray(body.seen) ? body.seen : null);
+      if (body.check) await alerts.check(pid, { today: parisNow().date });
+      return { alerts: alerts.list(pid) };
+    }
+    if (action === 'bank') return apiBank(req, decodeURIComponent(id), body, await options.getBank());
+    if (action === 'mcp') {
+      const pid = decodeURIComponent(id);
+      const mcpStore = await options.getMcpStore();
+      if (body.op === 'scopes') {
+        const writeScopes = {};
+        for (const s of WRITE_SCOPES) {
+          if (Object.hasOwn(body.writeScopes || {}, s)) writeScopes[s] = !!body.writeScopes[s];
+        }
+        store.write(pid, 'settings-patch', { mcp: { writeScopes } });
+        return mcpStore.status(pid);
+      }
+      if (body.op === 'create-key') {
+        const key = mcpStore.createKey(pid, { name: body.name, scopes: body.scopes, expiresInDays: body.expiresInDays });
+        return { key, status: mcpStore.status(pid) };
+      }
+      if (body.op === 'revoke-key') {
+        mcpStore.revokeKey(pid, body.id);
+        return mcpStore.status(pid);
+      }
+      throw new Error('Unknown MCP operation.');
+    }
+    if (action === 'widget') {
+      const today = await options.getToday();
+      if (body.op === 'create') return today.createKey(decodeURIComponent(id));
+      if (body.op === 'revoke') return today.revoke(decodeURIComponent(id));
+      throw new Error('Unknown widget operation.');
+    }
+    if (action === 'report') {
+      const pid = decodeURIComponent(id);
+      store.read(pid);
+      return (await options.getReports()).send(pid, body.month || previousMonth(), { record: false });
+    }
+    if (action === 'snapshot') return store.snapshot(decodeURIComponent(id), body.month || undefined);
+    if (action === 'refresh-prices') return refreshPrices(store, decodeURIComponent(id), { ...options, ifStale: !!body.ifStale });
+    if (action === 'price-changes') return { changes: store.setPriceChanges(decodeURIComponent(id), body.key, body.changes || []) };
+    if (action === 'journal') {
+      const pid = decodeURIComponent(id);
+      const written = store.writeJournal(pid, { movements: body.movements, positions: body.positions }, body.revs || {});
+      options.getLens().then((lens) => lens.invalidate(pid)).catch(() => {});
+      return written;
+    }
+    if (action === 'price-history') return backfillPrices(store, decodeURIComponent(id), { ...(options.fetchHistory && { fetchHistory: options.fetchHistory }), force: !!body.force });
+    const pid = decodeURIComponent(id);
+    const written = store.write(pid, action, body.value, typeof body.rev === 'string' ? body.rev : null);
+    options.getLens().then((lens) => lens.invalidate(pid)).catch(() => {});
+    return written;
+  }
+  return null;
+}
+
+const boolParam = (v) => v === '1' || v === 'true';
+
+async function apiBudget(req, url, pid, sub, budget, options) {
+  const { store: bStore, engine } = budget;
+  if (req.method === 'GET') {
+    const q = url.searchParams;
+    if (sub === 'overview') {
+      const flowMode = q.get('flowMode') === 'gross' ? 'gross' : 'net';
+      const rawBundle = q.get('bundle');
+      const bundle = rawBundle === 'full' || rawBundle === 'period' ? rawBundle : null;
+      return engine.overview(pid, { mode: q.get('mode') || 'cycle', anchor: q.get('anchor') || null, flowMode, bundle });
+    }
+    if (sub === 'transactions') {
+      let categoryIds = null;
+      if (q.get('categoryIds')) {
+        categoryIds = q.get('categoryIds').split(',').map(Number).filter(Number.isFinite);
+      } else if (q.get('categoryId')) {
+        const cid = Number(q.get('categoryId'));
+        if (Number.isFinite(cid)) {
+          const allCats = bStore.listCategories(pid, { includeArchived: true });
+          const children = allCats.filter((c) => c.parentId === cid).map((c) => c.id);
+          categoryIds = [cid, ...children];
+        }
+      }
+      return engine.listTransactions(pid, {
+        from: q.get('from') || undefined,
+        to: q.get('to') || undefined,
+        accountKey: q.get('accountKey') || undefined,
+        ...(categoryIds?.length && { categoryIds }),
+        uncategorized: boolParam(q.get('uncategorized')),
+        recurringOnly: boolParam(q.get('recurringOnly')),
+        status: q.get('status') || undefined,
+        includeExcluded: boolParam(q.get('includeExcluded')),
+        search: q.get('search') || undefined,
+        minAmount: q.get('minAmount') || undefined,
+        maxAmount: q.get('maxAmount') || undefined,
+        onlyBudgetAccounts: q.has('onlyBudgetAccounts') ? boolParam(q.get('onlyBudgetAccounts')) : !q.get('accountKey'),
+        limit: q.get('limit') ? Number(q.get('limit')) : undefined,
+        offset: q.get('offset') ? Number(q.get('offset')) : undefined,
+      });
+    }
+    if (sub === 'categories') return { categories: bStore.listCategories(pid, { includeArchived: boolParam(q.get('includeArchived')) }) };
+    if (sub === 'rules') return { rules: bStore.listRules(pid) };
+    if (sub === 'envelopes') return { envelopes: bStore.listEnvelopes(pid) };
+    if (sub === 'recurring') return recurringSummary(bStore.listRecurring(pid));
+    if (sub === 'accounts') return { accounts: bStore.listAllAccounts(pid) };
+    return null;
+  }
+
+  if (req.method === 'POST') {
+    const body = await readJson(req);
+    if (sub === 'transactions') {
+      if (body.op === 'create') {
+        const res = bStore.createManualTransaction(pid, body);
+        if (!res.deduplicated && !res.transaction.categoryId) engine.categorizeUncategorized(pid);
+        return { transaction: bStore.getTransaction(pid, res.transaction.id), deduplicated: res.deduplicated };
+      }
+      if (body.op === 'update') return { transaction: bStore.updateTransaction(pid, body.id, body) };
+      if (body.op === 'delete') return bStore.deleteManualTransaction(pid, body.id);
+      if (body.op === 'categorize-batch') {
+        const ids = Array.isArray(body.ids) ? body.ids.map(Number).filter(Number.isFinite) : [];
+        if (!ids.length) throw new Error('Empty transaction list.');
+        if (body.categoryId !== null && body.categoryId !== undefined && body.categoryId !== '') bStore.assertLeafCategory(pid, body.categoryId);
+        let updated = 0;
+        let skipped = 0;
+        bStore.tx(() => {
+          for (const txId of ids) {
+            const existing = bStore.getTransaction(pid, txId);
+            if (!existing) { skipped++; continue; }
+            if (existing.categoryManual && body.forceManual === false) { skipped++; continue; }
+            bStore.updateTransaction(pid, txId, { categoryId: body.categoryId ?? null, categoryManual: body.categoryManual !== false });
+            updated++;
+          }
+        });
+        return { updated, skipped };
+      }
+      throw new Error('Unknown budget transaction operation.');
+    }
+    if (sub === 'categories') {
+      if (body.op === 'save') return { category: bStore.saveCategory(pid, body) };
+      if (body.op === 'delete') return bStore.deleteCategory(pid, body.id);
+      throw new Error('Unknown category operation.');
+    }
+    if (sub === 'rules') {
+      if (body.op === 'preview') return engine.previewRule(pid, body);
+      if (body.op === 'create') return engine.createAndApplyRule(pid, body);
+      if (body.op === 'update') {
+        const rule = bStore.saveRule(pid, body);
+        let applied = 0;
+        if (body.applyAll) {
+          const res = engine.applyRule(pid, rule);
+          applied = res.applied;
+        }
+        return { rule, applied };
+      }
+      if (body.op === 'delete') return bStore.deleteRule(pid, body.id);
+      if (body.op === 'recategorize') {
+        const enriched = engine.enrichTransactions(pid);
+        const paired = engine.pairInternalTransfers(pid);
+        const cat = engine.categorizeUncategorized(pid);
+        return { enriched, paired, ...cat };
+      }
+      throw new Error('Unknown rule operation.');
+    }
+    if (sub === 'envelopes') {
+      if (body.op === 'save') return { envelope: bStore.saveEnvelope(pid, body) };
+      if (body.op === 'delete') return bStore.deleteEnvelope(pid, body.categoryId);
+      throw new Error('Unknown envelope operation.');
+    }
+    if (sub === 'recurring') {
+      if (body.op === 'detect') {
+        const res = engine.detectRecurring(pid);
+        return { ...res, ...recurringSummary(bStore.listRecurring(pid)) };
+      }
+      if (body.op === 'create') return { recurring: bStore.saveRecurring(pid, body) };
+      if (['confirm', 'ignore', 'ack-price', 'undo', 'delete'].includes(body.op)) {
+        return bStore.updateRecurringStatus(pid, body.id, body.op);
+      }
+      throw new Error('Unknown recurring operation.');
+    }
+    if (sub === 'accounts') {
+      if (body.op === 'save') return { account: bStore.saveManualAccount(pid, body) };
+      if (body.op === 'delete') return bStore.deleteManualAccount(pid, body.id);
+      if (body.op === 'bank-config') return (await options.getBank()).configureAccount(pid, body.account, { syncTx: body.syncTx, inBudget: body.inBudget });
+      throw new Error('Unknown account operation.');
+    }
+  }
+  return null;
+}
+
+function bankRedirectUrl(req) {
+  const host = String(req.headers.host || 'localhost');
+  const proto = isAllowedHost(hostnameOf(host) || '') && !isLoopback(hostnameOf(host) || '') ? 'https' : 'http';
+  return `${proto}://${host}/bank/callback`;
+}
+
+async function apiBank(req, id, body, bank) {
+  if (body.op === 'banks') return { banks: await bank.aspsps(body.country || undefined) };
+  if (body.op === 'connect') return bank.connect(id, { aspsp: body.aspsp, country: body.country || undefined, redirectUrl: bankRedirectUrl(req) });
+  if (body.op === 'sync') return bank.sync(id, { linkId: body.linkId ?? null, psu: psuHeaders(req) });
+  if (body.op === 'link') return bank.link(id, body.account, body.position ?? null);
+  if (body.op === 'account-config') return bank.configureAccount(id, body.account, { syncTx: body.syncTx, inBudget: body.inBudget });
+  if (body.op === 'remove') return bank.remove(id, body.linkId);
+  throw new Error('Unknown bank operation.');
+}
+
+export async function bankReturn(url, getBank, toApp = false, defaultPerson = null) {
+  const bank = await getBank();
+  const q = Object.fromEntries(url.searchParams);
+  try {
+    const r = await bank.callback(q);
+    const status = r.renewed ? 'renouvele' : 'ok';
+    const who = r.person && r.person !== defaultPerson ? `p=${encodeURIComponent(r.person)}&` : '';
+    return toApp ? `/app?${who}banque=${status}#reglages` : `/?p=${encodeURIComponent(r.person)}&onglet=reglages&banque=${status}#banque`;
+  } catch (e) {
+    return toApp ? `/app?banque_erreur=${encodeURIComponent(e.message)}#reglages` : `/?onglet=reglages&banque_erreur=${encodeURIComponent(e.message)}#banque`;
+  }
+}
+const fromApp = (req) => /(?:^|;\s*)patrimoine_retour=app(?:;|$)/.test(String(req.headers.cookie || ''));
+
+async function apiPush(req, url, getPush) {
+  const push = await getPush();
+  if (url.pathname === '/api/push' && req.method === 'GET') return { publicKey: push.publicKey, devices: push.devices() };
+  if (req.method !== 'POST') return null;
+  const body = await readJson(req);
+  if (url.pathname === '/api/push/status') return push.status(body.endpoint);
+  if (url.pathname === '/api/push/subscribe') return push.subscribe(body.subscription, body.people, body.label);
+  if (url.pathname === '/api/push/unsubscribe') return push.unsubscribe(body.endpoint);
+  if (url.pathname === '/api/push/test') return push.test(body.endpoint);
+  return null;
+}
+
+const previousMonth = () => {
+  const [y, m] = parisNow().month.split('-').map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+};
+
+async function reportPreview(url, getStore, getReports) {
+  const store = await getStore();
+  const id = url.searchParams.get('p') || store.defaultPerson();
+  if (!id) throw new Error('No profile created yet.');
+  store.read(id);
+  const month = url.searchParams.get('month') || previousMonth();
+  return (await (await getReports()).build(id, month)).html;
+}
+
+const ACCESS_EXEMPT = new Set(['/.well-known/assetlinks.json', '/api/widget', '/healthz', '/api/catalog']);
+
+export function createAppServer({
+  patrimoineDb,
+  dataDir,
+  lensFile,
+  computeLens,
+  fetchQuotes,
+  fetchHistory,
+  rebalanceFetchRaw,
+  pushSend,
+  mailSend,
+  mailConfig,
+  bankConfig,
+  bankFetch,
+  mcpWriteConfig = null,
+  access = accessConfigFromEnv(),
+  accessFetch,
+} = {}) {
+  const accessVerifier = access ? createAccessVerifier({ ...access, ...(accessFetch && { fetch: accessFetch }) }) : null;
+  const dbFile = patrimoineDb ?? defaultDbPath();
+  const runtimeDir = dataDir !== undefined
+    ? dataDir
+    : process.env.WEALTH_LENS_DATA_DIR || (dbFile === ':memory:' ? null : path.dirname(dbFile));
+  const customLogos = openCustomLogos(runtimeDir);
+  const runtimeBacktestDir = runtimeDir ? path.join(runtimeDir, 'backtest') : null;
+
+  let storePromise = null;
+  const getStore = () => {
+    storePromise ||= openStore(patrimoineDb).catch((e) => {
+      storePromise = null;
+      throw e;
+    });
+    return storePromise;
+  };
+  let rebalancesPromise = null;
+  const getRebalances = () => (rebalancesPromise ||= getStore().then((store) => openRebalances(store, {
+    ...(rebalanceFetchRaw && { fetchRawFn: rebalanceFetchRaw }),
+  })).catch((e) => {
+    rebalancesPromise = null;
+    throw e;
+  }));
+  let pushPromise = null;
+  const getPush = () => (pushPromise ||= getStore().then((store) => openPush(store, pushSend ? { send: pushSend } : {})).catch((e) => {
+    pushPromise = null;
+    throw e;
+  }));
+  const notify = async (id, list, data) => {
+    let mailed = false;
+    if (alertSettings(data?.settings).emailRules !== false) {
+      try {
+        const reports = await getReports();
+        const mail = ruleAlertEmail(data?.person?.name || id, list, { siteUrl: reports.siteUrl, personId: id });
+        if (mail) mailed = await reports.sendAlertMessage(id, mail);
+      } catch (e) {
+        console.log(`wealth-lens ${id}: alert email failed (${e.message})`);
+      }
+    }
+    const pushed = await (await getPush()).notify(id, list, data);
+    return pushed !== false || mailed;
+  };
+  let budgetPromise = null;
+  const getBudget = () => (budgetPromise ||= getStore().then((store) => {
+    const budgetStore = openBudgetStore(store);
+    const engine = openBudgetEngine(store, budgetStore);
+    engine.cleanupStaleData();
+    return { store: budgetStore, engine };
+  }).catch((e) => {
+    budgetPromise = null;
+    throw e;
+  }));
+  let bankPromise = null;
+  const getBank = () => (bankPromise ||= Promise.all([getStore(), getBudget()]).then(([store, budget]) => openBank(store, {
+    config: bankConfig || bankConfigFromEnv(),
+    ...(bankFetch && { fetch: bankFetch }),
+    mail: async (id, message) => (await getReports()).sendMessage(id, message),
+    budgetStore: budget.store,
+    onTransactions: (id) => budget.engine.processAfterSync(id),
+  })).catch((e) => {
+    bankPromise = null;
+    throw e;
+  }));
+  let todayPromise = null;
+  const getToday = () => (todayPromise ||= Promise.all([getStore(), getPush()]).then(([store, push]) => openToday(store, {
+    push,
+    refresh: (id) => {
+      const d = store.read(id);
+      const crypto = d.positions.some((p) => p.assetClass === 'Crypto' && Number(p.quantity) > 0);
+      const old = !d.pricesAt || Date.now() - Date.parse(d.pricesAt) > 10 * 60_000;
+      const refs = store.dayQuotes(id);
+      const missing = missingDayQuotes(d.positions, refs) && (!refs.length || old);
+      return refreshPrices(store, id, { ...(fetchQuotes && { fetchQuotes }), ifStale: !((crypto && old) || missing) });
+    },
+  })).catch((e) => {
+    todayPromise = null;
+    throw e;
+  }));
+  let alertsPromise = null;
+  const getAlerts = () => (alertsPromise ||= Promise.all([getStore(), getBank(), getBudget()]).then(([store, bank, budget]) => openAlerts(store, {
+    extra: (id, today) => [...bank.conditions(id, today), ...budget.engine.alertConditions(id, today)],
+  })).catch((e) => {
+    alertsPromise = null;
+    throw e;
+  }));
+  let reportsPromise = null;
+  const getReports = () => (reportsPromise ||= Promise.all([getStore(), getBudget()]).then(([store, budget]) => openReports(store, {
+    config: mailConfig || mailConfigFromEnv(),
+    getAlerts,
+    ...(mailSend && { send: mailSend }),
+    beforeBuild: (id) => backfillPrices(store, id, fetchHistory ? { fetchHistory } : {}),
+    budgetMonthSummary: (id, month) => budget.engine.monthSummary(id, month),
+  })).catch((e) => {
+    reportsPromise = null;
+    throw e;
+  }));
+  let lensPromise = null;
+  const getLens = () => (lensPromise ||= getStore().then((store) => openLens(store, {
+    compute: computeLens || ((body) => apiCompute({ mode: 'amount', ...body })),
+    file: lensFile !== undefined ? lensFile : runtimeDir ? path.join(runtimeDir, 'composition-cache.json') : null,
+  })).catch((e) => {
+    lensPromise = null;
+    throw e;
+  }));
+  let mcpStorePromise = null;
+  const getMcpStore = () => (mcpStorePromise ||= getStore().then((store) => openMcpStore(store, {
+    config: mcpWriteConfig || mcpWriteConfigFromEnv(),
+  })).catch((e) => {
+    mcpStorePromise = null;
+    throw e;
+  }));
+  const mcp = createMcpHandler({
+    getStore,
+    getToday,
+    getAlerts,
+    getBudget,
+    getBank,
+    getMcpStore,
+    refresh: async (id, opts) => refreshPrices(await getStore(), id, { ...(fetchQuotes && { fetchQuotes }), ifStale: opts?.ifStale !== false }),
+    compute: apiCompute,
+  });
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    try {
+      const refused = rejectForeign(req);
+      if (refused) return send(res, refused[0], { error: refused[1] });
+      const authHeader = String(req.headers.authorization || '');
+      const bearerMatch = /^Bearer\s+(\S+)$/i.exec(authHeader);
+      const bearer = bearerMatch ? bearerMatch[1] : null;
+      if (bearer && (bearer.startsWith('wlm_') || bearer.startsWith('pdm_')) && url.pathname !== '/mcp') {
+        return send(res, 403, { error: 'Access denied: MCP Bearer keys are restricted to /mcp.' });
+      }
+      let keyAuth = null;
+      if (url.pathname === '/mcp' && bearer) {
+        keyAuth = (await getMcpStore()).verifyKey(bearer);
+        if (!keyAuth) return send(res, 401, { error: 'Invalid, revoked, or expired MCP key.' });
+      }
+      if (accessVerifier && !(req.method === 'GET' && ACCESS_EXEMPT.has(url.pathname))) {
+        const cfToken = accessToken(req);
+        if (!(url.pathname === '/mcp' && keyAuth && !cfToken)) {
+          try {
+            const claims = await accessVerifier.verify(cfToken);
+            if (claims.mcpOnly && url.pathname !== '/mcp') return send(res, 403, { error: 'Access denied: this token is restricted to /mcp.' });
+          } catch (e) {
+            return send(res, 403, { error: e.message });
+          }
+        }
+      }
+      if (url.pathname === '/mcp') {
+        if (req.method !== 'POST') return send(res, 405, { error: 'MCP server expects POST.' }, undefined, { Allow: 'POST' });
+        let body;
+        try {
+          body = await readJson(req);
+        } catch {
+          return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Invalid JSON.' } });
+        }
+        const reply = await mcp.handle(body, { keyAuth });
+        if (!reply) {
+          res.writeHead(202, { 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+          return res.end();
+        }
+        return send(res, 200, reply);
+      }
+      if (req.method === 'GET' && url.pathname === '/healthz') return send(res, 200, { ok: true });
+      if (req.method === 'GET' && url.pathname === '/app' && url.searchParams.has(OPEN_PARAM) && !isMobileAgent(req.headers['user-agent'])) {
+        const p = url.searchParams.get('p');
+        return send(res, 302, '', 'text/plain; charset=utf-8', { Location: `/${p ? `?p=${encodeURIComponent(p)}` : ''}` });
+      }
+      // Dynamic backtest JSONs: check runtime data dir first (scheduler-updated), fall back to bundled data/backtest/.
+      if (req.method === 'GET' && /^\/data\/backtest\/([a-z0-9_]+\.json)$/.test(url.pathname)) {
+        const file = url.pathname.slice('/data/backtest/'.length);
+        const rt = runtimeBacktestDir ? path.join(runtimeBacktestDir, file) : null;
+        if (rt && fs.existsSync(rt)) return sendStaticFile(req, res, rt, 'application/json; charset=utf-8');
+        const bundled = path.join(BACKTEST_DIR, file);
+        if (fs.existsSync(bundled)) return sendStaticFile(req, res, bundled, 'application/json; charset=utf-8');
+        return send(res, 404, { error: 'Not found' });
+      }
+      // Custom uploaded broker logos.
+      if (req.method === 'GET' && url.pathname.startsWith('/logos/custom/')) {
+        const file = decodeURIComponent(url.pathname.slice('/logos/custom/'.length));
+        const hit = customLogos.read(file);
+        if (!hit) return send(res, 404, { error: 'Not found' });
+        return send(res, 200, hit.body, hit.type, { 'Cache-Control': 'public, max-age=3600' });
+      }
+      if (url.pathname === '/api/logos/custom') {
+        if (req.method === 'GET') return send(res, 200, { logos: customLogos.list() });
+        if (req.method === 'POST') {
+          const body = await readJson(req);
+          if (body.op === 'delete') {
+            customLogos.remove(body.id || body.file);
+            return send(res, 200, { logos: customLogos.list() });
+          }
+          const saved = customLogos.save({ name: body.name, dataUrl: body.dataUrl });
+          return send(res, 200, { logo: saved, logos: customLogos.list() });
+        }
+      }
+      if (req.method === 'GET' && STATIC[url.pathname]) {
+        const [file, type] = STATIC[url.pathname];
+        return sendStatic(req, res, file, type);
+      }
+      if (req.method === 'GET' && url.pathname === '/.well-known/assetlinks.json') return send(res, 200, assetLinks(), 'application/json', { 'Cache-Control': 'max-age=3600' });
+      if (req.method === 'GET' && (url.pathname === '/report' || url.pathname === '/patrimoine/bilan')) {
+        return send(res, 200, await reportPreview(url, getStore, getReports), 'text/html; charset=utf-8');
+      }
+      if (req.method === 'GET' && (url.pathname === '/bank/callback' || url.pathname === '/patrimoine/banque/retour')) {
+        return send(res, 302, '', 'text/plain; charset=utf-8', {
+          Location: await bankReturn(url, getBank, fromApp(req), (await getStore()).defaultPerson()),
+          ...(fromApp(req) && { 'Set-Cookie': 'patrimoine_retour=; Path=/; Max-Age=0; Secure; SameSite=Lax' }),
+        });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/catalog') return send(res, 200, apiCatalog());
+      if (req.method === 'GET' && url.pathname === '/api/rebalances') return send(res, 200, (await getRebalances()).listWatches());
+      if (req.method === 'GET' && url.pathname === '/api/rebalances/detail') {
+        return send(res, 200, await (await getRebalances()).detail(url.searchParams.get('indice') || url.searchParams.get('index'), url.searchParams.get('date')));
+      }
+      if (req.method === 'POST' && url.pathname === '/api/rebalances') {
+        const body = await readJson(req);
+        const reb = await getRebalances();
+        if (body.op === 'add') return send(res, 200, reb.addWatch(body));
+        if (body.op === 'remove') return send(res, 200, reb.removeWatch(body.key));
+        if (body.op === 'check') return send(res, 200, await reb.checkAll({ onlyKey: body.key || null }));
+        throw new Error('Unknown rebalances operation.');
+      }
+      if (req.method === 'POST' && url.pathname === '/api/compute') return send(res, 200, await apiCompute(await readJson(req)));
+      if (req.method === 'GET' && url.pathname === '/api/widget') {
+        try {
+          return send(res, 200, await (await getToday()).widget(req.headers['x-widget-key']));
+        } catch (e) {
+          return send(res, e.status || 400, { error: e.message });
+        }
+      }
+      if (/^\/api\/push(\/|$)/.test(url.pathname)) {
+        const result = await apiPush(req, url, getPush);
+        if (result) return send(res, 200, result);
+      }
+      if (/^\/api\/patrimoine(-export|-import|\/|$)/.test(url.pathname)) {
+        const result = await apiPatrimoine(req, url, getStore, { fetchQuotes, fetchHistory, getAlerts, notify, getReports, getBank, getBudget, getMcpStore, getToday, getLens });
+        if (result) return send(res, 200, result);
+      }
+      return send(res, 404, { error: 'Not found' });
+    } catch (e) {
+      return send(res, e.status === 409 ? 409 : 400, { error: e.message, ...(e.status === 409 && { conflict: true }) });
+    }
+  });
+  server.on('close', () => {
+    lensPromise?.then((l) => l.close()).catch(() => {});
+    storePromise?.then((s) => s.close()).catch(() => {});
+  });
+  server.patrimoineStore = getStore;
+  server.patrimoineRebalances = getRebalances;
+  server.patrimoineAlerts = getAlerts;
+  server.notify = notify;
+  server.patrimoineReports = getReports;
+  server.patrimoineBank = getBank;
+  server.patrimoineBudget = getBudget;
+  server.patrimoineMcpStore = getMcpStore;
+  server.patrimoineToday = getToday;
+  server.patrimoineLens = getLens;
+  server.runtimeBacktestDir = runtimeBacktestDir;
+  return server;
+}
+
+export function startLensSchedule(getLens, { log = console.log } = {}) {
+  let last = null;
+  let busy = false;
+  const tick = async () => {
+    const slot = dueLensSlot(parisNow(), last);
+    if (busy || (!slot && last)) return;
+    busy = true;
+    try {
+      clearHoldingsCache();
+      const done = await (await getLens()).refreshAll();
+      last = slot || dueLensSlot(parisNow(), null) || 'startup';
+      if (done.length) log(`wealth-lens: composition cache refreshed (${done.join(', ')})`);
+    } catch (e) {
+      log(`wealth-lens: composition cache failed (${e.message})`);
+    } finally {
+      busy = false;
+    }
+  };
+  setTimeout(tick, 5_000).unref();
+  return setInterval(tick, 5 * 60_000).unref();
+}
+
+function makeBacktestRefresher(runtimeBacktestDir) {
+  if (!runtimeBacktestDir) return null;
+  return async () => {
+    if (!fs.existsSync(runtimeBacktestDir) && fs.existsSync(BACKTEST_DIR)) {
+      fs.mkdirSync(runtimeBacktestDir, { recursive: true });
+      for (const f of fs.readdirSync(BACKTEST_DIR)) {
+        if (f.endsWith('.json')) fs.copyFileSync(path.join(BACKTEST_DIR, f), path.join(runtimeBacktestDir, f));
+      }
+    }
+    const res = await updateBacktestData({ dir: runtimeBacktestDir, log: () => {} });
+    return res.reduce((s, r) => s + (r.added || 0), 0);
+  };
+}
+
+function makeActiveFundsRefresher() {
+  return async () => {
+    const res = await updateFunds({ dryRun: false });
+    return res.filter((r) => r.file).length;
+  };
+}
+
+function main() {
+  const port = Number(process.env.PORT || 3000);
+  const host = process.env.HOST || '127.0.0.1';
+  const allowNonLoopback = String(process.env.ALLOW_NON_LOOPBACK || '').toLowerCase() === 'true';
+  if (!isLoopback(host) && !allowNonLoopback) {
+    console.error(
+      `Refusing to bind ${host}: Wealth Lens binds to loopback (${LOOPBACK_HOSTS.join(', ')}) by default. ` +
+        'Set ALLOW_NON_LOOPBACK=true only inside a private container behind an authenticated tunnel (e.g. Cloudflare Tunnel + Access).',
+    );
+    process.exit(1);
+  }
+  const server = createAppServer();
+  const schedFlag = process.env.WEALTH_LENS_SCHEDULER ?? process.env.PATRIMOINE_SCHEDULER;
+  if (schedFlag !== 'off') {
+    startScheduler(server.patrimoineStore, {
+      getAlerts: server.patrimoineAlerts,
+      notify: server.notify,
+      getReports: server.patrimoineReports,
+      getBank: server.patrimoineBank,
+      getToday: server.patrimoineToday,
+      getRebalances: server.patrimoineRebalances,
+      refreshBacktest: makeBacktestRefresher(server.runtimeBacktestDir),
+      refreshActiveFunds: makeActiveFundsRefresher(),
+    });
+    startLensSchedule(server.patrimoineLens);
+  }
+  server.listen(port, host, () => {
+    console.log(`Wealth Lens listening on http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
+  });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

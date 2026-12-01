@@ -1,0 +1,6 @@
+iShares STOXX Europe 600 UCITS ETF (DE)
+ 
+Ticker,Name,Sector,Asset Class,Market Value,Weight (%),Notional Value,Nominal,Price,Location,Exchange,Currency,FX Rate,Market Currency
+"MRK","MERCK KGAA","Health Care","Equity","1","0.30","1","1","1","Germany","Xetra","EUR","1.00","EUR"
+"GM","GENERAL MILLS EUROPE","Consumer Staples","Equity","1","0.20","1","1","1","Germany","Xetra","EUR","1.00","EUR"
+"SAP","SAP","Information Technology","Equity","1","2.00","1","1","1","Germany","Xetra","EUR","1.00","EUR"

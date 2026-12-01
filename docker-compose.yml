@@ -1,0 +1,41 @@
+services:
+  wealth-lens:
+    build: .
+    container_name: wealth-lens
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOST: "0.0.0.0"
+      ALLOW_NON_LOOPBACK: "true"
+      PORT: "${PORT:-3000}"
+      WEALTH_LENS_DB: "/data/wealth-lens.db"
+      WEALTH_LENS_DATA_DIR: "/data"
+    ports:
+      # Bound to loopback on the host by default; expose externally only via Cloudflare Tunnel + Access.
+      - "127.0.0.1:${PORT:-3000}:3000"
+    volumes:
+      - wealth_lens_data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  # Optional Cloudflare Tunnel sidecar:
+  # Run `docker compose --profile cloudflare up -d` with CLOUDFLARE_TUNNEL_TOKEN set in .env
+  # and point your tunnel service URL to http://wealth-lens:3000
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: wealth-lens-cloudflared
+    profiles: ["cloudflare"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN}"
+    depends_on:
+      wealth-lens:
+        condition: service_healthy
+
+volumes:
+  wealth_lens_data:

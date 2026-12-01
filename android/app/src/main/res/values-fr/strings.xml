@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_title">Aujourd\'hui</string>
+    <string name="widget_caption">lignes cotées, pondéré</string>
+    <string name="widget_desc">Variation du jour en % de vos ETF et cryptos, sans montant</string>
+    <string name="widget_label">Aujourd\'hui</string>
+    <string name="widget_updating">mise à jour…</string>
+    <string name="widget_tap_to_pair">touchez pour relier</string>
+    <string name="widget_key_rejected">clé refusée</string>
+    <string name="widget_auth_blocked">accès Cloudflare</string>
+    <string name="widget_error_code">erreur %1$d</string>
+    <string name="widget_offline">hors ligne</string>
+    <string name="widget_updated_at">màj %1$s</string>
+    <string name="widget_no_quoted">aucune ligne cotée</string>
+    <string name="widget_settings_hint">Réglages › Widget mobile</string>
+    <string name="widget_paired_toast">Widget relié</string>
+    <string name="widget_invalid_link_toast">Lien du widget invalide</string>
+</resources>

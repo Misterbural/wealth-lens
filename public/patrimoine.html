@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wealth Lens</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cdefs%3E%3CclipPath id='r'%3E%3Crect width='512' height='512' rx='128'/%3E%3C/clipPath%3E%3CradialGradient id='i' cx='0.16' cy='0.52' r='0.82'%3E%3Cstop offset='0' stop-color='%23403ca4'/%3E%3Cstop offset='0.7' stop-color='%2317141d' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='b' cx='0.92' cy='0.1' r='0.64'%3E%3Cstop offset='0' stop-color='%235e4021' stop-opacity='.68'/%3E%3Cstop offset='1' stop-color='%2317141d' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cg clip-path='url%28%23r%29'%3E%3Crect width='512' height='512' fill='%2317141d'/%3E%3Crect width='512' height='512' fill='url%28%23i%29'/%3E%3Crect width='512' height='512' fill='url%28%23b%29'/%3E%3Cg fill='%23f1c086'%3E%3Cpath d='M184 246V376A22 22 0 0 1 162 398H138A22 22 0 0 1 116 376V314A68 68 0 0 1 184 246Z'/%3E%3Cpath d='M286 180V376A22 22 0 0 1 264 398H240A22 22 0 0 1 218 376V248A68 68 0 0 1 286 180Z'/%3E%3Cpath d='M388 114V376A22 22 0 0 1 366 398H342A22 22 0 0 1 320 376V182A68 68 0 0 1 388 114Z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0c0b15" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f3f9" media="(prefers-color-scheme: light)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Wealth Lens">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/patrimoine.css">
+  <script>
+    try {
+      const t = localStorage.getItem('theme');
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      const l = localStorage.getItem('wealth-lens-lang');
+      if (l === 'fr' || l === 'en') document.documentElement.lang = l;
+    } catch {}
+  </script>
+</head>
+<body class="pat-page">
+<header class="app-bar">
+  <div class="app-bar-inner">
+    <a class="brand" href="/" aria-label="Wealth Lens, home"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7.4V13.9A1.1 1.1 0 0 1 3.4 15H2.2A1.1 1.1 0 0 1 1.1 13.9V10.8A3.4 3.4 0 0 1 4.5 7.4Z"/><path d="M9.6 4.1V13.9A1.1 1.1 0 0 1 8.5 15H7.3A1.1 1.1 0 0 1 6.2 13.9V7.5A3.4 3.4 0 0 1 9.6 4.1Z"/><path d="M14.7 0.8V13.9A1.1 1.1 0 0 1 13.6 15H12.4A1.1 1.1 0 0 1 11.3 13.9V4.2A3.4 3.4 0 0 1 14.7 0.8Z"/></svg><span>Wealth Lens</span></a>
+    <div class="app-bar-actions">
+      <div class="segmented lang-switch" id="lang-switch" role="radiogroup" aria-label="Language">
+        <label><input type="radio" name="wl-lang" value="en"> EN</label>
+        <label><input type="radio" name="wl-lang" value="fr"> FR</label>
+      </div>
+      <button type="button" class="theme-toggle" id="theme-toggle" data-i18n-aria="toggleTheme" aria-label="Toggle theme">
+        <svg class="icon-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z"/></svg>
+        <svg class="icon-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3.05 3.05l1.06 1.06M11.89 11.89l1.06 1.06M3.05 12.95l1.06-1.06M11.89 4.11l1.06-1.06"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- First-launch onboarding when 0 profiles exist in SQLite -->
+<section id="onboarding-screen" class="onboarding-wrap" hidden>
+  <div class="onboarding-hero">
+    <h1 data-i18n="welcomeTitle">Welcome to Wealth Lens</h1>
+    <p class="muted" data-i18n="welcomeSub">Your self-hosted workspace for net worth tracking, portfolio look-through, budget, backtesting, and AI (MCP) insights. Start by creating your first profile or restoring a backup.</p>
+  </div>
+  <div id="onboarding-alert"></div>
+  <div class="grid-2 onboarding-grid">
+    <div class="card">
+      <h2 data-i18n="createFirstProfileTitle">Create your first profile</h2>
+      <form id="onboarding-create-form" class="onboarding-form">
+        <label><span data-i18n="profileNameLabel">Profile name</span>
+          <input id="onboarding-name" data-i18n-placeholder="profileNamePlaceholder" placeholder="e.g. Alex, Personal, Family…" maxlength="80" required autofocus>
+        </label>
+        <button type="submit" class="btn-primary" data-i18n="createProfileBtn">Create profile &amp; start</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2 data-i18n="orRestoreTitle">Restore an existing backup</h2>
+      <p class="muted small" data-i18n="orRestoreDesc">Import a Wealth Lens (or legacy Portfolio Details) JSON backup file. Profiles in the file are created automatically.</p>
+      <label class="btn-secondary file-btn"><span data-i18n="importBackupBtn">Import JSON backup…</span><input type="file" id="onboarding-import-file" accept=".json,application/json" hidden></label>
+    </div>
+  </div>
+</section>
+
+<main class="page" id="app-main">
+  <h1 class="sr-only">Wealth Lens</h1>
+  <div id="page-alert"></div>
+  <div class="pat-bar">
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Sections">
+      <button role="tab" aria-selected="true" data-group="synthese" data-i18n="navOverview">Overview</button>
+      <button role="tab" aria-selected="false" data-group="allocation" data-i18n="navAllocation">Allocation</button>
+      <button role="tab" aria-selected="false" data-group="portefeuille" data-i18n="navPortfolio">Portfolio</button>
+      <button role="tab" aria-selected="false" data-group="budget"><span data-i18n="navBudget">Budget</span> <span class="count" id="budget-uncat-count"></span></button>
+      <button role="tab" aria-selected="false" data-group="performance" data-i18n="navPerformance">Performance</button>
+      <button role="tab" aria-selected="false" data-group="avenir"><span data-i18n="navFuture">Future</span> <span class="count" id="goals-count"></span></button>
+      <button role="tab" aria-selected="false" data-group="conseils"><span data-i18n="navAdvice">Advice</span> <span class="count" id="todo-count"></span></button>
+      <button role="tab" aria-selected="false" data-group="reglages" class="tab-settings" data-i18n-title="navSettings" data-i18n-aria="navSettings" title="Settings" aria-label="Settings"><span aria-hidden="true">⚙</span><span class="tab-settings-label" data-i18n="navSettings"> Settings</span></button>
+    </nav>
+    <div class="pat-tools">
+      <span class="save-state" id="save-state" role="status" aria-live="polite"></span>
+      <div class="row head-tools">
+        <button type="button" class="eye-toggle" id="privacy-toggle" aria-pressed="false" data-i18n-aria="hideAmounts" data-i18n-title="hideAmounts" aria-label="Hide amounts" title="Hide amounts">
+          <svg class="icon-eye" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 8s2.6-5 7-5 7 5 7 5-2.6 5-7 5-7-5-7-5z"/><circle cx="8" cy="8" r="2"/></svg>
+          <svg class="icon-eye-off" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2l12 12M6.6 3.2A6.7 6.7 0 0 1 8 3c4.4 0 7 5 7 5a12 12 0 0 1-2 2.6M10.6 12.4A6.6 6.6 0 0 1 8 13c-4.4 0-7-5-7-5a12 12 0 0 1 3-3.4M6.6 6.6a2 2 0 0 0 2.8 2.8"/></svg>
+        </button>
+        <div class="segmented person-switch" id="person-switch" role="radiogroup" aria-label="Active profile"></div>
+      </div>
+    </div>
+  </div>
+  <nav class="tabs subtabs" id="subtabs" role="tablist" aria-label="Sub-sections" hidden>
+    <button role="tab" aria-selected="false" data-group="allocation" data-tab="allocation" data-i18n="subAllocation">Allocation</button>
+    <button role="tab" aria-selected="false" data-group="allocation" data-tab="analyse" data-i18n="subComposition">Composition</button>
+    <button role="tab" aria-selected="false" data-group="allocation" data-tab="rebalances" data-i18n="subRebalances">Rebalances</button>
+    <button role="tab" aria-selected="false" data-group="portefeuille" data-tab="positions" data-i18n="subPositions">Positions</button>
+    <button role="tab" aria-selected="false" data-group="portefeuille" data-tab="mouvements" data-i18n="subTransactions">Transactions</button>
+    <button role="tab" aria-selected="false" data-group="budget" data-tab="budget-overview" data-i18n="subBudgetOverview">Overview</button>
+    <button role="tab" aria-selected="false" data-group="budget" data-tab="budget-flux" data-i18n="subBudgetCashflow">Cashflow &amp; Spending</button>
+    <button role="tab" aria-selected="false" data-group="budget" data-tab="budget-ops" data-i18n="subBudgetOps">Transactions</button>
+    <button role="tab" aria-selected="false" data-group="budget" data-tab="budget-abos" data-i18n="subBudgetRecurring">Subscriptions</button>
+    <button role="tab" aria-selected="false" data-group="budget" data-tab="budget-envelopes" data-i18n="subBudgetEnvelopes">Envelopes</button>
+    <button role="tab" aria-selected="false" data-group="budget" data-tab="budget-rules" data-i18n="subBudgetRules">Rules &amp; Categories</button>
+    <button role="tab" aria-selected="false" data-group="performance" data-tab="performance" data-i18n="subPerformance">Performance</button>
+    <button role="tab" aria-selected="false" data-group="performance" data-tab="fiscalite" data-i18n="subTax">Tax</button>
+    <button role="tab" aria-selected="false" data-group="avenir" data-tab="objectifs" data-i18n="subGoals">Goals</button>
+    <button role="tab" aria-selected="false" data-group="avenir" data-tab="projection" data-i18n="subProjection">Projection</button>
+    <button role="tab" aria-selected="false" data-group="avenir" data-tab="rente" data-i18n="subRetirement">Retirement</button>
+    <button role="tab" aria-selected="false" data-group="avenir" data-tab="backtest" data-i18n="subBacktest">Backtest</button>
+  </nav>
+
+  <!-- Overview -->
+  <section id="tab-synthese" class="tab-panel">
+    <div class="syn-top">
+      <div class="card hero-card">
+        <div class="hero-head">
+          <div class="hero-main">
+            <div class="hero-lbl" data-i18n="totalWealth">Total Net Worth</div>
+            <div class="hero-big-row">
+              <div class="hero-big" id="hero-total"></div>
+              <button type="button" class="today-chip" id="today-chip" hidden></button>
+            </div>
+            <div class="chips" id="hero-chips"></div>
+          </div>
+          <div class="evo-tools">
+            <button type="button" class="btn-secondary zoom-reset" id="evo-zoom-reset" data-i18n="resetZoom" hidden>Reset zoom</button>
+            <div class="segmented" role="radiogroup" aria-label="Range">
+              <label><input type="radio" name="range" value="ytd"> <span data-i18n="rangeYtd">YTD</span></label>
+              <label><input type="radio" name="range" value="12"> <span data-i18n="range1y">1Y</span></label>
+              <label><input type="radio" name="range" value="36"> <span data-i18n="range3y">3Y</span></label>
+              <label><input type="radio" name="range" value="all" checked> <span data-i18n="rangeAll">All</span></label>
+              <label><input type="radio" name="range" value="goal"> <span data-i18n="rangeGoal">Goal</span></label>
+            </div>
+          </div>
+        </div>
+        <div class="chart-box evo-box"><canvas id="chart-evolution" aria-label="Net worth evolution, expected trajectory, and projection. Drag to zoom."></canvas><div class="evo-readout" id="evo-readout" aria-live="polite" hidden></div></div>
+      </div>
+      <div class="syn-side">
+        <div class="kgrid" id="kpis"></div>
+        <div id="rule-alerts" class="note-alerts"></div>
+        <div id="site-alerts" class="note-alerts" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <div class="card expo-card" id="exposure-card" hidden></div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head"><h2 data-i18n="repartition">Breakdown</h2><button type="button" class="link-btn" data-goto="allocation"><span data-i18n="navAllocation">Allocation</span> ›</button></div>
+        <div class="donut-layout compact">
+          <div class="donut-box">
+            <canvas id="chart-classes" aria-label="Asset class breakdown"></canvas>
+            <div class="donut-center"><span class="value" id="classes-center"></span><span class="label" data-i18n="netWorthLower">net worth</span></div>
+          </div>
+          <ul class="donut-legend dense" id="classes-legend"></ul>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2 data-i18n="nextActions">Next actions</h2><button type="button" class="link-btn" data-goto="conseils"><span data-i18n="navAdvice">Advice</span> ›</button></div>
+        <ul class="todo-list mini" id="next-todos"></ul>
+        <div id="top-advice"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2><span data-i18n="monthlySnapshots">Monthly snapshots</span> <span class="muted" id="history-count"></span></h2>
+        <div class="row">
+          <button type="button" class="btn-secondary" id="history-import-btn" data-i18n="importHistoryBtn">Import history (CSV / JSON)</button>
+          <button type="button" class="btn-secondary" id="history-add-toggle" aria-expanded="false" aria-controls="history-form" data-i18n="addMonthBtn">Add month</button>
+        </div>
+      </div>
+      <form class="inline-form" id="history-form" hidden>
+        <label>Month <input type="month" id="history-month" required></label>
+        <label>Total net worth (€) <input type="number" class="money" id="history-total" step="any" min="0" required></label>
+        <label class="grow">Note <input id="history-note" data-i18n-placeholder="optional" placeholder="Optional"></label>
+        <button type="submit" class="btn-secondary" data-i18n="save">Save</button>
+      </form>
+      <div class="hist-list" id="history-table"></div>
+    </div>
+    <p class="muted small syn-notes"><span id="evo-caption"></span></p>
+  </section>
+
+  <!-- Positions -->
+  <section id="tab-positions" class="tab-panel" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2><span data-i18n="subPositions">Positions</span> <span class="muted" id="positions-sub"></span></h2>
+        <div class="row">
+          <button type="button" class="btn-secondary" id="refresh-prices" data-i18n="refreshPrices">Refresh quotes</button>
+          <button type="button" class="btn-secondary" id="add-movement" data-i18n="addMovement">+ Transaction</button>
+          <button type="button" class="btn-secondary" id="add-position" data-i18n="addCash">+ Cash</button>
+        </div>
+      </div>
+      <div class="filters" id="position-filters">
+        <label class="filter-search"><span class="sr-only" data-i18n="search">Search</span><input type="search" id="pf-search" data-i18n-placeholder="searchPositionsPlaceholder" placeholder="Search asset, ISIN…"></label>
+        <label>Scope <select id="pf-scope"></select></label>
+        <label>Account <select id="pf-envelope"></select></label>
+        <label>Class <select id="pf-class"></select></label>
+        <label>Pocket <select id="pf-pocket"></select></label>
+        <label id="pf-goal-wrap">Goal <select id="pf-goal"></select></label>
+        <button type="button" class="link-btn" id="pf-reset" data-i18n="reset" hidden>Reset</button>
+      </div>
+      <div id="quotes-state"></div>
+      <div id="qty-state"></div>
+      <div class="positions-toolbar">
+        <div class="inline-select"><span class="muted small" data-i18n="groupBy">Group by</span>
+          <div class="segmented wrap" id="pos-group" role="radiogroup" aria-label="Group positions by">
+            <label><input type="radio" name="pos-group" value="envelope"> <span data-i18n="groupEnvelope">Account</span></label>
+            <label><input type="radio" name="pos-group" value="assetClass"> <span data-i18n="groupClass">Class</span></label>
+            <label><input type="radio" name="pos-group" value="goal"> <span data-i18n="groupGoal">Goal</span></label>
+            <label><input type="radio" name="pos-group" value="pocket"> <span data-i18n="groupPocket">Pocket</span></label>
+            <label><input type="radio" name="pos-group" value=""> <span data-i18n="groupNone">None</span></label>
+          </div>
+        </div>
+        <div class="inline-select"><span class="muted small" data-i18n="periodPerfLabel">Period</span>
+          <div class="segmented wrap" id="pos-period" role="radiogroup" aria-label="Position performance period">
+            <label><input type="radio" name="pos-period" value="1d"> <span data-i18n="period1d">1D</span></label>
+            <label><input type="radio" name="pos-period" value="1w"> <span data-i18n="period1w">1W</span></label>
+            <label><input type="radio" name="pos-period" value="1m"> <span data-i18n="period1m">1M</span></label>
+            <label><input type="radio" name="pos-period" value="ytd"> <span data-i18n="periodYtd">YTD</span></label>
+            <label><input type="radio" name="pos-period" value="1y"> <span data-i18n="period1y">1Y</span></label>
+            <label><input type="radio" name="pos-period" value="3y"> <span data-i18n="period3y">3Y</span></label>
+            <label><input type="radio" name="pos-period" value="all" checked> <span data-i18n="periodAll">All</span></label>
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="pos-details"> <span data-i18n="technicalCols">Technical columns</span></label>
+        <button type="button" class="link-btn" id="pos-widths-reset" data-i18n="resetWidths" hidden>Default widths</button>
+      </div>
+      <div id="positions-groups" class="pos-groups"></div>
+      <div class="pos-grand-total" id="positions-grand-total"></div>
+    </div>
+  </section>
+
+  <!-- Allocation -->
+  <section id="tab-allocation" class="tab-panel" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2><span data-i18n="assetClassesTitle">Asset classes</span> <span class="muted" data-i18n="longTermPortfolio">long-term portfolio</span></h2>
+        <span class="target-sum" id="class-sum"></span>
+      </div>
+      <div class="alloc alloc-donut" id="alloc-class"></div>
+      <div class="row add-target"><select id="class-add" aria-label="Add asset class to target"></select></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h2 data-i18n="equityPocketTitle">Equity sleeve</h2>
+        <div class="row">
+          <button type="button" class="btn-secondary" id="alloc-test-backtest" data-i18n="testTargetBacktest">Test my target on historical data</button>
+          <span class="target-sum" id="pocket-sum"></span>
+        </div>
+      </div>
+      <div class="alloc alloc-donut" id="alloc-pocket"></div>
+      <form class="row add-target" id="pocket-add-form">
+        <input id="pocket-add" placeholder="New equity sleeve (e.g. Emerging Markets)" aria-label="New sleeve">
+        <button type="submit" class="btn-secondary">+ Add to target</button>
+      </form>
+    </div>
+    <div class="card" id="bond-card" hidden>
+      <div class="card-head">
+        <h2><span data-i18n="bondPocketTitle">Bond sleeve</span> <span class="muted" data-i18n="byDuration">by duration</span></h2>
+        <span class="target-sum" id="bond-sum"></span>
+      </div>
+      <div class="alloc alloc-donut" id="alloc-bond"></div>
+      <div class="row add-target"><select id="bond-add" aria-label="Add bond duration to target"></select></div>
+    </div>
+    <div class="card">
+      <h2 data-i18n="allocateContribution">Allocate a contribution</h2>
+      <p class="muted small">Deploy new cash without selling: prioritizes the most underweight target sleeves.</p>
+      <div class="row">
+        <label>Amount (€) <input type="number" class="money" id="contrib-amount" min="0" step="50" value="1500"></label>
+        <div class="segmented" role="radiogroup" aria-label="Level">
+          <label><input type="radio" name="contrib-level" value="pocket" checked> Equity sleeves</label>
+          <label><input type="radio" name="contrib-level" value="class"> Asset classes</label>
+          <label><input type="radio" name="contrib-level" value="support"> By asset</label>
+        </div>
+      </div>
+      <div class="row">
+        <label>Account <select id="contrib-envelope"><option value="">All</option></select></label>
+        <div class="segmented" role="radiogroup" aria-label="Mode">
+          <label><input type="radio" name="contrib-mode" value="single"> All into most underweight</label>
+          <label><input type="radio" name="contrib-mode" value="split" checked> Split pro-rata</label>
+        </div>
+      </div>
+      <ul class="orders" id="contrib-result"></ul>
+    </div>
+  </section>
+
+  <!-- Composition (Look-through) -->
+  <section id="tab-analyse" class="tab-panel" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2 data-i18n="equityLookthroughTitle">Equity look-through</h2>
+        <div class="row">
+          <button type="button" class="btn-secondary" id="run-lens" data-i18n="refresh">Refresh</button>
+        </div>
+      </div>
+      <p class="muted small" id="lens-status">Underlying companies, countries, and sectors held across your equity ETFs and funds.</p>
+      <div id="equity-alert"></div>
+      <details class="lens-method">
+        <summary>Analyzed lines &amp; methodology</summary>
+        <p class="muted small">Equity positions are grouped by replicated index and decomposed into underlying companies, countries, and GICS sectors. Leveraged positions count at their effective exposure (amount × leverage).</p>
+        <div class="table-wrap"><table id="equity-lines"></table></div>
+      </details>
+    </div>
+    <div id="lens-results" hidden>
+      <div class="kpis" id="lens-kpis"></div>
+      <div class="lens-toolbar">
+        <p class="muted small" id="lens-hint">Hover a slice or row to inspect its weight.</p>
+        <div class="segmented" role="radiogroup" aria-label="Weight basis" id="lens-basis" hidden>
+          <label><input type="radio" name="lens-basis" value="exposure" checked> % of exposure</label>
+          <label><input type="radio" name="lens-basis" value="capital"> % of capital</label>
+        </div>
+      </div>
+      <div class="lens-donuts" id="lens-donuts"></div>
+      <div class="card" id="lens-evolutions" hidden>
+        <h2>Key shifts vs target</h2>
+        <p class="muted small" id="lens-evol-lead"></p>
+        <div class="evol-grid" id="lens-evol-body"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Rebalances (Desktop self-hosted MSCI tracker) -->
+  <section id="tab-rebalances" class="tab-panel" hidden></section>
+
+  <!-- Goals -->
+  <section id="tab-objectifs" class="tab-panel" hidden>
+    <div class="card">
+      <h2>New financial goal</h2>
+      <p class="muted small">Track a target amount by a due date, backed by linked positions plus initial and monthly contributions.</p>
+      <form class="inline-form" id="goal-form">
+        <label class="grow">Name <input id="goal-name" placeholder="e.g. Home down payment" required></label>
+        <label>Target amount (€) <input type="number" class="money" id="goal-target" min="0" step="any" required></label>
+        <label>Target month <input type="month" id="goal-due"></label>
+        <label>Initial (€) <input type="number" class="money" id="goal-initial" min="0" step="any" placeholder="0"></label>
+        <label>Monthly (€) <input type="number" class="money" id="goal-monthly" min="0" step="any" placeholder="0"></label>
+        <details class="goal-pick" id="goal-pick">
+          <summary>Link existing positions <span class="muted" id="goal-pick-summary">(none)</span></summary>
+          <div class="goal-pick-list" id="goal-pick-list"></div>
+        </details>
+        <button type="submit" class="btn-primary">Create goal</button>
+      </form>
+      <div id="goal-preview" class="goal-preview" aria-live="polite"></div>
+    </div>
+    <div id="goals-list"></div>
+  </section>
+
+  <!-- Todos -->
+  <section id="tab-todo" class="tab-panel" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2>Action items</h2>
+        <div class="segmented" role="radiogroup" aria-label="Filter">
+          <label><input type="radio" name="todo-filter" value="open" checked> Open</label>
+          <label><input type="radio" name="todo-filter" value="done"> Completed</label>
+          <label><input type="radio" name="todo-filter" value="all"> All</label>
+        </div>
+      </div>
+      <form class="inline-form" id="todo-form">
+        <label class="grow">New task <input id="todo-text" placeholder="e.g. Monthly ETF purchase" required></label>
+        <label>Amount (€) <input type="number" class="money" id="todo-amount" step="any" placeholder="—"></label>
+        <label>Due date <input type="date" id="todo-due"></label>
+        <button type="submit" class="btn-primary" data-i18n="add">Add</button>
+      </form>
+      <ul class="todo-list" id="todo-list"></ul>
+      <div class="todo-foot">
+        <span class="muted small" id="todo-summary"></span>
+        <button type="button" class="link-btn" id="todo-clear">Clear completed tasks</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Advice & Alerts -->
+  <section id="tab-conseils" class="tab-panel" hidden>
+    <div class="card" id="alertes">
+      <div class="card-head">
+        <h2>Alerts <span class="muted">last 30 days, checked every trading day after market close</span></h2>
+        <button type="button" class="btn-secondary" id="alerts-seen-all" hidden>Mark all as read</button>
+      </div>
+      <div id="alerts-history"></div>
+      <p class="small muted">Configure thresholds, push notifications, and email reports in <button type="button" class="link-btn" data-goto="reglages" data-i18n="navSettings">Settings</button>.</p>
+    </div>
+    <div class="card">
+      <h2>Insights &amp; allocation checks</h2>
+      <div class="advice-grid" id="advice-auto"></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h2>Personal investment rules &amp; notes</h2>
+        <button type="button" class="btn-secondary" id="add-note">+ Add</button>
+      </div>
+      <div class="notes" id="notes"></div>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section id="tab-reglages" class="tab-panel" hidden>
+    <div class="card" id="profiles-section">
+      <h2><span data-i18n="profilesTitle">Profiles</span> <span class="muted" data-i18n="profilesSub">Each profile is an independent net worth &amp; budget workspace.</span></h2>
+      <div id="profiles-card"></div>
+    </div>
+    <div class="card" id="profil">
+      <h2>Personal &amp; tax profile <span class="muted">household, income &amp; safety net</span></h2>
+      <div id="profile-card"></div>
+    </div>
+    <div class="card" id="banque">
+      <h2>Bank accounts <span class="muted">checking &amp; savings sync via Enable Banking (PSD2)</span></h2>
+      <div id="bank-card"></div>
+    </div>
+    <div class="card" id="reglages-alertes">
+      <h2>Alerts &amp; notifications</h2>
+      <div class="alerts-grid">
+        <div>
+          <h3>Web Push notifications</h3>
+          <div id="alerts-push"></div>
+          <h3>Monthly email report</h3>
+          <div id="report-email"></div>
+        </div>
+        <div>
+          <h3>Alert thresholds</h3>
+          <div id="alerts-settings"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card" id="widget-section">
+      <h2><span data-i18n="widgetTitle">Mobile Home-Screen Widget</span> <span class="muted" data-i18n="widgetSub">Percentage-only daily performance widget for the Android &amp; iOS companion apps.</span></h2>
+      <div id="widget-card"></div>
+    </div>
+    <div class="card" id="mcp">
+      <h2>AI Access (MCP) <span class="muted">read-only by default, opt-in write scopes &amp; scoped Bearer keys</span></h2>
+      <div id="mcp-card"></div>
+    </div>
+  </section>
+
+  <!-- Projection -->
+  <section id="tab-projection" class="tab-panel" hidden>
+    <div class="kpis" id="projection-kpis"></div>
+    <div class="card">
+      <h2>Year-by-year review <span class="muted">actual vs expected trajectory</span></h2>
+      <div class="table-wrap"><table id="yearly-table"></table></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h2>Monte-Carlo Simulation <span class="muted" id="mc-sub"></span></h2>
+        <button type="button" class="btn-secondary" id="mc-rerun">New simulation</button>
+      </div>
+      <div class="mc-controls">
+        <div class="segmented" role="radiogroup" aria-label="Method">
+          <label><input type="radio" name="mc-method" value="historique"> MSCI World (historical bootstrap)</label>
+          <label><input type="radio" name="mc-method" value="normale"> Theoretical (log-normal)</label>
+        </div>
+        <div class="segmented mc-unit" role="radiogroup" aria-label="Currency basis">
+          <label><input type="radio" name="mc-unit" value="courants" checked> Nominal €</label>
+          <label><input type="radio" name="mc-unit" value="aujourdhui"> Today’s € (real)</label>
+        </div>
+        <label class="mc-period">History
+          <select data-mc="historyStart" id="mc-period">
+            <option value="1971">Since 1971 (S&amp;P 500 → MSCI World)</option>
+            <option value="2001">Since 2001 (MSCI World only)</option>
+          </select>
+        </label>
+      </div>
+      <p class="muted small" id="mc-explain"></p>
+      <div class="kpis compact-kpis" id="mc-kpis"></div>
+      <div class="chart-box evo-box"><canvas id="chart-mc" aria-label="Monte-Carlo wealth trajectories"></canvas><div class="evo-readout" id="mc-readout" aria-live="polite" hidden></div></div>
+      <details class="extra" id="mc-params">
+        <summary>Simulation assumptions</summary>
+        <p class="muted small" id="mc-params-help"></p>
+        <div class="param-grid" id="mc-grid"></div>
+        <p class="muted small" id="mc-pockets"></p>
+        <button type="button" class="link-btn" id="mc-reset">Reset to target-derived assumptions</button>
+      </details>
+    </div>
+    <div class="card">
+      <h2>Trajectory parameters</h2>
+      <div class="param-grid">
+        <label>Start month <input type="month" data-setting="projection.startMonth"></label>
+        <label>Starting capital (€) <input type="number" class="money" step="any" data-setting="projection.startCapital"></label>
+        <label>Target month <input type="month" data-setting="projection.goalMonth"></label>
+        <label>Target label <input data-setting="projection.goalLabel" placeholder="e.g. Age 45"></label>
+        <label>Extra annual contribution (€/yr) <input type="number" class="money" step="any" data-setting="projection.extraYearly"></label>
+        <label>Allocation drift alert (pts) <input type="number" step="0.5" min="0" data-setting="driftThreshold"></label>
+      </div>
+      <h3>Monthly contributions</h3>
+      <div id="contrib-steps"></div>
+      <button type="button" class="btn-secondary" id="add-step">+ Add step</button>
+      <h3>Expected annual return by class <span class="muted" id="weighted-return"></span></h3>
+      <div class="param-grid" id="returns-grid"></div>
+    </div>
+  </section>
+
+  <!-- Retirement / FI -->
+  <section id="tab-rente" class="tab-panel" hidden>
+    <div class="rente-layout">
+      <div class="card rente-params">
+        <div class="card-head">
+          <h2>Assumptions</h2>
+          <button type="button" class="btn-secondary" id="rente-defaults">Defaults</button>
+        </div>
+        <div class="param-grid one">
+          <label>Retirement start month <input type="month" data-setting="projection.goalMonth"></label>
+          <label>Birth month <input type="month" data-setting="rente.birthMonth"></label>
+        </div>
+        <div id="rente-sliders"></div>
+        <h3>Withdrawal taxation</h3>
+        <div class="segmented full" role="radiogroup" aria-label="Tax mode">
+          <label><input type="radio" name="tax-mode" value="auto"> By wrapper (FR)</label>
+          <label><input type="radio" name="tax-mode" value="manuel"> Flat rate</label>
+        </div>
+        <div id="tax-auto" class="param-grid one">
+          <label>Capital gain share (%) <input type="number" min="0" max="95" step="1" id="gain-share"></label>
+          <label>Direct REIT / SCPI tax rate (%) <input type="number" min="0" max="60" step="0.5" data-setting="rente.scpiTax"></label>
+          <label>French Life Insurance allowance
+            <select data-setting="rente.avAllowance">
+              <option value="4600">€4,600 (single)</option>
+              <option value="9200">€9,200 (couple)</option>
+            </select>
+          </label>
+        </div>
+        <div id="tax-manual"></div>
+      </div>
+      <div class="rente-results">
+        <div class="kpis" id="rente-kpis"></div>
+        <div class="card" id="tax-card">
+          <h2>Withdrawal tax <span class="muted" id="tax-sub"></span></h2>
+          <div class="table-wrap"><table id="tax-table"></table></div>
+          <p class="muted small" id="tax-note"></p>
+        </div>
+        <div class="card">
+          <h2>Projected milestones</h2>
+          <div class="table-wrap"><table id="rente-scenarios"></table></div>
+          <p class="muted small" id="rente-reached"></p>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Drawdown phase <span class="muted">today’s euros</span></h2>
+            <div class="segmented" role="radiogroup" aria-label="Scenario">
+              <label><input type="radio" name="rente-scenario" value="projection" checked> From actual</label>
+              <label><input type="radio" name="rente-scenario" value="theoretical"> Expected curve</label>
+            </div>
+          </div>
+          <div class="rente-verdict" id="rente-verdict"></div>
+          <div class="chart-box rente-box"><canvas id="chart-rente" aria-label="Capital during retirement"></canvas></div>
+          <details class="extra">
+            <summary>Year-by-year table</summary>
+            <div class="table-wrap"><table id="rente-table"></table></div>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Backtest (Desktop integrated) -->
+  <section id="tab-backtest" class="tab-panel" hidden></section>
+
+  <!-- Performance -->
+  <section id="tab-performance" class="tab-panel" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2 data-i18n="subPerformance">Performance</h2>
+        <div class="row perf-controls">
+          <div class="segmented" role="radiogroup" aria-label="Group by" id="perf-by">
+            <label><input type="radio" name="perf-by" value="fund" checked> Asset</label>
+            <label><input type="radio" name="perf-by" value="envelope"> Account</label>
+            <label><input type="radio" name="perf-by" value="pocket"> Sleeve</label>
+            <label><input type="radio" name="perf-by" value="selection"> Selection</label>
+          </div>
+          <label class="inline-select">Period <select id="perf-period"></select></label>
+          <label class="inline-select">Benchmark <select id="perf-bench"></select></label>
+        </div>
+      </div>
+      <p class="muted small">Computed from your transaction ledger net of fees: <strong>TWR</strong> (time-weighted return vs benchmark) and <strong>IRR</strong> (money-weighted return).</p>
+      <div id="perf-selection" class="perf-selection" hidden></div>
+      <div class="table-wrap"><table id="perf-table" class="perf-table"></table></div>
+      <div id="perf-sold" class="perf-sold" hidden></div>
+      <div id="perf-chart-wrap" class="perf-chart" hidden>
+        <div class="row perf-chart-head">
+          <h3 id="perf-chart-title"></h3>
+          <div class="segmented" role="radiogroup" aria-label="Chart unit" id="perf-unit">
+            <label><input type="radio" name="perf-unit" value="eur" checked> €</label>
+            <label><input type="radio" name="perf-unit" value="pct"> % TWR</label>
+            <label><input type="radio" name="perf-unit" value="money"> % ROI</label>
+          </div>
+        </div>
+        <p class="perf-readout small" id="perf-readout" aria-live="polite"></p>
+        <div class="chart-box perf-chart-box"><canvas id="chart-perf" aria-label="Asset vs benchmark chart"></canvas></div>
+      </div>
+      <div id="perf-warnings"></div>
+    </div>
+  </section>
+
+  <!-- Transactions Ledger -->
+  <section id="tab-mouvements" class="tab-panel" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2><span data-i18n="subTransactions">Transactions</span> <span class="muted" id="mv-count"></span></h2>
+        <button type="button" class="btn-secondary" id="mv-start" hidden>Initialize from current positions</button>
+      </div>
+      <div id="mv-start-info"></div>
+      <form class="mv-form" id="mv-form">
+        <label>Date <input type="date" id="mv-date" required></label>
+        <label>Type <select id="mv-type"></select></label>
+        <label class="grow">Position <select id="mv-line"></select></label>
+        <label>Account <input id="mv-envelope" list="mv-envelopes" required></label>
+        <label class="grow">Asset <input id="mv-label" list="mv-labels"></label>
+        <label>ISIN <input id="mv-isin" size="13"></label>
+        <label data-mv-field="quantity">Quantity <input type="number" class="money" id="mv-quantity" step="any" min="0"></label>
+        <label data-mv-field="price"><span id="mv-price-label">Unit price (€)</span> <input type="number" class="money" id="mv-price" step="any" min="0"></label>
+        <label data-mv-field="amount"><span id="mv-amount-label">Amount (€)</span> <input type="number" class="money" id="mv-amount" step="any" min="0"></label>
+        <label data-mv-field="fees">Fees (€) <input type="number" class="money" id="mv-fees" step="any" min="0"></label>
+        <label class="grow">Note <input id="mv-note" data-i18n-placeholder="optional" placeholder="Optional"></label>
+        <label id="mv-class-wrap" hidden>Class <select id="mv-class"></select></label>
+        <button type="submit" class="btn-primary" data-i18n="add">Add</button>
+        <p class="muted small mv-help" id="mv-help"></p>
+        <datalist id="mv-envelopes"></datalist><datalist id="mv-labels"></datalist>
+      </form>
+      <div class="filters">
+        <label>Account <select id="mv-filter"></select></label>
+      </div>
+      <div class="table-wrap"><table id="mv-table"></table></div>
+    </div>
+  </section>
+
+  <!-- Tax & Accounts / Envelopes (with Broker + Custom Logo!) -->
+  <section id="tab-fiscalite" class="tab-panel" hidden>
+    <div class="card">
+      <h2>Estimated liquidation tax <span class="muted">French tax wrapper rules (optional)</span></h2>
+      <p class="muted small">Estimated per wrapper (PEA 5y, Life Insurance 8y, Employee Savings, Brokerage/Crypto flat tax, direct REIT/SCPI). Informational only — not tax advice.</p>
+      <div class="kpis small-kpis" id="sale-tax-kpis"></div>
+      <div class="table-wrap"><table id="sale-tax-table" class="tax-table"></table></div>
+      <div id="sale-tax-notes"></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h2>Accounts, Brokers &amp; Logos</h2>
+        <label class="btn-secondary file-btn"><span data-i18n="customLogoUpload">Upload custom logo…</span><input type="file" id="upload-custom-logo" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label>
+      </div>
+      <p class="muted small">Associate each account/envelope with its tax wrapper, broker, and built-in or custom logo.</p>
+      <div id="custom-logo-status" class="small"></div>
+      <div class="table-wrap"><table id="accounts-table"></table></div>
+    </div>
+  </section>
+
+  <!-- Budget & Cashflow -->
+  <section id="tab-budget" class="tab-panel" hidden></section>
+
+  <details class="extra data-tools">
+    <summary data-i18n="dataBackupSummary">Backup &amp; data import</summary>
+    <p class="muted small" data-i18n="dataBackupDesc">Full JSON backup of all profiles (positions, history, budget, settings). Importing restores or creates profiles contained in the file.</p>
+    <div class="row">
+      <a class="btn-secondary" href="/api/patrimoine-export" download="wealth-lens-backup.json" data-i18n="exportJsonBtn">Export backup (JSON)</a>
+      <label class="btn-secondary file-btn"><span data-i18n="importJsonBtn">Import backup (JSON)…</span><input type="file" id="import-file" accept=".json,application/json" hidden></label>
+      <button type="button" class="btn-secondary" id="footer-import-history" data-i18n="importHistoryBtn">Import history (CSV / JSON)</button>
+    </div>
+  </details>
+</main>
+
+<!-- Side Drawer -->
+<div class="drawer-bg" id="pos-drawer-bg" hidden></div>
+<aside class="drawer" id="pos-drawer" role="dialog" aria-modal="true" aria-labelledby="pos-drawer-title" hidden>
+  <div class="drawer-head">
+    <h2 id="pos-drawer-title"></h2>
+    <button type="button" class="icon-btn drawer-close" id="pos-drawer-close" data-i18n-aria="close" aria-label="Close">✕</button>
+  </div>
+  <div class="drawer-body" id="pos-drawer-body"></div>
+</aside>
+<script src="/vendor/chart.js"></script>
+<script type="module" src="/theme.js"></script>
+<script type="module" src="/patrimoine.js"></script>
+</body>
+</html>

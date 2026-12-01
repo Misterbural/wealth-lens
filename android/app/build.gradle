@@ -1,0 +1,63 @@
+// Wealth Lens Android app: loads https://<APP_HOST>/app inside an embedded WebView
+// with a home-screen "Today" widget reading /api/widget via X-Widget-Key.
+// Built and optionally signed by .github/workflows/android.yml.
+//
+// Per-deployment settings (environment variables or Gradle -P properties):
+//   APP_HOST        Public hostname of your Wealth Lens server (e.g. wealth.example.com)
+//   ANDROID_APP_ID  Android application ID (e.g. com.example.wealthlens), matching
+//                   ANDROID_PACKAGE on the server for /.well-known/assetlinks.json.
+plugins {
+    id 'com.android.application'
+}
+
+def setting = { String name, String fallback ->
+    def v = project.findProperty(name) ?: System.getenv(name)
+    return v ? v.toString().trim() : fallback
+}
+def site = setting('APP_HOST', 'wealth.example.com')
+def appId = setting('ANDROID_APP_ID', 'app.wealthlens')
+
+android {
+    namespace 'app.wealthlens'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId appId
+        minSdk 21
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv('VERSION_CODE') ?: '1')
+        versionName "1.${System.getenv('VERSION_CODE') ?: '0'}"
+        manifestPlaceholders = [
+            hostName: site,
+            launcherName: 'Wealth Lens',
+        ]
+        // "Today" widget endpoint (must bypass Cloudflare Access; authenticated by X-Widget-Key).
+        resValue 'string', 'site_host', site
+        resValue 'string', 'widget_url', "https://${site}/api/widget"
+    }
+
+    // Signing keystore provided via GitHub Actions secrets or local environment (never committed).
+    def keystore = System.getenv('KEYSTORE_FILE')
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS') ?: 'wealthlens'
+                keyPassword System.getenv('KEY_PASSWORD') ?: System.getenv('KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keystore) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

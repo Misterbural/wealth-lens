@@ -1,0 +1,18 @@
+iShares Core S&P 500 ETF
+Fund Holdings as of,"Oct 09, 2026"
+ 
+Ticker,Name,Sector,Asset Class,Market Value,Weight (%),Notional Value,Quantity,Price,Location,Exchange,Currency,FX Rate,Market Currency,Accrual Date
+"NVDA","NVIDIA CORP","Information Technology","Equity","1","7.80","1","1","1","United States","NASDAQ","USD","1.00","USD","-"
+"AAPL","APPLE INC","Information Technology","Equity","1","6.50","1","1","1","United States","NASDAQ","USD","1.00","USD","-"
+"LLY","ELI LILLY","Health Care","Equity","1","1.40","1","1","1","United States","New York Stock Exchange Inc.","USD","1.00","USD","-"
+"AMAT","APPLIED MATERIAL INC","Information Technology","Equity","1","0.30","1","1","1","United States","NASDAQ","USD","1.00","USD","-"
+"V","VISA INC CLASS A","Financials","Equity","1","1.00","1","1","1","United States","New York Stock Exchange Inc.","USD","1.00","USD","-"
+"VST","VISTRA CORP","Utilities","Equity","1","0.20","1","1","1","United States","New York Stock Exchange Inc.","USD","1.00","USD","-"
+"MRK","MERCK & CO INC","Health Care","Equity","1","0.60","1","1","1","United States","New York Stock Exchange Inc.","USD","1.00","USD","-"
+"ADP","AUTOMATIC DATA PROCESSING INC","Industrials","Equity","1","0.40","1","1","1","United States","NASDAQ","USD","1.00","USD","-"
+"GWW","W W GRAINGER INC","Industrials","Equity","1","0.10","1","1","1","United States","New York Stock Exchange Inc.","USD","1.00","USD","-"
+"TROW","T ROWE PRICE GROUP INC","Financials","Equity","1","0.05","1","1","1","United States","NASDAQ","USD","1.00","USD","-"
+"EXPD","EXPEDITORS INTERNATIONAL OF WASHINGTON INC","Industrials","Equity","1","0.05","1","1","1","United States","New York Stock Exchange Inc.","USD","1.00","USD","-"
+"JBHT","J B HUNT TRANSPORT SERVICES INC","Industrials","Equity","1","0.03","1","1","1","United States","NASDAQ","USD","1.00","USD","-"
+"KO","COCA-COLA","Consumer Staples","Equity","1","0.70","1","1","1","United States","New York Stock Exchange Inc.","USD","1.00","USD","-"
+"GM","GENERAL MOTORS","Consumer Discretionary","Equity","1","0.20","1","1","1","United States","New York Stock Exchange Inc.","USD","1.00","USD","-"
