@@ -30,6 +30,16 @@
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
             <key>CFBundleURLName</key>
+            <string>app.wealthlens.app</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>wealth-lens</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>CFBundleURLName</key>
             <string>app.wealthlens.widget</string>
             <key>CFBundleURLSchemes</key>
             <array>
@@ -38,6 +48,11 @@
             </array>
         </dict>
     </array>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
     <key>UIStatusBarStyle</key>
     <string>UIStatusBarStyleLightContent</string>
 </dict>

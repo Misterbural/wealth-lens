@@ -84,6 +84,7 @@ export function render() {
     <h2>${esc(tr('Tracking & Integrations', 'Suivi'))}</h2>
     <div class="menu card flush">
       ${row('security', esc(tr('Security & Password', 'Sécurité & Mot de passe')), esc(authSub), ICON('<rect x="4" y="10" width="14" height="9" rx="2"/><path d="M7 10V7a4 4 0 0 1 8 0v3"/>'))}
+      ${isNativeApp() ? `<a class="mrow" href="wealth-lens://server" style="text-decoration:none;color:inherit"><span class="mi" aria-hidden="true">${ICON('<circle cx="11" cy="11" r="8"/><path d="M3 11h16M11 3a12 12 0 0 1 0 16M11 3a12 12 0 0 0 0 16"/>')}</span><span class="mt">${esc(tr('Server URL', 'URL du serveur'))}<small>${esc(location.origin)}</small></span>${chev}</a>` : ''}
       ${row('bank', esc(tr('Bank accounts', 'Comptes bancaires')), esc(bankSub), ICON('<rect x="3" y="8" width="16" height="10" rx="1.5"/><path d="M2 8l9-5 9 5"/><path d="M7 11v4M11 11v4M15 11v4"/>'))}
       ${row('push', esc(tr('Notifications', 'Notifications')), local.push.subscribed ? esc(tr('Enabled on this device', 'Activées sur ce téléphone')) : esc(tr('Disabled on this device', 'Désactivées sur ce téléphone')), ICON('<path d="M6 9a5 5 0 0 1 10 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M9.5 18a1.6 1.6 0 0 0 3 0"/>'))}
       ${own ? row('report', esc(tr('Monthly email report', 'Bilan mensuel par email')), !r ? t('loading') : !r.configured ? esc(tr('SMTP not configured', 'Envoi non configuré')) : r.enabled ? `${tr('1st of each month', 'Le 1<sup>er</sup> du mois')} · ${esc(r.to)}` : esc(tr('Disabled', 'Désactivé')), ICON('<rect x="3" y="5" width="16" height="12" rx="2"/><path d="M3 7l8 5 8-5"/>')) : ''}
@@ -423,10 +424,11 @@ async function loadWidget() {
   refreshSheet();
 }
 
-const widgetDirectLink = (key) => `wealth-lens-widget://link?k=${encodeURIComponent(key)}`;
-const widgetIntentLink = (key) => `intent://link?k=${encodeURIComponent(key)}#Intent;scheme=wealth-lens-widget;${ANDROID_PACKAGE ? `package=${ANDROID_PACKAGE};` : ''}end`;
+const isNativeApp = () => /WealthLensApp\//.test(navigator.userAgent || '');
+const widgetDirectLink = (key) => `wealth-lens-widget://link?k=${encodeURIComponent(key)}&s=${encodeURIComponent(location.origin)}`;
+const widgetIntentLink = (key) => `intent://link?k=${encodeURIComponent(key)}&s=${encodeURIComponent(location.origin)}#Intent;scheme=wealth-lens-widget;${ANDROID_PACKAGE ? `package=${ANDROID_PACKAGE};` : ''}end`;
 const isAndroidUa = () => /Android/i.test(navigator.userAgent || '');
-const widgetLink = (key) => (isAndroidUa() ? widgetIntentLink(key) : widgetDirectLink(key));
+const widgetLink = (key) => (!isNativeApp() && isAndroidUa() ? widgetIntentLink(key) : widgetDirectLink(key));
 const DEFAULT_NAME = PEOPLE.find((p) => p.id === DEFAULT_PERSON)?.name || DEFAULT_PERSON || '';
 
 const unit = (v) => (v > 0 ? `${v.toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: v < 10 ? 4 : 2 })} €` : '—');

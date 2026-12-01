@@ -130,7 +130,7 @@ Tous les guides détaillés sont disponibles en français et en anglais :
 | :--- | :--- | :--- | :--- |
 | **Installation & auto-hébergement** | [docs/fr/installation.md](./docs/fr/installation.md) | [docs/installation.md](./docs/installation.md) | Docker Compose, Node.js 22 + `systemd`, **authentification intégrée par mot de passe & sessions**, **prompt d’installation assistée par IA**, reverse proxy / Cloudflare Tunnel & Access, sauvegardes SQLite R2, Enable Banking (DSP2), SMTP, Web Push et référence complète `.env`. |
 | **Intégration IA (MCP)** | [docs/fr/mcp.md](./docs/fr/mcp.md) | [docs/mcp.md](./docs/mcp.md) | Connexion à Claude Code, Claude Desktop ou Claude.ai sur `/mcp`, clés Bearer `wlm_`, authentification Cloudflare Access, double verrou d’écriture et liste des outils MCP. |
-| **Applications mobiles & widgets** | [docs/fr/mobile.md](./docs/fr/mobile.md) | [docs/mobile.md](./docs/mobile.md) | Générer et installer l’APK Android + widget « Aujourd’hui » (via GitHub Actions ou SDK Gradle local), PWA Safari iOS et application native iOS SwiftUI + WidgetKit (expérimentale). |
+| **Applications mobiles & widgets** | [docs/fr/mobile.md](./docs/fr/mobile.md) | [docs/mobile.md](./docs/mobile.md) | APK Android universel sur GitHub Releases (saisie de l’URL serveur au premier lancement) + widget « Aujourd’hui », builds personnalisés GitHub Actions/Gradle, PWA Safari iOS et application native universelle iOS SwiftUI + WidgetKit (expérimentale). |
 | **Recréer l’historique de la courbe** | [docs/fr/import-history.md](./docs/fr/import-history.md) | [docs/import-history.md](./docs/import-history.md) | Fonctionnement interne de la fusion `history` / `points` dans `src/patrimoine-model.js`, formats CSV/JSON pris en charge et tutoriel complet pour importer son historique depuis **Finary**, un tableur ou l’API HTTP. |
 
 ---
@@ -149,16 +149,16 @@ Wealth Lens intègre un serveur **Model Context Protocol** (Streamable HTTP) sur
 
 ## Applications mobiles & Widget écran d’accueil
 
-Wealth Lens est utilisable directement sur mobile via `/app`, et fournit également des applications dédiées :
+Wealth Lens est utilisable directement sur mobile via `/app`, et fournit des **applications compagnons universelles** (sans fork ni compilation) :
 
-- **Android (`android/`)** — Application native Android (Trusted Web Activity / WebView) accompagnée d’un **widget « Aujourd’hui »** affichant votre patrimoine total et la variation du jour. Compilez votre APK signé via **GitHub Actions** (`.github/workflows/android.yml`, sans installer le SDK en local) ou en local avec Gradle + Android SDK.
+- **APK Android universel (`android/`)** — Téléchargez `wealth-lens-android.apk` directement depuis [**GitHub Releases**](https://github.com/Misterbural/wealth-lens/releases), saisissez l’URL de votre serveur auto-hébergé au premier lancement (HTTPS ou réseau local), connectez-vous avec votre mot de passe et reliez en un clic le **widget natif « Aujourd’hui »** (variation du jour en % des lignes cotées, sans aucun montant). Changez de serveur à tout moment dans **Réglages → URL du serveur** (`wealth-lens://server`), ou compilez un APK sur mesure via `.github/workflows/android.yml`.
 - **PWA Safari iOS** — Solution recommandée et testée sur iPhone/iPad : ouvrez `https://<votre-domaine>/app` dans Safari → Partager → **Sur l’écran d’accueil**.
-- **iOS natif (`ios/`)** — Projet SwiftUI `WKWebView` + widget `WidgetKit` « Aujourd’hui » avec `ios/project.yml` (XcodeGen) et workflow `.github/workflows/ios.yml`.
+- **iOS natif universel (`ios/`)** — Écran de configuration serveur SwiftUI + `WKWebView` + widget `WidgetKit` « Aujourd’hui » (`ios/project.yml` XcodeGen, publié en `.ipa` non signé via `.github/workflows/ios.yml` & `.github/workflows/release.yml`).
 
 > [!WARNING]
 > **L’application native iOS (`ios/`) est expérimentale et non testée.** N’ayant pas pu être compilée et vérifiée sur matériel Apple physique par le mainteneur, le dossier `ios/` et `.github/workflows/ios.yml` sont fournis comme base de départ communautaire — vos retours de test Xcode et PR sont les bienvenus ! Pour un usage quotidien fiable sur iOS aujourd’hui, privilégiez la **PWA Safari** (`/app`).
 
-→ Instructions détaillées (SDK, keystore, compilation et appairage du widget) dans [docs/fr/mobile.md](./docs/fr/mobile.md).
+→ Instructions détaillées (installation, appairage du widget, keystore de signature et compilation personnalisée) dans [docs/fr/mobile.md](./docs/fr/mobile.md).
 
 ---
 

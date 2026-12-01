@@ -24,19 +24,25 @@ struct WidgetResponse: Decodable {
 }
 
 struct TodayProvider: TimelineProvider {
+    private let serverUrlPref = "wealth_lens_server_url"
     private let keyPref = "wealth_lens_widget_key"
     private let cachePref = "wealth_lens_widget_cache"
-
-    private var host: String {
-        let v = (Bundle.main.object(forInfoDictionaryKey: "WealthLensHost") as? String ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return v.isEmpty ? "wealth.example.com" : v
-    }
 
     private var appGroupId: String {
         let v = (Bundle.main.object(forInfoDictionaryKey: "WealthLensAppGroup") as? String ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return v.isEmpty ? "group.app.wealthlens" : v
+    }
+
+    private func resolveServerBase(defaults: UserDefaults) -> String? {
+        if let saved = defaults.string(forKey: serverUrlPref)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !saved.isEmpty {
+            return saved.hasSuffix("/") ? String(saved.dropLast()) : saved
+        }
+        let buildHost = (Bundle.main.object(forInfoDictionaryKey: "WealthLensHost") as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if buildHost.isEmpty || buildHost.lowercased() == "wealth.example.com" { return nil }
+        return buildHost.contains("://") ? buildHost : "https://\(buildHost)"
     }
 
     func placeholder(in context: Context) -> TodayEntry {
@@ -71,11 +77,15 @@ struct TodayProvider: TimelineProvider {
 
     private func fetchEntry(completion: @escaping (TodayEntry) -> Void) {
         let defaults = UserDefaults(suiteName: appGroupId) ?? .standard
+        guard let base = resolveServerBase(defaults: defaults) else {
+            completion(TodayEntry(date: Date(), total: nil, lines: [], status: "set server in app", paired: false))
+            return
+        }
         guard let key = defaults.string(forKey: keyPref), !key.isEmpty else {
             completion(TodayEntry(date: Date(), total: nil, lines: [], status: "tap to pair", paired: false))
             return
         }
-        guard let url = URL(string: "https://\(host)/api/widget") else {
+        guard let url = URL(string: "\(base)/api/widget") else {
             completion(TodayEntry(date: Date(), total: nil, lines: [], status: "bad host", paired: true))
             return
         }

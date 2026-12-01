@@ -1,14 +1,15 @@
 name: Android APK
 
 on:
+  workflow_call:
   workflow_dispatch:
     inputs:
       app_host:
-        description: "Public hostname of your Wealth Lens server (e.g. wealth.example.com)"
+        description: "Optional fixed server hostname (leave empty for universal APK)"
         required: false
         default: ""
       android_app_id:
-        description: "Android application ID (e.g. app.wealthlens)"
+        description: "Android application ID (default: app.wealthlens)"
         required: false
         default: ""
   push:
@@ -20,6 +21,9 @@ on:
     paths:
       - "android/**"
       - ".github/workflows/android.yml"
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -45,22 +49,30 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/wealth-lens.jks"
             echo "KEYSTORE_FILE=$RUNNER_TEMP/wealth-lens.jks" >> "$GITHUB_ENV"
           else
-            echo "No signing keystore secret configured; building unsigned release APK."
+            echo "No release signing keystore configured; using debug-key fallback so the APK stays installable."
           fi
 
-      - name: Build release APK
+      - name: Build universal release APK
         working-directory: android
         env:
-          APP_HOST: ${{ inputs.app_host || vars.APP_HOST || 'wealth.example.com' }}
+          APP_HOST: ${{ inputs.app_host || vars.APP_HOST || '' }}
           ANDROID_APP_ID: ${{ inputs.android_app_id || vars.ANDROID_APP_ID || 'app.wealthlens' }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS || 'wealthlens' }}
           VERSION_CODE: ${{ github.run_number }}
-        run: gradle --no-daemon assembleRelease
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            export VERSION_NAME="${REF_NAME#v}"
+          fi
+          gradle --no-daemon assembleRelease
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk dist/wealth-lens-android.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: wealth-lens-android-apk
-          path: android/app/build/outputs/apk/release/*.apk
+          path: android/dist/wealth-lens-android.apk
           if-no-files-found: error

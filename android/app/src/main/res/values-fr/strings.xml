@@ -6,6 +6,7 @@
     <string name="widget_label">Aujourd\'hui</string>
     <string name="widget_updating">mise à jour…</string>
     <string name="widget_tap_to_pair">touchez pour relier</string>
+    <string name="widget_no_server">serveur à configurer</string>
     <string name="widget_key_rejected">clé refusée</string>
     <string name="widget_auth_blocked">accès Cloudflare</string>
     <string name="widget_error_code">erreur %1$d</string>
@@ -15,4 +16,18 @@
     <string name="widget_settings_hint">Réglages › Widget mobile</string>
     <string name="widget_paired_toast">Widget relié</string>
     <string name="widget_invalid_link_toast">Lien du widget invalide</string>
+
+    <string name="setup_title">Connexion à votre serveur</string>
+    <string name="setup_subtitle">Saisissez l\'adresse de votre instance Wealth Lens auto-hébergée. Vous vous connecterez à l\'étape suivante.</string>
+    <string name="setup_url_label">URL du serveur</string>
+    <string name="setup_url_hint">https://patrimoine.exemple.fr</string>
+    <string name="setup_connect">Se connecter</string>
+    <string name="setup_checking">Vérification du serveur…</string>
+    <string name="setup_connect_anyway">Ouvrir quand même</string>
+    <string name="setup_cancel">Annuler</string>
+    <string name="setup_invalid_url">Veuillez saisir une URL valide (ex. https://patrimoine.exemple.fr).</string>
+    <string name="setup_unreachable">Impossible de joindre %1$s (%2$s). Vérifiez l\'adresse ou votre connexion.</string>
+    <string name="setup_footer">Auto-hébergé · Enregistré localement sur cet appareil</string>
+    <string name="error_retry">Réessayer</string>
+    <string name="error_change_server">Changer l\'URL du serveur</string>
 </resources>

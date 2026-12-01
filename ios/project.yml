@@ -2,7 +2,7 @@
 # NOTE: This native iOS shell + WidgetKit extension is experimental and untested on physical devices.
 #
 # Customize before running `xcodegen generate` (or pass via GitHub Actions workflow inputs):
-#   APP_HOST      Public hostname of your Wealth Lens server (default: wealth.example.com)
+#   APP_HOST      Optional fixed hostname (leave empty for universal first-launch server setup)
 #   IOS_BUNDLE_ID Bundle identifier prefix (default: app.wealthlens)
 #   APP_GROUP_ID  Shared App Group between app and Today widget (default: group.app.wealthlens)
 name: WealthLens
@@ -17,7 +17,7 @@ settings:
     SWIFT_VERSION: "5.9"
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
-    APP_HOST: "wealth.example.com"
+    APP_HOST: ""
     APP_GROUP_ID: "group.app.wealthlens"
     CODE_SIGN_STYLE: Manual
 

@@ -189,6 +189,18 @@
       color: var(--muted);
       text-align: center;
     }
+    .login-switch-server {
+      margin-top: 12px;
+      text-align: center;
+      font-size: .84rem;
+    }
+    .login-switch-server a {
+      color: var(--accent, #f1c086);
+      text-decoration: none;
+    }
+    .login-switch-server a:hover {
+      text-decoration: underline;
+    }
   </style>
 </head>
 <body class="login-page">
@@ -239,6 +251,9 @@
         <button type="submit" class="btn-primary login-submit" id="login-submit">Sign in</button>
       </form>
       <p class="login-foot" id="login-foot">Self-hosted · Session cookie secured locally</p>
+      <p class="login-switch-server" id="login-switch-server" hidden>
+        <a href="wealth-lens://server" id="login-switch-link">Change server URL</a>
+      </p>
     </section>
   </main>
 
@@ -247,6 +262,7 @@
     import { getLang, setLang, tr } from '/i18n-client.js';
 
     const $ = (s) => document.querySelector(s);
+    const isNativeApp = /WealthLensApp\//.test(navigator.userAgent || '');
     let sessionDays = 30;
 
     function safeNext() {
@@ -266,6 +282,10 @@
       $('#login-remember-lbl').textContent = tr(`Keep me signed in (${sessionDays} days)`, `Rester connecté (${sessionDays} jours)`);
       $('#login-submit').textContent = tr('Sign in', 'Se connecter');
       $('#login-foot').textContent = tr('Self-hosted · Protected with scrypt & HttpOnly session cookie', 'Auto-hébergé · Protégé par scrypt et cookie de session HttpOnly');
+      if (isNativeApp) {
+        $('#login-switch-server').hidden = false;
+        $('#login-switch-link').textContent = tr(`Change server URL (${location.host})`, `Changer l’URL du serveur (${location.host})`);
+      }
     }
 
     applyText();

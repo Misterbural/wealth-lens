@@ -15,6 +15,10 @@ public class WidgetLinkActivity extends Activity {
         super.onCreate(savedInstanceState);
         Uri data = getIntent() != null ? getIntent().getData() : null;
         String key = data != null ? data.getQueryParameter("k") : null;
+        String server = data != null ? data.getQueryParameter("s") : null;
+        if (server != null && !server.trim().isEmpty()) {
+            ServerConfig.save(this, server);
+        }
         if (key != null && key.matches("[A-Za-z0-9_-]{16,128}")) {
             getSharedPreferences(TodayWidget.PREFS, MODE_PRIVATE)
                     .edit()

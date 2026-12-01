@@ -130,7 +130,7 @@ All detailed setup and operational guides are available in both English and Fren
 | :--- | :--- | :--- | :--- |
 | **Installation & Self-Hosting** | [docs/installation.md](./docs/installation.md) | [docs/fr/installation.md](./docs/fr/installation.md) | Docker Compose, bare-metal Node.js 22 + `systemd`, **built-in password auth & sessions**, **AI-assisted install prompt**, reverse proxies / Cloudflare Tunnel & Access, automated R2 SQLite backups, Enable Banking (PSD2), SMTP, Web Push, and full `.env` reference. |
 | **AI Integration (MCP)** | [docs/mcp.md](./docs/mcp.md) | [docs/fr/mcp.md](./docs/fr/mcp.md) | Connect Claude Code, Claude Desktop, or Claude.ai to `/mcp`, scoped `wlm_` Bearer keys, Cloudflare Access auth, double-lock write scopes, and the complete tool reference. |
-| **Mobile Apps & Widgets** | [docs/mobile.md](./docs/mobile.md) | [docs/fr/mobile.md](./docs/fr/mobile.md) | Building & installing the Android APK + Home-Screen **Today** widget (GitHub Actions or local Gradle SDK), iOS Safari PWA, and the experimental native iOS SwiftUI + WidgetKit app. |
+| **Mobile Apps & Widgets** | [docs/mobile.md](./docs/mobile.md) | [docs/fr/mobile.md](./docs/fr/mobile.md) | Universal Android APK from GitHub Releases (enter your server URL on first launch) + Home-Screen **Today** widget, custom GitHub Actions/Gradle builds, iOS Safari PWA, and experimental universal native iOS SwiftUI + WidgetKit app. |
 | **Importing Wealth History** | [docs/import-history.md](./docs/import-history.md) | [docs/fr/import-history.md](./docs/fr/import-history.md) | How the wealth curve merges `history` and `points` in `src/patrimoine-model.js`, supported CSV/JSON formats, and step-by-step instructions to recreate your curve from **Finary**, spreadsheets, or HTTP API. |
 
 ---
@@ -149,16 +149,16 @@ Wealth Lens includes a built-in Streamable HTTP **Model Context Protocol** endpo
 
 ## Mobile Apps & Home-Screen Widget
 
-Wealth Lens runs natively on mobile browsers via `/app`, and also ships companion mobile wrappers:
+Wealth Lens runs natively on mobile browsers via `/app`, and ships **universal companion apps** (no fork or compilation required):
 
-- **Android (`android/`)** — Native Android wrapper (Trusted Web Activity / WebView) + Home-Screen **Today** widget displaying your net worth and live intraday change. Build signed APKs either with **GitHub Actions** (`.github/workflows/android.yml`, zero local SDK required) or locally via Gradle + Android SDK.
+- **Universal Android APK (`android/`)** — Download `wealth-lens-android.apk` directly from [**GitHub Releases**](https://github.com/Misterbural/wealth-lens/releases), enter your self-hosted server URL on first launch (HTTPS or local LAN), sign in with your password, and optionally pair the native Home-Screen **Today** widget (daily % changes of quoted holdings, never euro amounts). Switch servers anytime from **Settings → Server URL** (`wealth-lens://server`), or compile a custom APK via `.github/workflows/android.yml`.
 - **iOS Safari PWA** — Recommended & tested on iOS: open `https://<your-domain>/app` in Safari → Share → **Add to Home Screen**.
-- **Native iOS (`ios/`)** — SwiftUI `WKWebView` wrapper + `WidgetKit` Today widget with `ios/project.yml` (XcodeGen) and `.github/workflows/ios.yml`.
+- **Universal Native iOS (`ios/`)** — SwiftUI server setup + `WKWebView` + `WidgetKit` Today widget (`ios/project.yml` XcodeGen, published as an unsigned `.ipa` via `.github/workflows/ios.yml` & `.github/workflows/release.yml`).
 
 > [!WARNING]
 > **Native iOS (`ios/`) is experimental and untested.** Because it could not be compiled and verified on physical Apple hardware by the maintainer, treat `ios/` and `.github/workflows/ios.yml` as a community starting point — PRs and Xcode test feedback are welcome! For daily use on iOS today, use the tested **Safari PWA** (`/app`).
 
-→ Full SDK, keystore, pairing, and build instructions in [docs/mobile.md](./docs/mobile.md).
+→ Full installation, widget pairing, signing keystore, and custom build instructions in [docs/mobile.md](./docs/mobile.md).
 
 ---
 

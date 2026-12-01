@@ -115,6 +115,11 @@ public class TodayWidget extends AppWidgetProvider {
     }
 
     private static void update(Context context) {
+        String widgetEndpoint = ServerConfig.widgetUrl(context);
+        if (widgetEndpoint == null) {
+            render(context, null, context.getString(R.string.widget_no_server));
+            return;
+        }
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String key = prefs.getString(KEY, null);
         if (key == null) {
@@ -125,7 +130,7 @@ public class TodayWidget extends AppWidgetProvider {
         JSONObject data = null;
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL(context.getString(R.string.widget_url)).openConnection();
+            conn = (HttpURLConnection) new URL(widgetEndpoint).openConnection();
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(9000);
             conn.setInstanceFollowRedirects(false);
@@ -203,8 +208,10 @@ public class TodayWidget extends AppWidgetProvider {
         }
         for (int r = 0; r < ROWS.length; r++) views.setViewVisibility(ROWS[r], r * 2 < count ? View.VISIBLE : View.GONE);
 
-        String url = "https://" + context.getString(R.string.site_host) + (linked ? "/app#portefeuille/perf" : "/app#reglages");
-        Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(context.getPackageName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        String url = ServerConfig.appUrl(context, linked ? "/app#portefeuille/perf" : "/app#reglages");
+        Intent open = url != null
+                ? new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setClass(context, AppLauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                : new Intent(context, AppLauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         views.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(context, 1, open, flags()));
         Intent manual = new Intent(context, TodayWidget.class).setAction(ACTION_REFRESH).putExtra("manual", true);
         views.setOnClickPendingIntent(R.id.refresh, PendingIntent.getBroadcast(context, 2, manual, flags()));
