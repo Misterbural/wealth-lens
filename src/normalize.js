@@ -57,7 +57,7 @@ const NON_EQUITY_NAME = new RegExp(
   'i',
 );
 // Actions, y compris certificats de dépôt (ADR / GDR) et foncières cotées (REIT).
-const EQUITY_ASSET_CLASS = /equit|stock|action|share|\b(adr|gdr|ads)\b|depositary|reit/i;
+const EQUITY_ASSET_CLASS = /equit|stock|action|share|\b(adr|gdr|ads)\b|deposit[ao]ry|reit/i;
 
 const asciiUpper = (text) => text.normalize('NFKD').replace(/[̀-ͯ]/g, '').toUpperCase();
 

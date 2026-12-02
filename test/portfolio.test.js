@@ -44,10 +44,16 @@ test('companyKey rapproche les variantes d’une même société', () => {
 
 test('displayName retire la classe d’action', () => {
   assert.equal(displayName('ALPHABET A'), 'Alphabet');
-  assert.equal(displayName('BERKSHIRE HATHAWAY INC CLASS B'), 'Berkshire Hathaway Inc');
-  assert.equal(displayName('META PLATFORMS INC CL A'), 'Meta Platforms Inc');
+  // Forme juridique retirée aussi : le même nom s'affiche quelle que soit la source.
+  assert.equal(displayName('BERKSHIRE HATHAWAY INC CLASS B'), 'Berkshire Hathaway');
+  assert.equal(displayName('META PLATFORMS INC CL A'), 'Meta Platforms');
   assert.equal(displayName('NVIDIA'), 'Nvidia');
-  assert.equal(displayName('AT&T INC'), 'AT&T Inc');
+  assert.equal(displayName('NVIDIA Corporation'), 'Nvidia');
+  assert.equal(displayName('AT&T INC'), 'AT&T');
+  assert.equal(displayName('MERCK & CO INC'), 'Merck & Co');
+  assert.equal(displayName('Merck KGaA'), 'Merck KGaA');
+  assert.equal(displayName('Fomento Economico Mexicano S.A.B. de C.V.'), 'Fomento Economico Mexicano');
+  assert.equal(displayName('Taiwan Semiconductor Manufacturing Co. Ltd.'), 'Taiwan Semiconductor Manufacturing');
 });
 
 test('rapprochement souple : abréviations MSCI / iShares', () => {
@@ -301,7 +307,7 @@ test('chevauchement : Σ min des poids, parts directionnelles, sociétés commun
 test('comparaison avec un indice : écarts par société et par pays, part active, sociétés non détenues', () => {
   const result = computeBreakdown([{ key: 'a', label: 'A', amount: 1_000 }], { a: A }, null, { label: 'Indice B', holdings: B });
   // Le portefeuille ne liste que les sociétés détenues…
-  assert.deepEqual(result.rows.map((r) => r.company), ['Xenon Corp', 'Yttrium SA', 'Zinc AG']);
+  assert.deepEqual(result.rows.map((r) => r.company), ['Xenon', 'Yttrium', 'Zinc']);
   // … la comparaison couvre aussi celles de l'indice.
   const byName = Object.fromEntries(result.comparison.companies.map((r) => [companyKey(r.company), r]));
   close(byName[companyKey('XENON')].diffPct, 30);
@@ -326,7 +332,7 @@ test('devise : celle du pays de la société, sinon la devise de cotation', asyn
   const result = computeBreakdown([{ key: 'acwi', label: 'MSCI ACWI', amount: 1_000 }], { acwi });
   const cur = Object.fromEntries(result.rows.map((r) => [r.company, r.currency]));
   assert.equal(cur.Nvidia, 'USD');
-  assert.equal(cur['Samsung Electronics Co'], 'KRW');
+  assert.equal(cur['Samsung Electronics'], 'KRW');
   assert.equal(cur.Nestle, 'CHF');
   assert.equal(cur['LVMH Moet Hennessy'], 'EUR');
   close(groupBy(result, 'currency').reduce((s, g) => s + g.weightPct, 0), 100);

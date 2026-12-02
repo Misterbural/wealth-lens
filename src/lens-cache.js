@@ -3,9 +3,10 @@
 // La composition ne dépend que des indices détenus (et de ceux de la cible) : les montants
 // sont appliqués ensuite par l'appli (src/target.js, exposure). Le serveur garde donc, pour
 // chaque patrimoine, le résultat du calcul pour son jeu d'indices :
-// - recalculé deux fois par jour (compositions retéléchargées), au démarrage du service
-//   (nouveau rapport Indépendance AM déployé, par exemple), et en arrière-plan après chaque
-//   enregistrement des lignes, des mouvements ou de la cible ;
+// - recalculé après le téléchargement quotidien des indices (indices-data.js, refreshAll),
+//   au démarrage du service, et en arrière-plan après chaque enregistrement des lignes, des
+//   mouvements ou de la cible. Le calcul lit les positions des indices enregistrées en base
+//   (table index_holdings) : il ne retélécharge rien ;
 // - gardé sur disque à côté de la base : un redémarrage ne fait pas réattendre l'appli.
 // L'appli reçoit le dernier résultat connu tout de suite ; si son jeu d'indices diffère (ligne
 // ajoutée à l'instant), elle repasse par /api/compute, rapide car les compositions sont en cache.
@@ -25,7 +26,8 @@ export function lensKeys(positions, targets) {
 }
 export const lensSignature = ({ held, candidates }) => JSON.stringify([held, candidates]);
 
-// Recalculs programmés (heure de Paris) : avant l'ouverture et après la clôture des bourses.
+// Ancien recalcul programmé (heure de Paris), gardé pour dueLensSlot : le serveur recalcule
+// désormais après le téléchargement quotidien des indices.
 export const LENS_HOURS = [7, 19];
 
 /**

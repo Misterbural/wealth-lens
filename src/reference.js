@@ -24,6 +24,12 @@ import { defaultSnapshotPath, PROJECT_ROOT } from './data-dir.js';
 
 export const SNAPSHOT_PATH = defaultSnapshotPath();
 
+// 2 : colonne « classification » (MSCI prioritaire). Une copie plus ancienne est
+// régénérée au démarrage (et gardée tant que la régénération échoue).
+export const SNAPSHOT_VERSION = 2;
+
+const classificationRank = (row) => (row?.classification === 'msci' ? 0 : 1);
+
 let cached;
 
 function readSnapshotFile(file) {
@@ -32,16 +38,19 @@ function readSnapshotFile(file) {
   if (cached?.file === file && cached?.mtimeMs === stat.mtimeMs) return cached.value;
   try {
     const raw = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString('utf8'));
-    // Stockage en colonnes : [name, ticker, isin, country, sector], chaînes vides pour les valeurs absentes.
+    // Stockage en colonnes : [name, ticker, isin, country, sector, classification],
+    // chaînes vides pour les valeurs absentes (classification : « msci » ou vide).
     const value = {
+      version: Number(raw.version) || 1,
       generatedAt: raw.generatedAt,
       sources: raw.sources,
-      rows: raw.rows.map(([name, ticker, isin, country, sector]) => ({
+      rows: raw.rows.map(([name, ticker, isin, country, sector, classification]) => ({
         name,
         ticker: ticker || null,
         isin: isin || null,
         country: country || null,
         sector: sector || null,
+        ...(classification ? { classification } : {}),
       })),
     };
     cached = { file, mtimeMs: stat.mtimeMs, value };
@@ -73,15 +82,17 @@ export function loadSnapshot(file = null) {
 export function writeSnapshot(rows, sources, file = defaultSnapshotPath(), now = new Date()) {
   const seen = new Set();
   const out = [];
-  for (const r of rows) {
+  // Lignes classées par MSCI d'abord : en cas de doublon, c'est leur pays / secteur qui reste.
+  const ordered = rows.map((r, i) => [r, i]).sort(([a, i], [b, j]) => classificationRank(a) - classificationRank(b) || i - j);
+  for (const [r] of ordered) {
     if (!r.name || (!r.country && !r.sector)) continue;
-    const row = [r.name, r.ticker || '', r.isin || '', r.country || '', r.sector || ''].map((v) => String(v).trim());
+    const row = [r.name, r.ticker || '', r.isin || '', r.country || '', r.sector || '', r.classification || ''].map((v) => String(v).trim());
     const key = row.slice(0, 3).join('|').toUpperCase();
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(row);
   }
-  const payload = { generatedAt: now.toISOString(), sources, rows: out };
+  const payload = { version: SNAPSHOT_VERSION, generatedAt: now.toISOString(), sources, rows: out };
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, zlib.gzipSync(JSON.stringify(payload), { level: 9 }));
   cached = undefined;

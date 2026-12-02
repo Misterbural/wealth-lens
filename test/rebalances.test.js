@@ -59,12 +59,14 @@ test('default watched index is MSCI World with physical ETF prioritized and MSCI
   const watched = watchedIndices();
   assert.deepEqual(watched.map((e) => e.key), ['msci_world']);
   assert.equal(watched[0].sources[0].type, 'http');
-  assert.match(watched[0].sources[0].label, /SWDA|URTH/i);
+  assert.match(watched[0].sources[0].label, /Xtrackers MSCI World/i);
+  // No iShares source: it blocks servers (HTTP 403).
+  assert.ok(!watched[0].sources.some((s) => /ishares\.com/.test(s.url || '')));
   assert.deepEqual(watched.map((e) => e.msci.index_code), ['990100']);
   assert.equal(entry.msci.index_code, '703755');
 
   // Every major index in catalog.yaml has a physical ETF / official primary source ahead of MSCI fallback.
-  for (const key of ['msci_world', 'msci_world_quality', 'msci_world_momentum', 'msci_acwi', 'msci_em', 'msci_usa', 'msci_usa_quality', 'sp500', 'nasdaq100', 'euro_stoxx_50', 'stoxx_europe_600', 'cac40']) {
+  for (const key of ['msci_world', 'msci_world_momentum', 'msci_usa', 'msci_acwi', 'msci_em', 'sp500', 'nasdaq100', 'euro_stoxx_50', 'stoxx_europe_600']) {
     const ordered = prioritizeRebalanceSources(catalog.indices[key]?.sources);
     assert.ok(ordered.length >= 1, `${key} should have at least 1 rebalance source`);
     assert.notEqual(ordered[0].type, 'msci', `${key} should prioritize physical ETF or official source over delayed MSCI tool`);
@@ -246,12 +248,15 @@ test('physical ETF priority, ETF micro-noise filtering, country/sector preservat
     assert.ok(det.byCountry.some((c) => c.label === 'Danemark' && c.diffPct < 0));
     assert.ok(det.bySector.length >= 2);
 
-    // 4. Automatic MSCI fallback when all physical ETF CSV endpoints fail.
+    // 4. Automatic MSCI fallback when all physical ETF CSV endpoints fail. A different
+    //    source writes names differently: new baseline, never a false rebalance event.
     calls.length = 0;
     failEtf = true;
+    const eventsBefore = reb.listWatches().indices.find((w) => w.key === 'msci_world').events.length;
     const { results: [r4] } = await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-11-15') });
-    assert.equal(r4.status, 'unchanged');
+    assert.equal(r4.status, 'rebaselined');
     assert.equal(r4.sourceKind, 'msci');
+    assert.equal(reb.listWatches().indices.find((w) => w.key === 'msci_world').events.length, eventsBefore);
     assert.equal(calls.at(-1), 'msci');
     assert.ok(calls.includes('http'));
   } finally {
@@ -275,13 +280,13 @@ test('SQLite openRebalances & API : full catalog indices, custom physical ETF UR
     // Standalone /rebalancements page is removed (managed inside Allocation > Rebalances).
     assert.equal((await fetch(`${base}/rebalancements`)).status, 404);
 
-    // Default seeded with MSCI World + exposes bimonthly cadence and ALL non-active catalog indices.
+    // Default seeded with MSCI World + exposes daily cadence and ALL non-active catalog indices.
     const initial = await (await fetch(`${base}/api/rebalances`)).json();
     assert.deepEqual(initial.indices.map((x) => x.key), ['msci_world']);
-    assert.equal(initial.cadence, 'bimonthly');
+    assert.equal(initial.cadence, 'daily');
     assert.equal(initial.indices[0].sourceKind, 'etf');
     const availKeys = new Set(initial.availableCatalog.map((c) => c.key));
-    for (const expectedKey of ['sp500', 'nasdaq100', 'msci_world_quality', 'msci_usa', 'msci_usa_quality', 'euro_stoxx_50', 'stoxx_europe_600', 'cac40']) {
+    for (const expectedKey of ['sp500', 'nasdaq100', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'euro_stoxx_50', 'stoxx_europe_600']) {
       assert.ok(availKeys.has(expectedKey), `availableCatalog should include ${expectedKey}`);
     }
 
@@ -390,10 +395,11 @@ test('SQLite openRebalances & API : full catalog indices, custom physical ETF UR
 });
 
 test('rebalanceSlotKey & resolveRebalanceCadence support bimonthly (1st & 15th), monthly, and daily', () => {
-  assert.equal(resolveRebalanceCadence({}), 'bimonthly');
+  assert.equal(resolveRebalanceCadence({}), 'daily');
   assert.equal(resolveRebalanceCadence({ WEALTH_LENS_REBALANCE_CADENCE: 'monthly' }), 'monthly');
   assert.equal(resolveRebalanceCadence({ WEALTH_LENS_REBALANCE_CADENCE: 'daily' }), 'daily');
-  assert.equal(resolveRebalanceCadence({ WEALTH_LENS_REBALANCE_CADENCE: 'invalid' }), 'bimonthly');
+  assert.equal(resolveRebalanceCadence({ WEALTH_LENS_REBALANCE_CADENCE: 'invalid' }), 'daily');
+  assert.equal(resolveRebalanceCadence({ WEALTH_LENS_REBALANCE_CADENCE: 'bimonthly' }), 'bimonthly');
 
   assert.equal(rebalanceSlotKey('2026-12-01', 'bimonthly'), '2026-12-H1');
   assert.equal(rebalanceSlotKey('2026-12-14', 'bimonthly'), '2026-12-H1');
@@ -438,19 +444,19 @@ test('Node scheduler runPeriodicJobs: bimonthly rebalances (1st & 15th) + notify
   });
 
   try {
-    // 1. Before 06:30 Paris time (05:00 UTC = 06:00 CET on Tuesday 2026-12-01) -> nothing runs.
-    const early = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-01T05:00:00Z') });
+    // 1. Early morning (04:59 UTC = 05:59 CET on Tuesday 2026-12-01) -> nothing runs.
+    const early = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-01T04:59:00Z') });
     assert.deepEqual(early, []);
     assert.deepEqual([rebCalls, btCalls, fundCalls], [0, 0, 0]);
 
-    // 2. Dec 1 08:00 CET -> runs bimonthly H1 rebalance check + daily active funds, skips Saturday backtest.
-    const dec1 = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-01T07:00:00Z') });
+    // 2. Dec 1 10:00 CET -> runs bimonthly H1 rebalance check + daily active funds (from 10:00), skips Saturday backtest.
+    const dec1 = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-01T09:00:00Z') });
     assert.deepEqual([rebCalls, btCalls, fundCalls], [1, 0, 1]);
     assert.ok(dec1.some((s) => /baseline/i.test(s)));
     assert.ok(dec1.some((s) => /active funds/i.test(s)));
 
-    // 3. Dec 2 08:00 CET -> skips rebalances (same 2026-12-H1 slot), still runs daily active funds.
-    const dec2 = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-02T07:30:00Z') });
+    // 3. Dec 2 10:30 CET -> skips rebalances (same 2026-12-H1 slot), still runs daily active funds.
+    const dec2 = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-02T09:30:00Z') });
     assert.deepEqual([rebCalls, btCalls, fundCalls], [1, 0, 2]);
     assert.ok(!dec2.some((s) => /rebalances/i.test(s)));
 
@@ -501,7 +507,7 @@ test('Node scheduler runPeriodicJobs: bimonthly rebalances (1st & 15th) + notify
     await runPeriodicJobs(store, {
       state: { rebalanceSlot: null, backtestWeek: null, activeFundsDate: null },
       rebalanceCadence: 'bimonthly',
-      now: new Date('2026-12-05T08:00:00Z'),
+      now: new Date('2026-12-05T09:00:00Z'),
       getRebalances: async () => { throw new Error('ETF source offline'); },
       refreshBacktest: async () => { throw new Error('Yahoo 503'); },
       refreshActiveFunds: async () => { throw new Error('PDF unreachable'); },

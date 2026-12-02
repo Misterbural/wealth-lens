@@ -3,6 +3,7 @@
 // Watched indices are persisted in SQLite (MSCI World by default) and managed directly in-app.
 
 import { askConfirm } from '/confirm-dialog.js';
+import { bindIsharesWarning, isharesWarningHtml } from '/etf-source-warning.js';
 import { labelCountry, labelSector, locale, t, tr } from '/i18n-client.js';
 
 export function setupRebalances({ api, esc }) {
@@ -10,7 +11,7 @@ export function setupRebalances({ api, esc }) {
     loaded: false,
     loading: false,
     checking: false,
-    cadence: 'bimonthly',
+    cadence: 'daily',
     indices: [],
     availableCatalog: [],
     selected: null,
@@ -53,7 +54,7 @@ export function setupRebalances({ api, esc }) {
     render();
     try {
       const r = await api('/api/rebalances');
-      local.cadence = r.cadence || 'bimonthly';
+      local.cadence = r.cadence || 'daily';
       local.indices = r.indices || [];
       local.availableCatalog = r.availableCatalog || [];
       local.loaded = true;
@@ -97,7 +98,7 @@ export function setupRebalances({ api, esc }) {
       local.availableCatalog = r.watches?.availableCatalog || local.availableCatalog;
       const errs = (r.results || []).filter((x) => x.status === 'error');
       const changed = (r.results || []).filter((x) => x.status === 'changed');
-      const baselines = (r.results || []).filter((x) => x.status === 'baseline');
+      const baselines = (r.results || []).filter((x) => x.status === 'baseline' || x.status === 'rebaselined');
       if (changed.length) {
         local.message = tr(
           `${changed.length} index change(s) detected and saved.`,
@@ -332,22 +333,24 @@ export function setupRebalances({ api, esc }) {
             <input id="reb-custom-label" value="${esc(local.draft.label)}" placeholder="${esc(tr('Optional display name', 'Nom affiché (facultatif)'))}">
           </label>
           <label class="reb-field-url">${esc(t('rebalancesCustomUrl'))}
-            <input id="reb-custom-url" type="url" value="${esc(local.draft.etfUrl)}" placeholder="${esc(tr('https://www.ishares.com/.../products/... or CSV/XLSX URL', 'https://www.ishares.com/.../products/... ou URL CSV/XLSX'))}">
+            <input id="reb-custom-url" type="url" value="${esc(local.draft.etfUrl)}" placeholder="${esc(tr('https://etf.dws.com/... or CSV/XLSX URL', 'https://etf.dws.com/... ou URL CSV/XLSX'))}">
           </label>
           <label class="reb-field-code">${esc(t('rebalancesCustomCode'))}
             <input id="reb-custom-code" value="${esc(local.draft.code)}" placeholder="${esc(tr('e.g. 703755', 'ex. 703755'))}">
           </label>
           <button type="submit" class="btn-secondary reb-field-submit">${esc(t('rebalancesAddBtn'))}</button>
         </form>
+        ${isharesWarningHtml(local.draft.etfUrl, esc)}
         <p class="muted small reb-form-hint">${esc(tr(
-          'Catalog indices already include a physical ETF source (iShares / Invesco / Euronext). For a custom index, paste a physical ETF holdings link (iShares product pages auto-convert to CSV) or an optional fallback MSCI code.',
-          'Les indices du catalogue intègrent déjà un ETF physique (iShares / Invesco / Euronext). Pour un nouvel indice, collez le lien d’un ETF physique (les pages produit iShares sont converties automatiquement en CSV) ou un code MSCI de repli.',
+          'Catalog indices already include a physical ETF source (Xtrackers / SPDR / Invesco / Euronext). For a custom index, paste a physical ETF holdings link (Xtrackers product pages are converted automatically; avoid iShares, which blocks servers) or an optional fallback MSCI code.',
+          'Les indices du catalogue intègrent déjà un ETF physique (Xtrackers / SPDR / Invesco / Euronext). Pour un nouvel indice, collez le lien d’un ETF physique (les pages produit Xtrackers sont converties automatiquement ; évitez iShares, qui bloque les serveurs) ou un code MSCI de repli.',
         ))}</p>
       </div>
       <div class="reb-watch-grid">${cards || `<div class="card"><p class="muted small">${esc(tr('No indices watched yet. Pick a catalog index or paste a physical ETF URL above.', 'Aucun indice suivi pour l’instant. Sélectionnez un indice du catalogue ou collez l’URL d’un ETF physique ci-dessus.'))}</p></div>`}</div>
       ${renderDetailHtml()}`;
 
     el.querySelector('#reb-check-now')?.addEventListener('click', () => checkNow());
+    bindIsharesWarning(el.querySelector('#reb-custom-url'), el.querySelector('[data-ishares-warn]'));
     el.querySelector('#reb-add-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const key = el.querySelector('#reb-cat-key')?.value || '';

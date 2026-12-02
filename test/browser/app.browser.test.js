@@ -1210,7 +1210,8 @@ test('Budget › Abonnements : dates sans troncature (375 px), regroupement chro
     page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
     try {
       await page.goto(`${base}/patrimoine`);
-      // Attend le chargement des données : avant, showTab() ignore les clics.
+      // Attend le chargement des données : avant, showTab() ignore les clics (et un navigateur fr-FR
+      // recharge d'abord la page pour adopter la langue de l'instance).
       await page.waitForSelector('#hero-total', { state: 'visible' });
       await page.click('#tabs [data-group="budget"]');
       await page.waitForSelector('#subtabs [data-tab="budget-abos"]', { state: 'visible' });
@@ -1245,6 +1246,8 @@ test('Budget › Abonnements : dates sans troncature (375 px), regroupement chro
   {
     const context = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US', timezoneId: 'Europe/Paris' });
     await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    // Composition des indices : réponse fictive (le vrai calcul télécharge les fichiers des fournisseurs).
+    await context.route('**/api/compute', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(demoCompute(route.request().postDataJSON())) }));
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -1648,7 +1651,7 @@ test('Wealth Lens : Desktop Backtest (equity sleeve capital default), Rebalances
     const catValues = await page.$$eval('#reb-cat-key option', (opts) => opts.map((o) => o.value));
     assert.ok(catValues.includes('sp500'), 'Rebalances catalog should include S&P 500');
     assert.ok(catValues.includes('nasdaq100'), 'Rebalances catalog should include Nasdaq-100');
-    assert.ok(catValues.includes('msci_world_quality'), 'Rebalances catalog should include MSCI World Quality');
+    assert.ok(catValues.includes('msci_world_momentum'), 'Rebalances catalog should include MSCI World Momentum');
 
     // EN -> FR language switch in header (page reloads and preserves active tab)
     await Promise.all([
@@ -2595,6 +2598,28 @@ test('Wealth Lens : Settings Index Data list, openable per-index page, two-index
         assert.match(listTxt, /S&P 500/);
         assert.match(listTxt, /Nasdaq-100/);
         assert.ok(await page.locator('#idx-open-compare').isVisible(), 'Desktop Settings should expose Compare two indices button');
+        assert.doesNotMatch(listTxt, /CAC 40|MSCI USA Quality/, 'Only the default indices ship in catalog.yaml');
+
+        // Add an index with its own data source: it opens its page, then remove it from the list.
+        await page.click('#idx-add-toggle');
+        await page.waitForSelector('#idx-add-form', { state: 'visible' });
+        await page.fill('#idx-add-label', 'MSCI World Quality');
+        // An iShares link shows a warning (iShares blocks servers), another provider hides it.
+        const warn = page.locator('.idx-add-panel [data-ishares-warn]');
+        assert.equal(await warn.isVisible(), false);
+        await page.fill('#idx-add-url', 'https://www.ishares.com/uk/individual/en/products/270054/ishares-msci-world-quality-factor-ucits-etf');
+        await warn.waitFor({ state: 'visible' });
+        assert.match(await warn.innerText(), /iShares/);
+        await page.fill('#idx-add-url', 'https://etf.dws.com/en-gb/IE00BL25JL35-msci-world-quality-factor-ucits-etf-1c/');
+        await warn.waitFor({ state: 'hidden' });
+        await page.fill('#idx-add-code', '702787');
+        await page.click('#idx-add-form button[type="submit"]');
+        await page.waitForSelector('#index-detail-page #idx-remove-btn', { state: 'visible', timeout: 10000 });
+        assert.match(page.url(), /indice=custom_msci_world_quality/);
+        await page.click('#idx-remove-btn');
+        await page.click('dialog.confirm-dialog button[value="ok"]');
+        await page.waitForSelector('#indices-section .idx-card', { state: 'visible', timeout: 10000 });
+        assert.equal(await page.locator('#indices-section [data-idx-open^="custom_"]').count(), 0, 'Removed index leaves the list');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Desktop Settings Index Data list must have 0px overflow');
 
         // Click MSCI World to open its dedicated page.
@@ -2606,7 +2631,7 @@ test('Wealth Lens : Settings Index Data list, openable per-index page, two-index
         const detailTxt = await page.locator('#index-detail-page').innerText();
         assert.match(detailTxt, /MSCI World/);
         assert.match(detailTxt, /Physical ETF/i);
-        assert.match(detailTxt, /SWDA|URTH/i);
+        assert.match(detailTxt, /Xtrackers MSCI World/i);
         assert.match(detailTxt, /Palantir/i);
         assert.match(detailTxt, /Novo Nordisk/i);
         assert.doesNotMatch(detailTxt, /undefined|NaN|\[object/);

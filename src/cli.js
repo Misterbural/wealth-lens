@@ -7,7 +7,8 @@
 //   node src/cli.js compute file:export_msci.xlsx=5000 --csv detail.csv --all
 //   node src/cli.js compute msci_world=6000 sp500=4000 --benchmark msci_acwi
 //   node src/cli.js check [indice…]
-//   node src/cli.js reference [fichier.csv…]   (régénère la copie pays / secteurs intégrée)
+//   node src/cli.js reference [[msci:]fichier.csv…]   (régénère la copie pays / secteurs ;
+//                                                    msci: = fichier d'un ETF MSCI, prioritaire)
 //   node src/cli.js update-funds [--dry-run]    (nouveaux rapports mensuels des fonds actifs)
 //   node src/cli.js update-funds --pdf FONDS=rapport.pdf [--url ADRESSE] [--date AAAA-MM-JJ]
 //   node src/cli.js rebalances [--dry-run] [--cache DOSSIER] [--summary f.json] [--alert f.md]
@@ -264,6 +265,7 @@ async function cmdRebalances(args) {
   for (const r of results) {
     if (r.status === 'error') console.error(`${r.label} : ERREUR ${r.error}`);
     else if (r.status === 'baseline') console.error(`${r.label} : premier relevé (${r.count} sociétés), point de départ du suivi`);
+    else if (r.status === 'rebaselined') console.error(`${r.label} : source changée (${r.previousSource} → ${r.sourceLabel}), nouveau point de départ`);
     else if (r.status === 'unchanged') console.error(`${r.label} : inchangé depuis le ${r.previous}${r.turnoverPct != null ? ` (rotation ${fmtPct(r.turnoverPct, 2)})` : ''}`);
     else {
       console.error(`${r.label} : ${r.kind.toUpperCase()} — ${r.entries} entrée(s), ${r.exits} sortie(s), rotation ${fmtPct(r.turnoverPct, 1)} (depuis le ${r.previous})`);

@@ -74,11 +74,32 @@ class UnionFind {
 // Les classes d'actions étant regroupées, le libellé affiché n'en garde pas la trace.
 // Casse : voir company-name.js (« GE AEROSPACE » → « GE Aerospace »).
 export function displayName(name) {
-  return companyName(stripClass(name));
+  return companyName(stripLegalForm(stripClass(name)));
 }
 
 function stripClass(name) {
   return String(name).replace(/\s+(CLASS|CL|SERIES|SER)\.?\s+[A-Z]$/i, '').replace(/\s+[A-Z]$/, '').trim() || name;
+}
+
+// Forme juridique en fin de nom, retirée à l'affichage : selon l'indice (donc
+// l'émetteur de l'ETF), la même société s'appelle « NVIDIA », « NVIDIA CORP » ou
+// « NVIDIA Corporation ». Sans elle, le nom affiché est le même partout.
+// KGaA est gardé (« Merck KGaA » n'est pas « Merck & Co »).
+const LEGAL_SUFFIX = new RegExp(
+  '[\\s,]+(INC|INCORPORATED|CORP|CORPORATION|CO|LTD|LIMITED|PLC|S\\.?A|AG|N\\.?V|SE|S\\.?P\\.?A|OYJ|ASA|AB|A\\/S|' +
+    'S\\.?A\\.?B\\.?(\\s+DE\\s+C\\.?V)?|LLC|L\\.?P|REG|REGISTERED|SHS|ORD|NPV)\\.?$',
+  'i',
+);
+
+export function stripLegalForm(name) {
+  let text = String(name ?? '').trim();
+  for (let i = 0; i < 4; i++) {
+    const next = text.replace(LEGAL_SUFFIX, '').trim();
+    // « MERCK & CO » reste « Merck & Co » (et non « Merck & »).
+    if (next === text || !/[\p{L}\p{N}]{2,}/u.test(next) || /[&+-]$/.test(next)) break;
+    text = next;
+  }
+  return text || String(name ?? '');
 }
 
 const validIsin = (isin) => typeof isin === 'string' && /^[A-Z]{2}[A-Z0-9]{9}\d$/i.test(isin.trim());
@@ -91,8 +112,22 @@ export function buildReference(rows) {
   const byTickerAll = new Map();
   const infos = [];
   const fuzzy = new FuzzyIndex();
-  for (const r of rows) {
-    const info = { country: r.country, sector: r.sector, ticker: r.ticker?.trim().toUpperCase() || null };
+  // Règle de cohérence : une société n'a qu'un pays et qu'un secteur, quel que soit
+  // l'indice. Les lignes classées par MSCI (ETF répliquant un indice MSCI) passent
+  // en premier, et la première ligne trouvée pour une société l'emporte : en cas
+  // de désaccord (S&P, STOXX…), c'est la classification MSCI qui est retenue.
+  const ordered = rows
+    .map((r, i) => [r, i])
+    .sort(([a, i], [b, j]) => classificationRank(a) - classificationRank(b) || i - j)
+    .map(([r]) => r);
+  for (const r of ordered) {
+    const info = {
+      country: r.country,
+      sector: r.sector,
+      ticker: r.ticker?.trim().toUpperCase() || null,
+      name: r.name || null,
+      msci: r.classification === 'msci',
+    };
     if (!info.country && !info.sector) continue;
     infos.push(info);
     fuzzy.add(infos.length - 1, r.name);
@@ -105,6 +140,9 @@ export function buildReference(rows) {
   }
   return { byKey, byIsin, byTicker, byTickerAll, infos, fuzzy };
 }
+
+/** 0 : pays / secteur classés par MSCI ; 1 : autre classification (S&P, STOXX, émetteur…). */
+export const classificationRank = (row) => (row?.classification === 'msci' ? 0 : 1);
 
 const BENCHMARK = Symbol('benchmark');
 
@@ -174,19 +212,36 @@ export function computeBreakdown(positions, holdings, reference = null, benchmar
       if (t) tickerCounts.set(t, (tickerCounts.get(t) || 0) + 1);
     }
     const amount = held.reduce((s, m) => s + m.amount, 0);
-    const first = (field) => ordered.find((m) => m[field])?.[field] ?? null;
+    // Pays et secteur : d'abord une ligne classée par MSCI, sinon la première renseignée.
+    const first = (field) =>
+      (ordered.find((m) => m[field] && m.classification === 'msci') || ordered.find((m) => m[field]))?.[field] ?? null;
     let country = first('country');
     let sector = first('sector');
     let enriched = false;
-    if ((!country || !sector) && reference) {
-      const info = lookupReference(reference, ordered);
-      if (info) {
-        if (!country && info.country) { country = info.country; enriched = true; }
-        if (!sector && info.sector) { sector = info.sector; enriched = true; }
+    let canonicalName = null;
+    if (reference) {
+      // Règle de cohérence entre indices : quand la société est identifiée sans
+      // ambiguïté dans la référence (ISIN, nom normalisé, alias connu), son pays,
+      // son secteur et son nom viennent de la référence (MSCI en priorité), quelle
+      // que soit la source de l'indice affiché. Seule exception : une ligne classée
+      // par MSCI n'est pas remplacée par une référence qui ne l'est pas.
+      const strict = lookupReferenceStrict(reference, ordered);
+      const ownMsci = ordered.some((m) => m.classification === 'msci' && (m.country || m.sector));
+      if (strict && (strict.msci || !ownMsci)) {
+        if (strict.country && strict.country !== country) { country = strict.country; enriched = true; }
+        if (strict.sector && strict.sector !== sector) { sector = strict.sector; enriched = true; }
+        canonicalName = strict.name;
+      }
+      if (!country || !sector) {
+        const info = strict || lookupReference(reference, ordered);
+        if (info) {
+          if (!country && info.country) { country = info.country; enriched = true; }
+          if (!sector && info.sector) { sector = info.sector; enriched = true; }
+        }
       }
     }
     const row = {
-      company: displayName([...nameScores].sort((a, b) => b[1] - a[1])[0][0]),
+      company: displayName(canonicalName || [...nameScores].sort((a, b) => b[1] - a[1])[0][0]),
       tickers: [...tickerCounts].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t]) => t).join(', '),
       isin: ordered.map((m) => m.isin).find(validIsin) ?? null,
       country: normalizeCountry(country),
@@ -340,6 +395,22 @@ function tickerMerge(uf, lines, reference) {
       groups.set(merged, new Set([...pa, ...pb]));
     }
   }
+}
+
+/** Correspondance sans ambiguïté : ISIN, nom normalisé identique ou alias connu (jamais un rapprochement souple). */
+function lookupReferenceStrict(reference, members) {
+  for (const m of members) {
+    if (validIsin(m.isin)) {
+      const hit = reference.byIsin.get(m.isin.trim().toUpperCase());
+      if (hit) return hit;
+    }
+  }
+  for (const m of members) {
+    const key = companyKey(m.name);
+    const hit = reference.byKey.get(key) || (ALIAS_KEYS.get(key) && reference.byKey.get(ALIAS_KEYS.get(key)));
+    if (hit) return hit;
+  }
+  return null;
 }
 
 function lookupReference(reference, members) {

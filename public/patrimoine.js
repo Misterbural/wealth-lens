@@ -165,6 +165,8 @@ const indicesUi = setupIndicesSettings({
   esc,
   showTab: (tab) => showTab(tab),
   onRebalancesChanged: () => rebalancesUi.reload(),
+  // Indice ajouté ou retiré : la liste proposée pour relier une position est rechargée.
+  onIndicesChanged: () => api('/api/catalog').then((c) => { state.catalog = c.indices || []; }).catch(() => null),
 });
 
 const historyImportUi = setupHistoryImport({
@@ -1082,7 +1084,7 @@ function fitWidth(key) {
     assetClass: ASSET_CLASSES.map((c) => labelClass(c)),
     scope: Object.keys(SCOPES).map((k) => labelScope(k)),
     goal: ['—', ...goals.map((g) => g.name)],
-    indexKey: ['—', ...state.catalog.map((c) => c.label), ...state.data.positions.map((p) => p.indexKey).filter((k) => k && !state.catalog.some((c) => c.key === k))],
+    indexKey: ['—', ...state.catalog.filter((c) => !c.hidden).map((c) => c.label), ...state.data.positions.map((p) => p.indexKey).filter((k) => k && !state.catalog.some((c) => c.key === k))],
   }[key];
   const head = selectWidth([colLabel(POSITION_COLS.find((c) => c[0] === key)).toUpperCase()]) - 20;
   if (key === 'quantity' || key === 'price') {
@@ -1197,6 +1199,7 @@ function positionCell(p, i, key) {
     case 'indexKey': {
       const cur = state.catalog.find((c) => c.key === p.indexKey);
       return `<select ${attr} aria-label="${esc(tr('Index', 'Indice'))}" ${titled(cur?.label || p.indexKey || '')}><option value="">—</option>${state.catalog
+        .filter((c) => !c.hidden || c.key === p.indexKey)
         .map((c) => `<option value="${esc(c.key)}" ${c.key === p.indexKey ? 'selected' : ''}>${esc(c.label)}</option>`)
         .join('')}${p.indexKey && !cur ? `<option selected value="${esc(p.indexKey)}">${esc(p.indexKey)}</option>` : ''}</select>`;
     }
@@ -1537,6 +1540,7 @@ function renderAllocDrawer() {
     ? `<h3>${esc(tr('Composition & backtest', 'Composition et backtest'))}</h3>
     <div class="dfields">
       <label class="dfield"><span>${esc(tr('Target index', 'Indice cible'))}</span><select data-target-meta="indexKey" ${attrs} aria-label="${esc(tr('Target index', 'Indice cible'))}"><option value="">${esc(tr('Auto (from holdings)', 'Automatique (selon les lignes)'))}</option>${state.catalog
+        .filter((c) => !c.hidden || c.key === tgt?.indexKey)
         .map((c) => `<option value="${esc(c.key)}" ${c.key === tgt?.indexKey ? 'selected' : ''}>${esc(c.label)}</option>`)
         .join('')}${tgt?.indexKey && !state.catalog.some((c) => c.key === tgt.indexKey) ? `<option selected value="${esc(tgt.indexKey)}">${esc(tgt.indexKey)}</option>` : ''}</select></label>
       <label class="dfield"><span>${esc(tr('Target leverage', 'Levier cible'))}</span><select data-target-meta="leverage" ${attrs} aria-label="${esc(tr('Target leverage', 'Levier cible'))}">${[['', tr('Auto (from holdings)', 'Automatique (selon les lignes)')], ['1', tr('×1 (unlevered)', '×1 (sans levier)')], ['2', '×2'], ['3', '×3'], ...(tgt?.leverage && ![1, 2, 3].includes(Number(tgt.leverage)) ? [[String(tgt.leverage), `×${tgt.leverage}`]] : [])]

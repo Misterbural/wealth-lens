@@ -15,8 +15,10 @@ import { loadCatalog } from './catalog.js';
 import { defaultBacktestDir, defaultDataDir, defaultSnapshotPath } from './data-dir.js';
 import { hasAnyActiveFundReports, updateFunds } from './fund-update.js';
 import { isEquityRow } from './normalize.js';
-import { loadSnapshot, writeSnapshot } from './reference.js';
+import { loadSnapshot, SNAPSHOT_VERSION, writeSnapshot } from './reference.js';
 import { describeSource, fetchRaw } from './sources.js';
+
+const REFERENCE_MAX_AGE_MS = 30 * 86_400_000;
 
 /**
  * Build or refresh the local country/sector reference snapshot (`reference-snapshot.json.gz`)
@@ -30,7 +32,12 @@ export async function refreshReferenceSnapshot({
   log = () => {},
 } = {}) {
   const specs = files.length
-    ? files.map((f) => ({ type: 'file', filename: path.basename(f), data: fs.readFileSync(f), label: path.basename(f) }))
+    ? files.map((arg) => {
+        // « msci:fichier.csv » : positions d'un ETF répliquant un indice MSCI (pays / secteur MSCI, prioritaires).
+        const msci = /^msci:/i.test(arg);
+        const f = msci ? arg.slice(5) : arg;
+        return { type: 'file', filename: path.basename(f), data: fs.readFileSync(f), label: path.basename(f), ...(msci && { classification: 'msci' }) };
+      })
     : (catalog?.reference || []);
   const rows = [];
   const sources = [];
@@ -43,7 +50,7 @@ export async function refreshReferenceSnapshot({
       if (!equities.length) throw new Error('aucune ligne action');
       const withCountry = equities.filter((h) => h.country).length;
       log(`  ✓ ${describeSource(spec)} : ${equities.length} titres (${withCountry} avec pays)`);
-      rows.push(...equities);
+      rows.push(...(spec.classification === 'msci' ? equities.map((r) => ({ ...r, classification: 'msci' })) : equities));
       sources.push(describeSource(spec));
     } catch (e) {
       const msg = String(e?.message || e).split('\n').at(-1).replace(/^- /, '');
@@ -165,7 +172,11 @@ export function createHydrator({
 
   async function hydrateReference({ force = false } = {}) {
     if (!snapshotPath) return { skipped: true, reason: 'no-data-dir' };
-    if (!force && loadSnapshot(snapshotPath)) return { skipped: true, reason: 'already-ready' };
+    const existing = loadSnapshot(snapshotPath);
+    // Copie d'un format antérieur (sans classification MSCI) : régénérée, gardée en cas d'échec.
+    // Copie de plus de 30 jours : rafraîchie (nouvelles sociétés entrées dans les indices).
+    const fresh = existing && Date.now() - Date.parse(existing.generatedAt || 0) < REFERENCE_MAX_AGE_MS;
+    if (!force && existing && existing.version >= SNAPSHOT_VERSION && fresh) return { skipped: true, reason: 'already-ready' };
     if (inFlight.reference) return inFlight.reference;
 
     state.reference.loading = true;

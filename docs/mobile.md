@@ -44,7 +44,7 @@ If you prefer an APK pre-bound to your own domain (skipping the first-launch URL
    - **Secrets** *(recommended for persistent in-place upgrades)*:
      - `ANDROID_KEYSTORE_BASE64` — base64-encoded `.jks` keystore (see below)
      - `ANDROID_KEYSTORE_PASSWORD` — keystore password
-3. Open **Actions → Android APK → Run workflow** (or push a `v*` tag to auto-publish a GitHub Release via `.github/workflows/release.yml`).
+3. Open **Actions → Android APK → Run workflow** (a GitHub Release is published by `.github/workflows/release.yml` after each merge to `main` that bumps `version` in `package.json`, or when a `v*` tag is pushed).
 4. Download `wealth-lens-android.apk`, transfer it to your phone, and install it.
 
 #### Generating a Signing Keystore & SHA-256 Fingerprint

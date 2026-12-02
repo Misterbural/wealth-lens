@@ -202,3 +202,22 @@ export function fundDetail(key, date = null, { dataDir = defaultDataDir(), catal
   if (i === 0) i = 1;
   return { key, ...fundReportDiff(reports[i - 1], reports[i], fund.label) };
 }
+
+/**
+ * Manager moves brought by newly downloaded monthly reports (results of fund-update.js
+ * updateFunds): one row per written report that has a previous report to compare with.
+ */
+export function newReportMoves(results, { dataDir = defaultDataDir(), catalog = loadCatalog() } = {}) {
+  const out = [];
+  for (const r of results || []) {
+    if (!r?.file || !r.key || !r.asOf) continue;
+    try {
+      const d = fundDetail(r.key, r.asOf, { dataDir, catalog });
+      if (d.after?.asOf !== r.asOf) continue;
+      out.push({ key: r.key, label: d.label, asOf: r.asOf, entries: d.entries.length, exits: d.exits.length, count: d.after.count });
+    } catch {
+      // First report of a fund: nothing to compare with yet.
+    }
+  }
+  return out;
+}
