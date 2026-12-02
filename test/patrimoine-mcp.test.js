@@ -4,6 +4,9 @@ import http from 'node:http';
 import { test } from 'node:test';
 
 import { createAppServer } from '../src/server.js';
+import { LEGACY_TOOL_NAMES } from '../src/mcp-tool-names.js';
+import { writeToolDefinitions, WRITE_SCOPES } from '../src/patrimoine-mcp-write.js';
+import { toolDefinitions } from '../src/patrimoine-mcp.js';
 
 function rpc(port, body, method = 'POST') {
   return new Promise((resolve, reject) => {
@@ -52,7 +55,7 @@ test('MCP : poignée de main, liste des outils, notifications', () => withServer
     assert.equal(t.annotations.readOnlyHint, true, t.name);
     assert.equal(t.inputSchema.type, 'object');
   }
-  assert.deepEqual(list.find((t) => t.name === 'synthese').inputSchema.properties.personne.enum, ['alice', 'bob']);
+  assert.deepEqual(list.find((t) => t.name === 'get_summary').inputSchema.properties.personne.enum, ['alice', 'bob']);
   assert.equal((await rpc(port, { jsonrpc: '2.0', id: 4, method: 'inconnue' })).body.error.code, -32601);
   assert.equal((await rpc(port, { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'effacer_tout' } })).body.error.code, -32602);
   assert.equal((await rpc(port, undefined, 'GET')).status, 405);
@@ -73,32 +76,32 @@ test('MCP : lecture d’un patrimoine, sans mélanger les personnes ni rien écr
   store.write('bob', 'positions', [{ envelope: 'AV', label: 'Fonds euros', assetClass: 'Fonds euros', value: 5000 }]);
   const before = JSON.stringify(store.exportAll());
 
-  const s = (await call(port, 'synthese', { personne: 'alice' })).structuredContent;
+  const s = (await call(port, 'get_summary', { personne: 'alice' })).structuredContent;
   assert.equal(s.personne.id, 'alice');
   assert.equal(s.total, 10 * 50 + 2 * 50 + 300); // cours rafraîchis (50) avant la lecture
   assert.equal(s.portefeuilleLongTerme, 600);
   assert.equal(s.expositionActions.expositionEffective, 700);
   assert.ok(!JSON.stringify(s).includes('Fonds euros'));
 
-  const p = (await call(port, 'positions', { personne: 'alice', enveloppe: 'pea' })).structuredContent;
+  const p = (await call(port, 'get_positions', { personne: 'alice', enveloppe: 'pea' })).structuredContent;
   assert.equal(p.nombre, 2);
   const world = p.positions.find((x) => x.isin === 'FR0011869353');
   assert.equal(world.pru, 30);
   assert.equal(world.plusValueLatente, 200);
 
-  const a = (await call(port, 'allocation_cible', { personne: 'alice' })).structuredContent;
+  const a = (await call(port, 'get_target_allocation', { personne: 'alice' })).structuredContent;
   assert.equal(a.reglesNonRespectees.length, 1);
   assert.equal(a.reglesNonRespectees[0].nom, 'Levier');
 
-  const m = (await call(port, 'mouvements', { personne: 'alice', type: 'achat' })).structuredContent;
+  const m = (await call(port, 'get_movements', { personne: 'alice', type: 'achat' })).structuredContent;
   assert.equal(m.nombre, 1);
-  const e = (await call(port, 'evolution', { personne: 'alice', depuis: '2026-10' })).structuredContent;
+  const e = (await call(port, 'get_history', { personne: 'alice', depuis: '2026-10' })).structuredContent;
   assert.equal(e.points[0].total, 1000);
-  for (const name of ['objectifs', 'variation_du_jour', 'alertes_et_suivi', 'lister_patrimoines']) {
-    const r = await call(port, name, { ...(name !== 'lister_patrimoines' && { personne: 'bob' }) });
+  for (const name of ['get_goals', 'get_daily_change', 'get_alerts_and_tasks', 'list_profiles']) {
+    const r = await call(port, name, { ...(name !== 'list_profiles' && { personne: 'bob' }) });
     assert.equal(r.isError, false, name);
   }
-  const unknown = await call(port, 'synthese', { personne: 'voisin' });
+  const unknown = await call(port, 'get_summary', { personne: 'voisin' });
   assert.equal(unknown.isError, true);
 
   // Aucun outil n'a modifié les données (hors cours rafraîchis).
@@ -153,7 +156,7 @@ test('MCP : outils de calcul (performance, versement, projection, rente, fiscali
     return r.structuredContent;
   };
 
-  const perf = await call('performance');
+  const perf = await call('get_performance');
   assert.equal(perf.fondsActions.investi, 11000);
   assert.equal(perf.fondsActions.valeur, 16000);
   assert.equal(perf.fondsActions.plusValue, 5000);
@@ -161,37 +164,53 @@ test('MCP : outils de calcul (performance, versement, projection, rente, fiscali
   assert.equal(typeof perf.fondsActions.indice.ecartEuros, 'number');
   assert.deepEqual(perf.lignes.map((l) => l.classe), ['Actions', 'Actions', 'Crypto']);
   assert.deepEqual(perf.lignesVenduesNonIncluses, ['Vendu · PEA']);
-  assert.equal((await call('performance', { vendues: true, regrouper: 'envelope' })).lignes.find((l) => l.nom === 'PEA').recupere, 550);
+  assert.equal((await call('get_performance', { vendues: true, regrouper: 'envelope' })).lignes.find((l) => l.nom === 'PEA').recupere, 550);
 
-  const plan = await call('repartir_versement');
+  const plan = await call('plan_contribution');
   assert.equal(plan.montant, 1000);
   assert.equal(plan.repartition.reduce((s, x) => s + x.montant, 0), 1000);
-  assert.deepEqual((await call('repartir_versement', { montant: 500, enveloppe: 'PEA', mode: 'single' })).repartition.map((x) => x.montant), [500]);
+  assert.deepEqual((await call('plan_contribution', { montant: 500, enveloppe: 'PEA', mode: 'single' })).repartition.map((x) => x.montant), [500]);
 
-  const proj = await call('projection');
+  const proj = await call('get_projection');
   assert.equal(proj.objectif.mois, '2046-12');
   assert.equal(proj.monteCarlo.tirages, 10000);
   assert.ok(proj.monteCarlo.aLObjectif.p10 < proj.monteCarlo.aLObjectif.mediane && proj.monteCarlo.aLObjectif.mediane < proj.monteCarlo.aLObjectif.p90);
-  const more = await call('projection', { apportMensuel: 3000, euros: 'aujourdhui' });
+  const more = await call('get_projection', { apportMensuel: 3000, euros: 'aujourdhui' });
   assert.ok(more.courbe.attenduALObjectif > proj.courbe.attenduALObjectif);
 
-  const rente = await call('simulation_rente');
+  const rente = await call('simulate_withdrawal');
   assert.ok(rente.capitalNecessaire > 0);
   assert.ok(['Échec', 'Capital entamé', 'Rente durable'].includes(rente.verdict.title));
-  assert.ok((await call('simulation_rente', { revenuNetMensuel: 4000 })).capitalNecessaire > rente.capitalNecessaire);
+  assert.ok((await call('simulate_withdrawal', { revenuNetMensuel: 4000 })).capitalNecessaire > rente.capitalNecessaire);
 
-  const tax = await call('fiscalite_enveloppes');
+  const tax = await call('estimate_account_taxes');
   const pea = tax.enveloppes.find((e) => e.enveloppe === 'PEA');
   assert.equal(pea.baseFiscale, 11000);
   assert.equal(pea.plusValue, 5000);
 
-  const expo = await call('exposition_reelle', { societes: 1 });
+  const expo = await call('get_effective_exposure', { societes: 1 });
   assert.deepEqual(asked.positions, [{ kind: 'catalog', key: 'msci-world', value: 17000 }]); // 15 000 + 1 000 × 2 (levier)
   assert.equal(expo.premieresSocietes.length, 1);
   assert.equal(expo.premieresSocietes[0].societe, 'Apple');
-  assert.equal((await call('exposition_reelle', { cible: true })).portefeuille.startsWith('à la cible'), true);
+  assert.equal((await call('get_effective_exposure', { cible: true })).portefeuille.startsWith('à la cible'), true);
 
   // Les simulations « et si » n'enregistrent rien.
   assert.equal(JSON.stringify(store.exportAll()).replace(/"exportedAt":"[^"]+"/, ''), before.replace(/"exportedAt":"[^"]+"/, ''));
   store.close();
 });
+
+test('MCP : outils nommés en anglais, anciens noms français toujours acceptés', () => withServer(async (port) => {
+  const people = [{ id: 'alice', name: 'Alice' }];
+  const all = [...toolDefinitions(people), ...writeToolDefinitions(people, new Set(WRITE_SCOPES))].map((t) => t.name);
+  // Chaque outil a un ancien nom français et inversement : aucun oubli dans la table d'alias.
+  assert.deepEqual([...all].sort(), Object.values(LEGACY_TOOL_NAMES).sort());
+  for (const name of all) assert.match(name, /^[a-z]+(_[a-z]+)*$/, name);
+  const listed = (await rpc(port, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).body.result.tools.map((t) => t.name);
+  for (const legacy of Object.keys(LEGACY_TOOL_NAMES)) assert.ok(!listed.includes(legacy), legacy);
+  // Alias non listés : un ancien client qui appelle « synthese » obtient le même résultat que get_summary.
+  const legacy = await call(port, 'synthese', { personne: 'alice' });
+  const current = await call(port, 'get_summary', { personne: 'alice' });
+  assert.equal(legacy.isError, false);
+  assert.deepEqual(legacy.structuredContent, current.structuredContent);
+  assert.equal((await call(port, 'lister_patrimoines')).isError, false);
+}));
