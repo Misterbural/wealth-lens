@@ -10,6 +10,10 @@ Wealth Lens gives you a unified view of your net worth across brokerage accounts
 - **Multi-profile from first launch** — starts cleanly with 0 profiles and guides you to create your first profile (or import a JSON backup); add, rename, or delete additional profiles anytime in Settings.
 - **Full Desktop & Mobile parity** — Desktop (`/`) and Mobile web app / PWA (`/app`) share the same features, live intraday quotes, look-through analytics, budget engine, and backtester, plus an in-app **EN / FR** language toggle (first visit follows the browser language; the choice is remembered in the browser and saved on the server, so alerts and other devices follow it) and dark/light themes.
 
+<p align="center">
+  <img src="docs/screenshots/demo.gif" alt="Wealth Lens tour: overview, allocation, ETF look-through, performance vs index, transactions, budget, backtest" />
+</p>
+
 ---
 
 ## Feature Showcase
@@ -180,6 +184,7 @@ All detailed setup and operational guides are available in both English and Fren
 | **AI Integration (MCP)** | [docs/mcp.md](./docs/mcp.md) | [docs/fr/mcp.md](./docs/fr/mcp.md) | Connect Claude Code, Claude Desktop, or Claude.ai to `/mcp`, built-in OAuth 2.1 + PKCE, scoped `wlm_` Bearer keys, Cloudflare Access auth, double-lock write scopes, and the complete tool reference. |
 | **Mobile Apps & Widgets** | [docs/mobile.md](./docs/mobile.md) | [docs/fr/mobile.md](./docs/fr/mobile.md) | Universal Android APK from GitHub Releases (enter your server URL on first launch) + Home-Screen **Today** widget, custom GitHub Actions/Gradle builds, iOS Safari PWA, and experimental universal native iOS SwiftUI + WidgetKit app. |
 | **Importing Wealth History** | [docs/import-history.md](./docs/import-history.md) | [docs/fr/import-history.md](./docs/fr/import-history.md) | How the wealth curve merges `history` and `points` in `src/patrimoine-model.js`, supported CSV/JSON formats, and step-by-step instructions to recreate your curve from **Finary**, spreadsheets, or HTTP API. |
+| **Architecture, Security & Development** | [docs/architecture.md](./docs/architecture.md) | [docs/fr/architecture.md](./docs/fr/architecture.md) | Tech stack, authentication, 2FA and hardening, built-in scheduler, 1-click updates, no bundled third-party data, backwards compatibility, tests, and CLI commands. |
 
 ---
 
@@ -198,35 +203,13 @@ Wealth Lens runs natively on mobile browsers via `/app`, and ships **universal c
 
 ---
 
-## Architecture & Security
+## Architecture & Security at a Glance
 
-- **Runtime:** Pure ESM Node.js >= 22.13 (`node:http`, `node:sqlite`), zero frontend build step, zero external database server.
-- **Built-in Auth, 2FA TOTP & Security defaults:** Optional master password (`scrypt`, anti-spoof proxy IP extraction, per-IP exponential backoff + global anti-botnet circuit breaker, sliding 30-day `HttpOnly` SQLite sessions with multi-device revocation), built-in zero-dependency **2FA TOTP (RFC 6238)** with inline SVG QR enrollment, 8 single-use recovery codes, and emergency `node src/cli.js reset-2fa` CLI recovery, built-in OAuth 2.1 + PKCE + DCR for `/mcp`, strict `127.0.0.1` loopback bind unless `ALLOW_NON_LOOPBACK=true`, anti-DNS rebinding `Host` validation (`PUBLIC_HOSTS`), same-origin CSRF checks, optional Cloudflare Access JWT verification (`CF_ACCESS_*`), sanitized SVG logo uploads, and all private data stored outside the repository.
-- **Built-in Scheduler:** Runs closing quote refreshes, weekday net-worth snapshots, threshold alerts, monthly email digests, PSD2 bank syncs, bimonthly physical-ETF index rebalance checks (1st & 15th, with MSCI fallback), weekly backtest dataset refreshes, daily active-fund refreshes, and daily GitHub release checks (with Web Push notification) automatically inside the Node process.
-- **1-Click Updates, Mobile Install Banner & Changelog:** Detects server, web/PWA, and mobile app updates with a discreet in-app banner and changelog viewer — supporting 1-click bare-metal `git` updates, 1-click Docker webhook updates (Watchtower / Portainer + multi-arch GHCR images), 1-click PWA cache reloads, 1-click Android APK downloads, and an automatic mobile-browser banner pointing to GitHub Releases (direct Android APK or iOS Safari PWA + experimental `.ipa` guide).
-- **No Bundled Proprietary Market Data:** Proprietary third-party datasets (daily backtest series, ETF country/sector reference snapshot, active-fund monthly reports) are **not** committed in Git — your self-hosted instance automatically fetches and caches them locally into `WEALTH_LENS_DATA_DIR` on first launch (disableable with `WEALTH_LENS_AUTO_HYDRATE=false`).
-- **Backwards Compatibility:** Existing SQLite databases, JSON backups, `PATRIMOINE_*` environment variables, and `pdm_` MCP keys from legacy installations remain readable seamlessly.
+- **Easy to host:** pure ESM Node.js >= 22.13, a single SQLite file, no bundler, no external database server.
+- **Secure by default:** `scrypt` master password, 2FA TOTP, revocable sessions, OAuth 2.1 + PKCE for `/mcp`, loopback-only `127.0.0.1` bind unless you opt out.
+- **Self-contained:** built-in scheduler (quotes, net-worth curve, alerts, bank sync, indices, 1-click updates) and no proprietary market data committed in Git.
 
-### Development & Testing
-
-```bash
-# Run unit & integration tests (373 tests)
-npm test
-
-# Run headless Chromium desktop & mobile E2E suite (27 tests)
-CHROME_PATH=/usr/bin/google-chrome npm run test:app
-
-# Generate a scrypt password hash for WEALTH_LENS_PASSWORD_HASH
-node src/cli.js hash-password "your-strong-password"
-
-# Emergency 2FA reset (disables TOTP while keeping your master password active)
-node src/cli.js reset-2fa
-
-# Regenerate dark-mode README screenshots in docs/screenshots/
-CHROME_PATH=/usr/bin/google-chrome npm run screenshots
-```
-
-See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for pull request guidelines and [`SECURITY.md`](./SECURITY.md) for private vulnerability disclosure.
+→ Full details, backwards compatibility, and development commands (tests, screenshots, CLI) in [docs/architecture.md](./docs/architecture.md). To contribute, see [`CONTRIBUTING.md`](./CONTRIBUTING.md); to report a vulnerability privately, see [`SECURITY.md`](./SECURITY.md).
 
 ---
 
