@@ -37,14 +37,14 @@ Pour chaque indice, les sources sont essayées dans l'ordre et la première qui 
    depuis un serveur et donnent le pays et le secteur de chaque société. Quand deux fournisseurs répliquent
    l'indice, le second sert de secours. L'API produit d'Amundi (EURO STOXX 50, STOXX Europe 600) est appelée en
    POST avec un corps JSON (`body` dans catalog.yaml) ; seuls ses fonds physiques conviennent, ses ETF
-   Nasdaq-100 sont synthétiques. L'API Invesco refuse souvent les serveurs (HTTP 406) : Invesco ne sert donc que de
-   secours pour le Nasdaq-100.
+   Nasdaq-100 sont synthétiques.
 2. **L'outil public des constituants MSCI**, en dernier : nom et poids seulement, avec parfois plusieurs mois de
    retard sur les rebalancements.
 
 Il n'y a aucune source iShares : iShares bloque les requêtes venant d'un serveur / VPS (HTTP 403, les plages
-d'adresses des hébergeurs sont refusées par sa protection anti-bot). Slickcharts (HTTP 403) et le service de
-pondérations Nasdaq (réponses vides) ont été retirés pour la même raison. Pour tester toutes les sources depuis le serveur : `node src/cli.js check`.
+d'adresses des hébergeurs sont refusées par sa protection anti-bot). L'API Invesco (HTTP 406), Slickcharts (HTTP 403)
+et le service de pondérations Nasdaq (réponses vides) ne sont pas utilisés pour la même raison : le Nasdaq-100
+n'a donc pas de source de secours pour l'instant. Pour tester toutes les sources depuis le serveur : `node src/cli.js check`.
 
 ## Alertes de source
 
