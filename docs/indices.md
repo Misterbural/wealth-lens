@@ -38,6 +38,18 @@ For each index, sources are tried in order and the first one that answers is use
 
 Check every source from the server with `node src/cli.js check`.
 
+## Source alerts
+
+Every live download records which source answered and which ones failed before it
+(`src/index-source-status.js`, table `index_source_status`). This happens on index pages, in the
+look-through and in the scheduled rebalance check. When the first source of the chain failed, the default profile gets an
+alert in the app (and a push notification if enabled):
+
+- warning: an ETF provider did not answer, so the data comes from a fallback source;
+- alert: no source answered, so the app shows the last data it kept.
+
+The alert closes on its own once the first source answers again. Removed indices raise no alert.
+
 ## One classification per company, MSCI first
 
 - A source replicating an MSCI index is marked `classification: msci`.

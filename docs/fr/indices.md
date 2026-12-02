@@ -40,6 +40,20 @@ Pour chaque indice, les sources sont essayées dans l'ordre et la première qui 
 
 Pour tester toutes les sources depuis le serveur : `node src/cli.js check`.
 
+## Alertes de source
+
+Chaque téléchargement enregistre la source qui a répondu et celles qui ont échoué avant elle
+(`src/index-source-status.js`, table `index_source_status`). Cela vaut pour les fiches d'indice, le
+look-through et la vérification planifiée des rebalancements. Si la première source de la chaîne a
+échoué, le patrimoine par défaut reçoit une alerte dans l'app (et une notification push si elle est
+activée) :
+
+- avertissement : un fournisseur d'ETF n'a pas répondu, les données viennent d'une source de secours ;
+- alerte : aucune source n'a répondu, l'app affiche les dernières données conservées.
+
+L'alerte se ferme d'elle-même quand la première source répond de nouveau. Un indice retiré ne
+déclenche pas d'alerte.
+
 ## Une seule classification par société, MSCI d'abord
 
 - Une source qui réplique un indice MSCI est marquée `classification: msci`.

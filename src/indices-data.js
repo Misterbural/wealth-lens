@@ -11,6 +11,7 @@ import { cleanHoldings, companyKey } from './normalize.js';
 import { buildReference, computeBreakdown, groupBy } from './portfolio.js';
 import { normalizeEtfHoldingsUrl, prioritizeRebalanceSources } from './rebalances.js';
 import { loadSnapshot } from './reference.js';
+import { forgetSourceStatus, recordSourceStatus } from './index-source-status.js';
 import { describeReport, holdingsFromReport, loadReport } from './report.js';
 import { describeSource, evictHoldingsCache, fetchHoldings, fetchHoldingsCached, peekHoldingsCache, tagClassification } from './sources.js';
 
@@ -381,7 +382,19 @@ export function openIndicesData(
     return { entries, reb, cadence: watchesPayload.cadence || 'bimonthly', hidden };
   }
 
-  async function fetchLiveForEntry(entry, { force = false } = {}) {
+  /** Live download + record of which source answered (in-app alert when an ETF provider failed). */
+  async function fetchLiveForEntry(entry, opts = {}) {
+    try {
+      const live = await fetchLiveRaw(entry, opts);
+      recordSourceStatus(db, { key: entry.key, label: entry.label, usedSource: live.sourceLabel, errors: live.errors });
+      return live;
+    } catch (e) {
+      recordSourceStatus(db, { key: entry.key, label: entry.label, errors: e.sourceErrors || [e.message] });
+      throw e;
+    }
+  }
+
+  async function fetchLiveRaw(entry, { force = false } = {}) {
     if (!entry.sources.length) throw new Error('No source configured for this index.');
     if (fetchRawFn) {
       const errors = [];
@@ -406,7 +419,9 @@ export function openIndicesData(
           errors.push(`${label}: ${e.message}`);
         }
       }
-      throw new Error(errors.join(' · ') || 'Unable to fetch index holdings.');
+      const err = new Error(errors.join(' · ') || 'Unable to fetch index holdings.');
+      err.sourceErrors = errors;
+      throw err;
     }
 
     if (force) {
@@ -709,6 +724,7 @@ export function openIndicesData(
       if (entry.userDefined) {
         db.prepare('DELETE FROM index_list WHERE key = ?').run(k);
         db.prepare('DELETE FROM index_composition_cache WHERE index_key = ?').run(k);
+        forgetSourceStatus(db, k);
       } else if (entry.kind !== 'custom') {
         db.prepare(
           `INSERT INTO index_list (key, kind, shown, created_at) VALUES (?, 'catalog', 0, ?)

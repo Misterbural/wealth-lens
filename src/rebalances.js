@@ -33,6 +33,7 @@ import { companyName } from './company-name.js';
 import { loadCatalog } from './catalog.js';
 import { cleanHoldings } from './normalize.js';
 import { describeSource, fetchRaw, PROJECT_ROOT } from './sources.js';
+import { recordSourceStatus } from './index-source-status.js';
 
 export const HISTORY_DIR = process.env.PORTFOLIO_INDEX_HISTORY || path.join(PROJECT_ROOT, 'data', 'index-history');
 
@@ -333,12 +334,14 @@ async function fetchFromSources(sources, fetchRawFn = fetchRaw) {
     try {
       const { holdings } = cleanHoldings(await fetchRawFn(spec));
       if (!holdings.length) throw new Error('composition vide');
-      return { holdings, spec, sourceLabel: label, sourceKind: sourceKindOf(spec) };
+      return { holdings, spec, sourceLabel: label, sourceKind: sourceKindOf(spec), errors: errs };
     } catch (e) {
       errs.push(`${label}: ${e.message}`);
     }
   }
-  throw new Error(errs.join(' ; '));
+  const err = new Error(errs.join(' ; '));
+  err.sourceErrors = errs;
+  throw err;
 }
 
 async function fetchSnapshot(entry, now, fetchRawFn = fetchRaw) {
@@ -685,7 +688,15 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
 
   async function checkWatch(w, { dryRun = false, now = new Date() } = {}) {
     const sources = sourcesForWatch(w);
-    const { holdings, spec, sourceLabel, sourceKind } = await fetchFromSources(sources, fetchRawFn);
+    let fetched;
+    try {
+      fetched = await fetchFromSources(sources, fetchRawFn);
+    } catch (e) {
+      if (!dryRun) recordSourceStatus(db, { key: w.key, label: w.label, errors: e.sourceErrors || [e.message], now });
+      throw e;
+    }
+    const { holdings, spec, sourceLabel, sourceKind } = fetched;
+    if (!dryRun) recordSourceStatus(db, { key: w.key, label: w.label, usedSource: sourceLabel, errors: fetched.errors, now });
     const current = {
       index: w.key,
       label: w.label,

@@ -14,6 +14,7 @@ import { analyze } from './analyze.js';
 import { fileEntry, loadCatalog, msciEntry } from './catalog.js';
 import { amountsFromPercentages } from './portfolio.js';
 import { openRebalances } from './rebalances.js';
+import { indexSourceConditions } from './index-source-status.js';
 import { openIndicesData } from './indices-data.js';
 import { defaultDbPath, openStore } from './patrimoine-store.js';
 import { openBudgetStore } from './budget-store.js';
@@ -262,6 +263,16 @@ async function readFormOrJson(req) {
  * qui ne sont pas dans la liste affichée portent `hidden: true`, pour qu'une position
  * déjà liée garde son libellé) puis les indices personnalisés.
  */
+/** An index still in the app: in catalog.yaml or added by the user. */
+function indexStillListed(db, key) {
+  if (loadCatalog().indices[key]) return true;
+  try {
+    return Boolean(db.prepare("SELECT 1 FROM index_list WHERE key = ? AND kind = 'custom'").get(key));
+  } catch {
+    return false;
+  }
+}
+
 async function apiCatalog(getIndicesData = null) {
   const { indices } = loadCatalog();
   const out = Object.values(indices).map(({ key, label, kind, etfs, isDefault }) => ({ key, label, kind, etfs, ...(isDefault === false && { hidden: true }) }));
@@ -874,7 +885,12 @@ export function createAppServer({
   }));
   let alertsPromise = null;
   const getAlerts = () => (alertsPromise ||= Promise.all([getStore(), getBank(), getBudget()]).then(([store, bank, budget]) => openAlerts(store, {
-    extra: (id, today, lang) => [...bank.conditions(id, today, undefined, lang), ...budget.engine.alertConditions(id, today, lang)],
+    extra: (id, today, lang) => [
+      ...bank.conditions(id, today, undefined, lang),
+      ...budget.engine.alertConditions(id, today, lang),
+      // Index data is shared by the instance: its source alerts go to the default profile only.
+      ...(id === store.defaultPerson() ? indexSourceConditions(store.db, lang, (key) => indexStillListed(store.db, key)) : []),
+    ],
   })).catch((e) => {
     alertsPromise = null;
     throw e;

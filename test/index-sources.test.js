@@ -245,3 +245,51 @@ test('HTTP API : ajouter / retirer un indice du catalogue ou personnalisé (avec
     await new Promise((r) => server.close(r));
   }
 });
+
+test('alerte de source : fournisseur d’ETF en échec, bascule ou aucune source', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { indexSourceConditions, recordSourceStatus } = await import('../src/index-source-status.js');
+  const db = new DatabaseSync(':memory:');
+  recordSourceStatus(db, { key: 'msci_world', label: 'MSCI World', usedSource: 'SPDR', errors: ['Xtrackers: HTTP 403'], now: new Date('2026-12-02T08:00:00Z') });
+  recordSourceStatus(db, { key: 'msci_em', label: 'MSCI EM', errors: ['SPDR: HTTP 500', 'MSCI: HTTP 404'] });
+  recordSourceStatus(db, { key: 'sp500', label: 'S&P 500', usedSource: 'SPDR', errors: [] });
+  recordSourceStatus(db, { key: 'gone', label: 'Removed', usedSource: 'X', errors: ['Y: HTTP 403'] });
+  const conds = indexSourceConditions(db, 'fr', (k) => k !== 'gone');
+  assert.deepEqual(conds.map((c) => [c.key, c.level]), [['index:source:msci_em', 'alert'], ['index:source:msci_world', 'warn']]);
+  assert.match(conds[1].title, /MSCI World : fournisseur d’ETF indisponible/);
+  assert.match(conds[1].text, /02\/12\/2026.*SPDR.*Xtrackers: HTTP 403/);
+  assert.match(indexSourceConditions(db, 'en')[0].title, /no source answered|ETF provider unavailable/);
+  // Le premier fournisseur répond de nouveau : l'alerte disparaît.
+  recordSourceStatus(db, { key: 'msci_world', label: 'MSCI World', usedSource: 'Xtrackers', errors: [] });
+  assert.ok(!indexSourceConditions(db, 'fr').some((c) => c.key === 'index:source:msci_world'));
+});
+
+test('alerte de source : visible dans les alertes de l’app après une synchro en secours', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'idx-src-'));
+  const HOLDINGS = [
+    { name: 'NVIDIA', ticker: 'NVDA', weight: 60, country: 'United States', sector: 'Information Technology' },
+    { name: 'APPLE', ticker: 'AAPL', weight: 40, country: 'United States', sector: 'Information Technology' },
+  ];
+  const fetchRawFn = async (spec) => {
+    if (/deutsche-am\.com/.test(spec.url || '')) throw new Error('HTTP 403');
+    return HOLDINGS;
+  };
+  const server = createAppServer({ patrimoineDb: path.join(dir, 'p.db'), rebalanceFetchRaw: fetchRawFn });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (p, body) => fetch(`${base}${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
+  try {
+    const synced = await post('/api/indices/msci_world/sync');
+    assert.match(synced.source?.usedLabel || '', /SPDR/);
+    const { alerts } = await post('/api/patrimoine/alice/alerts', { check: true });
+    const a = alerts.find((x) => x.key === 'index:source:msci_world');
+    assert.ok(a, 'alerte attendue pour MSCI World');
+    assert.equal(a.level, 'warn');
+    assert.match(a.text, /Xtrackers.*HTTP 403/);
+    // Les données de l'instance ne remontent que sur le patrimoine par défaut.
+    const other = await post('/api/patrimoine/bob/alerts', { check: true });
+    assert.ok(!other.alerts.some((x) => x.key.startsWith('index:source:')));
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});

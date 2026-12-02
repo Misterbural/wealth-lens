@@ -180,7 +180,9 @@ export async function fetchHoldings(sources, opts = {}) {
       errors.push(`${label || spec.type} : ${e.message}`);
     }
   }
-  throw new SourceError(`Aucune source disponible :\n- ${errors.join('\n- ')}`);
+  const err = new SourceError(`Aucune source disponible :\n- ${errors.join('\n- ')}`);
+  err.sourceErrors = errors;
+  throw err;
 }
 
 // Cache mémoire (13 h) : évite de retélécharger à chaque calcul, rien n'est stocké sur disque.
