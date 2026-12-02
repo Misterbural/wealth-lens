@@ -311,7 +311,12 @@ async function apiCompute(body, { snapshotFile = null, dataDir = null, customEnt
   const indices = { ...Object.fromEntries(custom.map((c) => [c.key, c])), ...catalog.indices };
   const entries = [];
   const values = {};
+  // A line linked to an index that no longer exists (removed from catalog.yaml, or a user index
+  // deleted since): left out of the look-through with a warning, instead of failing it all.
+  const missing = [];
+  const known = (p) => p?.kind !== 'catalog' || indices[p.key] || (missing.push(p.key), false);
   for (const p of body.positions || []) {
+    if (!known(p)) continue;
     const entry = resolveEntry(indices, p);
     const value = Number(p.value);
     if (!(value > 0)) continue;
@@ -334,6 +339,7 @@ async function apiCompute(body, { snapshotFile = null, dataDir = null, customEnt
   }
   const candidates = [];
   for (const c of Array.isArray(body.candidates) ? body.candidates.slice(0, 20) : []) {
+    if (!known(c)) continue;
     const entry = resolveEntry(indices, c);
     if (!(values[entry.key] > 0)) candidates.push(entry);
   }
@@ -345,6 +351,10 @@ async function apiCompute(body, { snapshotFile = null, dataDir = null, customEnt
     get: (key) => (indices[key] ? store.storedFund(key) : null),
     save: (key, fund) => (indices[key] ? store.saveFetchedFund(key, fund) : null),
   };
+  if (missing.length) {
+    const gone = `Unknown index, left out of the look-through: ${[...new Set(missing)].join(', ')}. Link these lines to an index of the list (Settings › Index data).`;
+    warning = warning ? `${warning} ${gone}` : gone;
+  }
   return { ...(await analyze(entries, amounts, reference, { benchmark, candidates, snapshot, stored, ...(dataDir && { dataDir }) })), warning };
 }
 

@@ -358,6 +358,16 @@ test('téléchargement quotidien : un appel par indice, stocké en base, rebalan
     });
     assert.equal(lens.status, 200);
     assert.equal(calls, n, 'look-through calculé depuis la base');
+    // Ligne reliée à un indice retiré du catalogue (ex. CAC 40) : écartée avec un avertissement.
+    const gone = await fetch(`${url}/api/compute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ positions: [{ kind: 'catalog', key: 'cac40', value: 300 }, { kind: 'catalog', key: 'msci_acwi', value: 1000 }] }),
+    });
+    assert.equal(gone.status, 200);
+    const goneBody = await gone.json();
+    assert.equal(goneBody.total, 1000);
+    assert.match(goneBody.warning, /cac40/);
 
     // Séance suivante : pondérations un peu différentes, pas de rebalancement.
     day = 2;
@@ -386,7 +396,7 @@ test('téléchargement quotidien : un appel par indice, stocké en base, rebalan
   }
 });
 
-test('planificateur : téléchargement des indices une fois par jour à partir de 6 h, puis recalcul du look-through', async () => {
+test('planificateur : téléchargement des indices une fois par jour à partir de 10 h, puis recalcul du look-through', async () => {
   const { runPeriodicJobs } = await import('../src/patrimoine-sync.js');
   const store = { defaultPerson: () => null, read: () => ({}) };
   let refreshed = 0;
@@ -394,13 +404,13 @@ test('planificateur : téléchargement des indices une fois par jour à partir d
   const getIndicesData = async () => ({ refreshAll: async () => { refreshed++; return { results: [{ status: 'stored' }], changes: [] }; } });
   const state = {};
   const opts = (iso) => ({ now: new Date(iso), getIndicesData, afterIndicesRefresh: async () => { lens++; }, state });
-  await runPeriodicJobs(store, opts('2026-12-02T04:30:00Z')); // 5 h 30 à Paris
+  await runPeriodicJobs(store, opts('2026-12-02T08:30:00Z')); // 9 h 30 à Paris
   assert.equal(refreshed, 0);
-  await runPeriodicJobs(store, opts('2026-12-02T05:05:00Z')); // 6 h 05
+  await runPeriodicJobs(store, opts('2026-12-02T09:05:00Z')); // 10 h 05
   await runPeriodicJobs(store, opts('2026-12-02T17:00:00Z'));
   assert.equal(refreshed, 1);
   assert.equal(lens, 1);
-  await runPeriodicJobs(store, opts('2026-12-03T05:10:00Z'));
+  await runPeriodicJobs(store, opts('2026-12-03T09:10:00Z'));
   assert.equal(refreshed, 2);
 });
 
@@ -413,7 +423,7 @@ test('planificateur : fonds actifs vérifiés avant les indices, rebalancements 
   const order = [];
   const change = { index: 'msci_world', label: 'MSCI World', status: 'changed', date: '2026-12-02', entries: 5, exits: 4, turnoverPct: 1.2, kind: 'rebalancement' };
   await runPeriodicJobs(store, {
-    now: new Date('2026-12-02T05:30:00Z'),
+    now: new Date('2026-12-02T09:30:00Z'),
     state: {},
     refreshActiveFunds: async () => {
       order.push('funds');

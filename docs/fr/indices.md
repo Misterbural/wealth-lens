@@ -87,7 +87,7 @@ juridique finale et reprend celui de la référence quand il existe : une socié
 
 Les fournisseurs sont appelés une fois par jour et par indice, pas à chaque affichage :
 
-- **Téléchargement quotidien** (6 h, heure de Paris, `refreshAll` dans
+- **Téléchargement quotidien** (10 h, heure de Paris, `refreshAll` dans
   [`src/indices-data.js`](../../src/indices-data.js), planifié par `runPeriodicJobs`) : chaque indice de la liste
   est téléchargé une fois, l'un après l'autre. Les positions vont en base (`index_holdings`), la composition
   calculée dans `index_composition_cache`. Si toutes les sources d'un indice échouent, la copie précédente reste.

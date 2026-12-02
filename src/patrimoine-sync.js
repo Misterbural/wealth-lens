@@ -350,8 +350,8 @@ export async function offsiteBackup(store, date, log = console.log, { config = r
 
 const periodicState = { rebalanceDate: null, rebalanceSlot: null, indexRefreshDate: null, backtestWeek: null, activeFundsDate: null, updateCheckDate: null };
 
-/** Time (Europe/Paris) of the daily index download, before the 07:00 look-through recompute. */
-export const INDEX_REFRESH_TIME = '06:00';
+/** Time (Europe/Paris) of the daily index download: ETF providers have published the previous day's holdings by then. */
+export const INDEX_REFRESH_TIME = '10:00';
 
 /**
  * Executes Wealth Lens periodic maintenance jobs inside the Node scheduler:

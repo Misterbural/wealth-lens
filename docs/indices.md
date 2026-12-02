@@ -79,7 +79,7 @@ when there is one, so a company reads the same in every index.
 
 Providers are called once a day per index, not on every view:
 
-- **Daily download** (06:00 Paris, `refreshAll` in [`src/indices-data.js`](../src/indices-data.js), scheduled by
+- **Daily download** (10:00 Paris, `refreshAll` in [`src/indices-data.js`](../src/indices-data.js), scheduled by
   `runPeriodicJobs`): every index of the list is downloaded once, one after the other. Holdings go to SQLite
   (`index_holdings`), the computed composition to `index_composition_cache`. If every source of an index
   fails, the previous copy stays.

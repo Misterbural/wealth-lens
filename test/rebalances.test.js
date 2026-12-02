@@ -444,19 +444,19 @@ test('Node scheduler runPeriodicJobs: bimonthly rebalances (1st & 15th) + notify
   });
 
   try {
-    // 1. Before 06:00 Paris time (04:59 UTC = 05:59 CET on Tuesday 2026-12-01) -> nothing runs.
+    // 1. Early morning (04:59 UTC = 05:59 CET on Tuesday 2026-12-01) -> nothing runs.
     const early = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-01T04:59:00Z') });
     assert.deepEqual(early, []);
     assert.deepEqual([rebCalls, btCalls, fundCalls], [0, 0, 0]);
 
-    // 2. Dec 1 08:00 CET -> runs bimonthly H1 rebalance check + daily active funds, skips Saturday backtest.
-    const dec1 = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-01T07:00:00Z') });
+    // 2. Dec 1 10:00 CET -> runs bimonthly H1 rebalance check + daily active funds (from 10:00), skips Saturday backtest.
+    const dec1 = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-01T09:00:00Z') });
     assert.deepEqual([rebCalls, btCalls, fundCalls], [1, 0, 1]);
     assert.ok(dec1.some((s) => /baseline/i.test(s)));
     assert.ok(dec1.some((s) => /active funds/i.test(s)));
 
-    // 3. Dec 2 08:00 CET -> skips rebalances (same 2026-12-H1 slot), still runs daily active funds.
-    const dec2 = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-02T07:30:00Z') });
+    // 3. Dec 2 10:30 CET -> skips rebalances (same 2026-12-H1 slot), still runs daily active funds.
+    const dec2 = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-02T09:30:00Z') });
     assert.deepEqual([rebCalls, btCalls, fundCalls], [1, 0, 2]);
     assert.ok(!dec2.some((s) => /rebalances/i.test(s)));
 
@@ -507,7 +507,7 @@ test('Node scheduler runPeriodicJobs: bimonthly rebalances (1st & 15th) + notify
     await runPeriodicJobs(store, {
       state: { rebalanceSlot: null, backtestWeek: null, activeFundsDate: null },
       rebalanceCadence: 'bimonthly',
-      now: new Date('2026-12-05T08:00:00Z'),
+      now: new Date('2026-12-05T09:00:00Z'),
       getRebalances: async () => { throw new Error('ETF source offline'); },
       refreshBacktest: async () => { throw new Error('Yahoo 503'); },
       refreshActiveFunds: async () => { throw new Error('PDF unreachable'); },
