@@ -290,8 +290,8 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
         </form>
         ${isharesWarningHtml(d.url, esc)}
         <p class="muted small reb-form-hint">${esc(tr(
-          'Name the index and give its data source: the daily holdings of a physical ETF replicating it (CSV, XLSX or JSON link, or an Xtrackers product page, converted automatically), plus its MSCI code for an MSCI index (fallback source, and MSCI classification for countries and sectors). Use Xtrackers, SPDR or Invesco files: iShares refuses requests coming from a server.',
-          'Nommez l’indice et indiquez sa source : les positions du jour d’un ETF physique qui le réplique (lien CSV, XLSX ou JSON, ou page produit Xtrackers, convertie automatiquement), et son code MSCI s’il s’agit d’un indice MSCI (source de secours, et classification MSCI des pays et secteurs). Utilisez les fichiers Xtrackers, SPDR ou Invesco : iShares refuse les requêtes venant d’un serveur.',
+          'Name the index and give its data source: the daily holdings of a physical ETF replicating it (CSV, XLSX or JSON link, or an Xtrackers product page, converted automatically), plus its MSCI code for an MSCI index (fallback source, and MSCI classification for countries and sectors). Use Xtrackers, SPDR or Amundi (physical) files: iShares refuses requests coming from a server.',
+          'Nommez l’indice et indiquez sa source : les positions du jour d’un ETF physique qui le réplique (lien CSV, XLSX ou JSON, ou page produit Xtrackers, convertie automatiquement), et son code MSCI s’il s’agit d’un indice MSCI (source de secours, et classification MSCI des pays et secteurs). Utilisez les fichiers Xtrackers, SPDR ou Amundi (physique) : iShares refuse les requêtes venant d’un serveur.',
         ))}</p>
       </div>`;
   }

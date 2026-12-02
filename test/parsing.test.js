@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 
 import { cleanHoldings } from '../src/normalize.js';
 import { parseCsvTable, parsePayload, parseWeight } from '../src/parsing.js';
@@ -97,6 +98,29 @@ test('XLSX SPDR : bloc d’en-tête puis tableau', async () => {
   const rows = await parsePayload(Buffer.from(await wb.xlsx.writeBuffer()), { filename: 'holdings-daily-us-en-spy.xlsx' });
   assert.deepEqual(rows.map((r) => r.name), ['NVIDIA CORP', 'APPLE INC', 'US DOLLAR']);
   assert.deepEqual(cleanHoldings(rows).holdings.map((r) => r.name), ['NVIDIA CORP', 'APPLE INC']);
+});
+
+test('XLSX Xtrackers (SpreadsheetLight) : éléments préfixés <x:workbook>, lus quand même', async () => {
+  const wb = new ExcelJS.Workbook();
+  wb.addWorksheet('2026-12-02').addRows([
+    ['Xtrackers STOXX Europe 600 UCITS ETF 1C'],
+    [],
+    ['Name', 'ISIN', 'Country', 'Weighting', 'Industry Classification'],
+    ['ASML HOLDING NV', 'NL0010273215', 'Netherlands', 0.031, 'Information Technology'],
+    ['SAP SE', 'DE0007164600', 'Germany', 0.022, 'Information Technology'],
+  ]);
+  const zip = await JSZip.loadAsync(await wb.xlsx.writeBuffer());
+  const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  for (const name of ['xl/workbook.xml', 'xl/worksheets/sheet1.xml', 'xl/sharedStrings.xml']) {
+    const xml = await zip.file(name).async('string');
+    zip.file(name, xml.replace(`xmlns="${NS}"`, `xmlns:x="${NS}"`).replace(/<(\/?)(?![?!])([A-Za-z]+)(?=[\s>/])/g, '<$1x:$2'));
+  }
+  const buffer = await zip.generateAsync({ type: 'nodebuffer' });
+  assert.match(await zip.file('xl/workbook.xml').async('string'), /<x:sheets>/);
+  const rows = await parsePayload(buffer, { contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml' });
+  assert.deepEqual(rows.map((r) => r.name), ['ASML HOLDING NV', 'SAP SE']);
+  assert.equal(rows[0].isin, 'NL0010273215');
+  assert.ok(rows[0].country && rows[0].sector, 'pays et secteur lus');
 });
 
 test('« .xls » au format XML Excel 2003 (SpreadsheetML), cellules sautées via ss:Index', async () => {

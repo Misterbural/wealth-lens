@@ -342,8 +342,8 @@ export function setupRebalances({ api, esc }) {
         </form>
         ${isharesWarningHtml(local.draft.etfUrl, esc)}
         <p class="muted small reb-form-hint">${esc(tr(
-          'Catalog indices already include a physical ETF source (Xtrackers / SPDR / Invesco / Euronext). For a custom index, paste a physical ETF holdings link (Xtrackers product pages are converted automatically; avoid iShares, which blocks servers) or an optional fallback MSCI code.',
-          'Les indices du catalogue intègrent déjà un ETF physique (Xtrackers / SPDR / Invesco / Euronext). Pour un nouvel indice, collez le lien d’un ETF physique (les pages produit Xtrackers sont converties automatiquement ; évitez iShares, qui bloque les serveurs) ou un code MSCI de repli.',
+          'Catalog indices already include a physical ETF source (Xtrackers / SPDR / Amundi / Euronext). For a custom index, paste a physical ETF holdings link (Xtrackers product pages are converted automatically; avoid iShares, which blocks servers) or an optional fallback MSCI code.',
+          'Les indices du catalogue intègrent déjà un ETF physique (Xtrackers / SPDR / Amundi / Euronext). Pour un nouvel indice, collez le lien d’un ETF physique (les pages produit Xtrackers sont converties automatiquement ; évitez iShares, qui bloque les serveurs) ou un code MSCI de repli.',
         ))}</p>
       </div>
       <div class="reb-watch-grid">${cards || `<div class="card"><p class="muted small">${esc(tr('No indices watched yet. Pick a catalog index or paste a physical ETF URL above.', 'Aucun indice suivi pour l’instant. Sélectionnez un indice du catalogue ou collez l’URL d’un ETF physique ci-dessus.'))}</p></div>`}</div>

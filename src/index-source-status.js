@@ -55,6 +55,19 @@ export function forgetSourceStatus(db, key) {
   } catch {}
 }
 
+/** Shortens a source error for an alert: full addresses become their host name. */
+export function shortSourceError(e) {
+  return String(e)
+    .replace(/https?:\/\/[^\s)]+/g, (u) => {
+      try {
+        return new URL(u).host;
+      } catch {
+        return u;
+      }
+    })
+    .slice(0, 300);
+}
+
 const dateText = (iso, en) => {
   const d = String(iso || '').slice(0, 10);
   return en ? d : d.split('-').reverse().join('/');
@@ -83,7 +96,7 @@ export function indexSourceConditions(db, lang = null, isListed = () => true) {
       errors = JSON.parse(r.errors || '[]');
     } catch {}
     if (!errors.length || !isListed(r.index_key)) continue;
-    const failed = errors.map((e) => String(e).slice(0, 300)).join(en ? '; ' : ' ; ');
+    const failed = errors.map(shortSourceError).join(en ? '; ' : ' ; ');
     const when = dateText(r.checked_at, en);
     if (r.used_source) {
       out.push({

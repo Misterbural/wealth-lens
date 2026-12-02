@@ -10,6 +10,7 @@
 
 import * as cheerio from 'cheerio';
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 
 export const FIELDS = ['name', 'ticker', 'isin', 'sector', 'country', 'currency', 'assetClass', 'weight'];
 
@@ -28,7 +29,7 @@ const EXACT = {
   sector: ['sector', 'gics sector', 'gicssector', 'sector classification', 'industry', 'industry classification', 'secteur'],
   country: ['country', 'location', 'country of risk', 'countryname', 'country name', 'pays'],
   currency: ['currency', 'local currency', 'trading currency', 'market currency', 'currency code', 'devise'],
-  assetClass: ['asset class', 'assetclass', 'asset_class', 'security type', 'type of security'],
+  assetClass: ['asset class', 'assetclass', 'asset_class', 'security type', 'type of security', 'type'],
   name: [
     'name', 'security name', 'security_name', 'securityname', 'company', 'company name',
     'constituent', 'constituent name', 'constituentname', 'security', 'holding', 'holding name',
@@ -191,9 +192,51 @@ function cellValue(v) {
   return v;
 }
 
-export async function parseXlsx(buffer) {
+const SPREADSHEETML_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+
+/**
+ * Rewrites an .xlsx whose parts use a namespace prefix for SpreadsheetML (`<x:workbook>`,
+ * `<x:sheet>`…, written by SpreadsheetLight: Xtrackers / DWS exports) into the default
+ * namespace, which is the only form ExcelJS reads. Returns null when nothing needs changing.
+ */
+export async function unprefixXlsx(buffer) {
+  const zip = await JSZip.loadAsync(buffer);
+  let changed = false;
+  for (const file of Object.values(zip.files)) {
+    if (file.dir || !/\.xml$/i.test(file.name)) continue;
+    const xml = await file.async('string');
+    const prefix = new RegExp(`xmlns:([A-Za-z_][\\w.-]*)="${SPREADSHEETML_NS}"`).exec(xml)?.[1];
+    if (!prefix) continue;
+    const out = xml
+      .replace(new RegExp(`<(/?)${prefix}:`, 'g'), '<$1')
+      .replace(`xmlns:${prefix}="${SPREADSHEETML_NS}"`, `xmlns="${SPREADSHEETML_NS}"`);
+    zip.file(file.name, out);
+    changed = true;
+  }
+  return changed ? zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }) : null;
+}
+
+async function loadWorkbook(buffer) {
+  let error = null;
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer);
+  try {
+    await workbook.xlsx.load(buffer);
+    if (workbook.worksheets.length) return workbook;
+  } catch (e) {
+    error = e;
+  }
+  const fixed = await unprefixXlsx(buffer).catch(() => null);
+  if (!fixed) {
+    if (error) throw error;
+    return workbook;
+  }
+  const retry = new ExcelJS.Workbook();
+  await retry.xlsx.load(fixed);
+  return retry;
+}
+
+export async function parseXlsx(buffer) {
+  const workbook = await loadWorkbook(buffer);
   const errors = [];
   for (const sheet of workbook.worksheets) {
     const table = [];
@@ -346,10 +389,27 @@ function* dictLists(node) {
   }
 }
 
+const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Remonte d'un niveau les champs d'un sous-objet (Amundi :
+ * { compositionCharacteristics: { name, isin, sector, countryOfRisk, … }, weight }).
+ */
+function flattenItem(item) {
+  const out = {};
+  for (const [k, v] of Object.entries(item)) if (!isPlainObject(v)) out[k] = v;
+  for (const v of Object.values(item)) {
+    if (!isPlainObject(v)) continue;
+    for (const [k2, v2] of Object.entries(v)) if (!(k2 in out) && !isPlainObject(v2) && !Array.isArray(v2)) out[k2] = v2;
+  }
+  return out;
+}
+
 /** Cherche dans un JSON quelconque la plus longue liste d'objets ayant un nom et un poids. */
 export function parseJson(obj) {
   let best = null;
-  for (const list of dictLists(obj)) {
+  for (const raw of dictLists(obj)) {
+    const list = raw.map(flattenItem);
     const keys = [...new Set(list.slice(0, 50).flatMap((item) => Object.keys(item)))];
     const mapping = mapColumns(keys);
     if (mapping.weight === undefined || (mapping.name === undefined && mapping.ticker === undefined)) continue;

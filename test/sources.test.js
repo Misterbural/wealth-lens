@@ -188,3 +188,32 @@ test('comparePortfolios : chaque ligne téléchargée une fois, allocations par 
   assert.ok(r.overlapPct > 80 - 1e-6 && r.overlapPct < 100);
   assert.equal(r.onlyB.count, 0);
 });
+
+test('Amundi : source http avec body envoyé en POST JSON, positions imbriquées, liquidités et futures retirés', async (t) => {
+  clearCache();
+  const item = (name, type, weight, sector, countryOfRisk) => ({ compositionCharacteristics: { name, type, weight, sector, countryOfRisk, isin: 'X' }, weight });
+  const payload = {
+    products: [{
+      productId: 'LU0908500753',
+      composition: {
+        compositionData: [
+          item('ASML HOLDING NV', 'EQUITY_ORDINARY', 0.035, 'Information Technology', 'Netherlands'),
+          item('ROCHE HOLDING AG', 'EQUITY_ORDINARY', 0.023, 'Health Care', 'Switzerland'),
+          item('EUR CASH', 'CASH', 0.002, null, null),
+          item('STOXX 600 FUT DEC26', 'FUTURE', 0.001, null, null),
+        ],
+      },
+    }],
+  };
+  const calls = mockFetch(t, { 'amundietf.fr/mapi/ProductAPI/getProductsData': () => ({ body: JSON.stringify(payload), type: 'application/json' }) });
+  const spec = loadCatalog().indices.stoxx_europe_600.sources.find((s) => /amundi/i.test(s.label));
+  const fund = await fetchHoldings([spec]);
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers['Content-Type'], 'application/json');
+  assert.deepEqual(JSON.parse(calls[0].init.body).productIds, ['LU0908500753']);
+  assert.deepEqual(fund.holdings.map((h) => [h.name, h.country, h.sector]), [
+    ['ASML HOLDING NV', 'Netherlands', 'Information Technology'],
+    ['ROCHE HOLDING AG', 'Switzerland', 'Health Care'],
+  ]);
+  assert.equal(fund.stats.rowsDropped, 2);
+});

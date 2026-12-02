@@ -169,7 +169,7 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 
 /* Conseils */
 .advice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
-.advice-card { padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border-left: 3px solid var(--accent); font-size: 0.9rem; }
+.advice-card { padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border-left: 3px solid var(--accent); font-size: 0.9rem; min-width: 0; overflow-wrap: anywhere; }
 .advice-card.warn { border-left-color: var(--warn-border); }
 .advice-card.ok { border-left-color: var(--ok); }
 .advice-card strong { display: block; margin-bottom: 3px; }

@@ -136,6 +136,9 @@ h2 .link { text-transform: none; letter-spacing: 0; font-weight: 600; color: var
 .alert.alert-red .ico { background: var(--neg); color: #fff; }
 .alert b { font-weight: 650; }
 .alert small { display: block; color: var(--text-2); margin-top: 2px; font-size: 12.5px; }
+/* Long words (addresses, file names) wrap instead of widening the card past the screen. */
+.alert > div { min-width: 0; overflow-wrap: anywhere; }
+#alerts-box .alert small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .todo { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); font-size: 14px; width: 100%; text-align: left; }
 .todo:first-child { border-top: 0; padding-top: 2px; }
 .todo:last-child { padding-bottom: 2px; }
@@ -434,7 +437,7 @@ div.todo .txt { text-align: left; }
 .order .t { display: flex; justify-content: space-between; font-weight: 650; }
 .order small { display: block; color: var(--text-3); font-size: 12.5px; margin-top: 2px; }
 .alist { display: grid; gap: 8px; margin-top: 12px; }
-.aitem { border-radius: 12px; padding: 10px 12px; background: var(--surface-2); font-size: 13.5px; }
+.aitem { border-radius: 12px; padding: 10px 12px; background: var(--surface-2); font-size: 13.5px; min-width: 0; overflow-wrap: anywhere; }
 .aitem.alert-red { background: var(--neg-soft); }
 .aitem.warn { background: var(--warn-soft); }
 .aitem b { font-weight: 650; }

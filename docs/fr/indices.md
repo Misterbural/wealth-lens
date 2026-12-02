@@ -33,14 +33,18 @@ d'abord désactiver le suivi. Un indice personnalisé peut être relié à une p
 
 Pour chaque indice, les sources sont essayées dans l'ordre et la première qui répond est utilisée :
 
-1. **Positions du jour d'un ETF physique Xtrackers (DWS), SPDR (State Street) ou Invesco.** Elles répondent
+1. **Positions du jour d'un ETF physique Xtrackers (DWS) ou SPDR (State Street), puis Amundi.** Elles répondent
    depuis un serveur et donnent le pays et le secteur de chaque société. Quand deux fournisseurs répliquent
-   l'indice, le second sert de secours.
+   l'indice, le second sert de secours. L'API produit d'Amundi (EURO STOXX 50, STOXX Europe 600) est appelée en
+   POST avec un corps JSON (`body` dans catalog.yaml) ; seuls ses fonds physiques conviennent, ses ETF
+   Nasdaq-100 sont synthétiques.
 2. **L'outil public des constituants MSCI**, en dernier : nom et poids seulement, avec parfois plusieurs mois de
    retard sur les rebalancements.
 
 Il n'y a aucune source iShares : iShares bloque les requêtes venant d'un serveur / VPS (HTTP 403, les plages
-d'adresses des hébergeurs sont refusées par sa protection anti-bot). Pour tester toutes les sources depuis le serveur : `node src/cli.js check`.
+d'adresses des hébergeurs sont refusées par sa protection anti-bot). L'API Invesco (HTTP 406), Slickcharts (HTTP 403)
+et le service de pondérations Nasdaq (réponses vides) ne sont pas utilisés pour la même raison : le Nasdaq-100
+n'a donc pas de source de secours pour l'instant. Pour tester toutes les sources depuis le serveur : `node src/cli.js check`.
 
 ## Alertes de source
 
