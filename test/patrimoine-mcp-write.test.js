@@ -4,7 +4,8 @@ import http from 'node:http';
 import { test } from 'node:test';
 
 import { createAppServer } from '../src/server.js';
-import { mcpWriteConfigFromEnv } from '../src/patrimoine-mcp-write.js';
+import { mcpWriteConfigFromEnv, openMcpStore } from '../src/patrimoine-mcp-write.js';
+import { openStore } from '../src/patrimoine-store.js';
 
 function httpJson(port, p, { method = 'POST', body, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
@@ -57,17 +58,17 @@ test('MCP : double verrou (env × UI), nouveaux outils lecture, et refus en mode
     // 1. Env activé mais UI OFF -> aucun outil d'écriture dans tools/list et appel refusé !
     const listOff = (await rpc(port, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).body.result.tools;
     assert.ok(listOff.every((t) => t.annotations.readOnlyHint === true));
-    assert.ok(listOff.some((t) => t.name === 'budget_synthese'));
-    assert.ok(listOff.some((t) => t.name === 'budget_categories'));
-    assert.ok(listOff.some((t) => t.name === 'indicateurs_patrimoniaux'));
-    assert.ok(listOff.some((t) => t.name === 'statut_banques'));
+    assert.ok(listOff.some((t) => t.name === 'get_budget_summary'));
+    assert.ok(listOff.some((t) => t.name === 'get_budget_categories'));
+    assert.ok(listOff.some((t) => t.name === 'get_wealth_indicators'));
+    assert.ok(listOff.some((t) => t.name === 'get_bank_status'));
 
-    const catRes = await callTool(port, 'budget_categories', { personne: 'alice' });
+    const catRes = await callTool(port, 'get_budget_categories', { personne: 'alice' });
     assert.equal(catRes.result.isError, false);
     assert.ok(catRes.result.structuredContent.categories.some((c) => c.slug === 'courses' && c.feuille === true));
     assert.ok(Array.isArray(catRes.result.structuredContent.regles));
 
-    const refused = await callTool(port, 'gerer_tache', { personne: 'alice', action: 'ajouter', texte: 'Refusée' });
+    const refused = await callTool(port, 'manage_task', { personne: 'alice', action: 'ajouter', texte: 'Refusée' });
     assert.equal(refused.result.isError, true);
     assert.match(refused.result.content[0].text, /non autorisé/);
 
@@ -82,25 +83,25 @@ test('MCP : double verrou (env × UI), nouveaux outils lecture, et refus en mode
     // 3. Outils d'écriture maintenant visibles dans tools/list (aucun outil de suppression portefeuille).
     const listOn = (await rpc(port, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).body.result.tools;
     const names = new Set(listOn.map((t) => t.name));
-    assert.ok(names.has('categoriser_transactions'));
-    assert.ok(names.has('ajouter_mouvement'));
-    assert.ok(names.has('synchroniser_banques'));
+    assert.ok(names.has('categorize_transactions'));
+    assert.ok(names.has('add_movement'));
+    assert.ok(names.has('sync_banks'));
     assert.ok(!names.has('supprimer_position') && !names.has('supprimer_mouvement'));
 
     // 4. budget:write — création idempotente, dry_run catégorisation, protection category_manual.
-    const txCreate = await callTool(port, 'creer_transaction_manuelle', {
+    const txCreate = await callTool(port, 'create_manual_transaction', {
       personne: 'alice', date: '2026-04-10', montant: -45.5, libelle: 'COMPTOIR ZELDA PARIS', cle_idempotence: 'mcp-tx-1',
     });
     assert.equal(txCreate.result.isError, false);
     const txId = txCreate.result.structuredContent.transaction.id;
 
-    const txDup = await callTool(port, 'creer_transaction_manuelle', {
+    const txDup = await callTool(port, 'create_manual_transaction', {
       personne: 'alice', date: '2026-04-10', montant: -45.5, libelle: 'COMPTOIR ZELDA PARIS', cle_idempotence: 'mcp-tx-1',
     });
     assert.equal(txDup.result.structuredContent.deduplicated, true);
     assert.equal(txDup.result.structuredContent.transaction.id, txId);
 
-    const dryCat = await callTool(port, 'categoriser_transactions', {
+    const dryCat = await callTool(port, 'categorize_transactions', {
       personne: 'alice', ids: [txId], categorie: 'restaurants', dry_run: true,
     });
     assert.equal(dryCat.result.structuredContent.dryRun, true);
@@ -114,72 +115,78 @@ test('MCP : double verrou (env × UI), nouveaux outils lecture, et refus en mode
     const courses = budget.store.categoryBySlug('alice', 'courses');
     budget.store.updateTransaction('alice', txId, { categoryId: courses.id, categoryManual: true });
 
-    const blockedMan = await callTool(port, 'categoriser_transactions', {
+    const blockedMan = await callTool(port, 'categorize_transactions', {
       personne: 'alice', ids: [txId], categorie: 'restaurants',
     });
     assert.equal(blockedMan.result.structuredContent.misesAJour, 0);
     assert.deepEqual(blockedMan.result.structuredContent.ignoreesManuelles, [txId]);
 
-    const forcedMan = await callTool(port, 'categoriser_transactions', {
+    const forcedMan = await callTool(port, 'categorize_transactions', {
       personne: 'alice', ids: [txId], categorie: 'restaurants', forcer_manuel: true,
     });
     assert.equal(forcedMan.result.structuredContent.misesAJour, 1);
 
     // Règle, enveloppe, abonnement + lecture budget.
-    const ruleRes = await callTool(port, 'creer_regle_budget', { personne: 'alice', motif: 'comptoir zelda', categorie: 'restaurants', dry_run: false });
+    const ruleRes = await callTool(port, 'create_budget_rule', { personne: 'alice', motif: 'comptoir zelda', categorie: 'restaurants', dry_run: false });
     assert.equal(ruleRes.result.isError, false);
-    const envRes = await callTool(port, 'gerer_enveloppe_budget', { personne: 'alice', action: 'definir', categorie: 'alimentation', montant: 600 });
+    const envRes = await callTool(port, 'manage_budget_envelope', { personne: 'alice', action: 'definir', categorie: 'alimentation', montant: 600 });
     assert.equal(envRes.result.isError, false);
-    const recRes = await callTool(port, 'gerer_abonnement', { personne: 'alice', action: 'creer', libelle: 'Netflix', montant: 15.99, cadence: 'monthly', prochaine_echeance: '2026-05-01' });
+    const recRes = await callTool(port, 'manage_subscription', { personne: 'alice', action: 'creer', libelle: 'Netflix', montant: 15.99, cadence: 'monthly', prochaine_echeance: '2026-05-01' });
     assert.equal(recRes.result.isError, false);
 
-    for (const roName of ['budget_synthese', 'budget_flux', 'budget_transactions', 'budget_abonnements', 'budget_enveloppes', 'indicateurs_patrimoniaux', 'statut_banques']) {
+    for (const roName of ['get_budget_summary', 'get_budget_cashflow', 'get_budget_transactions', 'get_budget_subscriptions', 'get_budget_envelopes', 'get_wealth_indicators', 'get_bank_status']) {
       const ro = await callTool(port, roName, { personne: 'alice' });
       assert.equal(ro.result.isError, false, `${roName}: ${ro.result.content[0].text}`);
     }
 
     // 5. suivi:write — tâche + note.
-    const todo = await callTool(port, 'gerer_tache', { personne: 'alice', action: 'ajouter', texte: 'Vérifier PEA' });
+    const todo = await callTool(port, 'manage_task', { personne: 'alice', action: 'ajouter', texte: 'Vérifier PEA' });
     assert.equal(todo.result.isError, false);
-    const done = await callTool(port, 'gerer_tache', { personne: 'alice', action: 'terminer', index: 0 });
+    const done = await callTool(port, 'manage_task', { personne: 'alice', action: 'terminer', index: 0 });
     assert.equal(done.result.structuredContent.tache.done, true);
-    const note = await callTool(port, 'gerer_note', { personne: 'alice', action: 'ajouter', titre: 'Stratégie', texte: 'DCA mensuel' });
+    const note = await callTool(port, 'manage_note', { personne: 'alice', action: 'ajouter', titre: 'Stratégie', texte: 'DCA mensuel' });
     assert.equal(note.result.isError, false);
 
-    // 6. portefeuille:write — ajouter_mouvement atomique + idempotence + profil + relevé + protection banque.
-    const dryMv = await callTool(port, 'ajouter_mouvement', {
+    // 6. portefeuille:write — add_movement atomique + idempotence + profil + relevé + protection banque.
+    const dryMv = await callTool(port, 'add_movement', {
       personne: 'alice', date: '2026-04-01', type: 'achat', enveloppe: 'PEA', support: 'ETF World', isin: 'FR0011869353',
       quantite: 5, prix: 100, classe: 'Actions', cle_idempotence: 'mv-1', dry_run: true,
     });
     assert.equal(dryMv.result.structuredContent.dryRun, true);
     assert.equal((await server.patrimoineStore()).read('alice').movements.length, 0);
 
-    const mv1 = await callTool(port, 'ajouter_mouvement', {
+    const mv1 = await callTool(port, 'add_movement', {
       personne: 'alice', date: '2026-04-01', type: 'achat', enveloppe: 'PEA', support: 'ETF World', isin: 'FR0011869353',
       quantite: 5, prix: 100, classe: 'Actions', cle_idempotence: 'mv-1',
     });
     assert.equal(mv1.result.isError, false);
     assert.equal(mv1.result.structuredContent.position.quantity, 5);
 
-    const mv1Dup = await callTool(port, 'ajouter_mouvement', {
+    const mv1Dup = await callTool(port, 'add_movement', {
       personne: 'alice', date: '2026-04-01', type: 'achat', enveloppe: 'PEA', support: 'ETF World', isin: 'FR0011869353',
       quantite: 5, prix: 100, classe: 'Actions', cle_idempotence: 'mv-1',
     });
     assert.equal(mv1Dup.result.structuredContent.deduplicated, true);
+    // Ancien nom français : alias non listé, même outil, même clé d'idempotence.
+    const mv1Legacy = await callTool(port, 'ajouter_mouvement', {
+      personne: 'alice', date: '2026-04-01', type: 'achat', enveloppe: 'PEA', support: 'ETF World', isin: 'FR0011869353',
+      quantite: 5, prix: 100, classe: 'Actions', cle_idempotence: 'mv-1',
+    });
+    assert.equal(mv1Legacy.result.structuredContent.deduplicated, true);
     assert.equal((await server.patrimoineStore()).read('alice').movements.length, 1);
 
-    const profRes = await callTool(port, 'mettre_a_jour_profil', { personne: 'alice', profil: { tmi: 30, safetyNetMonths: 6, monthlyEssentialOverride: 2000 } });
+    const profRes = await callTool(port, 'update_profile', { personne: 'alice', profil: { tmi: 30, safetyNetMonths: 6, monthlyEssentialOverride: 2000 } });
     assert.equal(profRes.result.structuredContent.profil.tmi, 30);
 
-    const snapRes = await callTool(port, 'enregistrer_releve_mensuel', { personne: 'alice', mois: '2026-04' });
+    const snapRes = await callTool(port, 'record_monthly_statement', { personne: 'alice', mois: '2026-04' });
     assert.equal(snapRes.result.isError, false);
 
-    // 7. Rate-limit sur rafraichir_cours (6/h max -> 7e appel bloqué).
+    // 7. Rate-limit sur refresh_quotes (6/h max -> 7e appel bloqué).
     for (let i = 0; i < 6; i++) {
-      const q = await callTool(port, 'rafraichir_cours', { personne: 'alice', forcer: true });
+      const q = await callTool(port, 'refresh_quotes', { personne: 'alice', forcer: true });
       assert.equal(q.result.isError, false, `appel ${i + 1}`);
     }
-    const q7 = await callTool(port, 'rafraichir_cours', { personne: 'alice', forcer: true });
+    const q7 = await callTool(port, 'refresh_quotes', { personne: 'alice', forcer: true });
     assert.equal(q7.result.isError, true);
     assert.match(q7.result.content[0].text, /Limite de fréquence/);
 
@@ -187,7 +194,7 @@ test('MCP : double verrou (env × UI), nouveaux outils lecture, et refus en mode
     const status = await httpJson(port, '/api/patrimoine/alice/mcp', { method: 'GET' });
     assert.equal(status.status, 200);
     assert.ok(status.body.audit.length >= 10);
-    assert.ok(status.body.audit.some((a) => a.ok === false && a.tool === 'gerer_tache'));
+    assert.ok(status.body.audit.some((a) => a.ok === false && a.tool === 'manage_task'));
   } finally {
     await new Promise((r) => server.close(r));
   }
@@ -230,20 +237,20 @@ test('MCP clés Bearer pdm_… : scopes, isolation par personne, révocation et 
     // 3. Clé valide : ne voit que alice, expose suivi:write mais PAS budget:write.
     const list = (await rpc(port, { jsonrpc: '2.0', id: 2, method: 'tools/list' }, auth)).body.result.tools;
     const names = new Set(list.map((t) => t.name));
-    assert.ok(names.has('gerer_tache'));
-    assert.ok(!names.has('categoriser_transactions'));
+    assert.ok(names.has('manage_task'));
+    assert.ok(!names.has('categorize_transactions'));
 
     // 4. Isolation personne : lecture de bob refusée.
-    const cross = await callTool(port, 'synthese', { personne: 'bob' }, auth);
+    const cross = await callTool(port, 'get_summary', { personne: 'bob' }, auth);
     assert.equal(cross.result.isError, true);
     assert.match(cross.result.content[0].text, /limitée au patrimoine/);
 
     // 5. Scope autorisé sur alice : fonctionne.
-    const okWrite = await callTool(port, 'gerer_tache', { personne: 'alice', action: 'ajouter', texte: 'Via Bearer' }, auth);
+    const okWrite = await callTool(port, 'manage_task', { personne: 'alice', action: 'ajouter', texte: 'Via Bearer' }, auth);
     assert.equal(okWrite.result.isError, false);
 
     // 6. Scope non inclus dans la clé : refusé.
-    const noScope = await callTool(port, 'creer_transaction_manuelle', {
+    const noScope = await callTool(port, 'create_manual_transaction', {
       personne: 'alice', date: '2026-04-10', montant: -10, libelle: 'Test', cle_idempotence: 'k1',
     }, auth);
     assert.equal(noScope.result.isError, true);
@@ -257,7 +264,7 @@ test('MCP clés Bearer pdm_… : scopes, isolation par personne, révocation et 
   }
 });
 
-test('MCP Budget complet : budget_marchands, modifier_transactions, règles avec renommer_en (présent & futur), gerer_regle/categorie et MCP_WRITE_RATE_LIMIT', async () => {
+test('MCP Budget complet : get_budget_merchants, update_transactions, règles avec renommer_en (présent & futur), manage_budget_rule/category et MCP_WRITE_RATE_LIMIT', async () => {
   // Configuration rate-limit personnalisée et bornée.
   assert.equal(mcpWriteConfigFromEnv({ MCP_WRITE_ENABLED: 'true', MCP_WRITE_SCOPES: 'budget:write' }).writeLimit, 60);
   assert.equal(mcpWriteConfigFromEnv({ MCP_WRITE_ENABLED: 'true', MCP_WRITE_SCOPES: 'budget:write', MCP_WRITE_RATE_LIMIT: '250' }).writeLimit, 250);
@@ -287,35 +294,35 @@ test('MCP Budget complet : budget_marchands, modifier_transactions, règles avec
     ]);
     budget.engine.processAfterSync('alice', '2026-04-15');
 
-    // 1. budget_marchands + pagination budget_transactions.
-    const mRes = await callTool(port, 'budget_marchands', { personne: 'alice' });
+    // 1. get_budget_merchants + pagination get_budget_transactions.
+    const mRes = await callTool(port, 'get_budget_merchants', { personne: 'alice' });
     assert.equal(mRes.result.isError, false);
     assert.equal(mRes.result.structuredContent.totalOperations, 5);
     assert.ok(mRes.result.structuredContent.marchands.length >= 4);
 
-    const p1 = await callTool(port, 'budget_transactions', { personne: 'alice', direction: 'debit', limite: 2, decalage: 0 });
+    const p1 = await callTool(port, 'get_budget_transactions', { personne: 'alice', direction: 'debit', limite: 2, decalage: 0 });
     assert.equal(p1.result.structuredContent.total, 4);
     assert.equal(p1.result.structuredContent.aPlus, true);
     assert.equal(p1.result.structuredContent.transactions.length, 2);
-    const p2 = await callTool(port, 'budget_transactions', { personne: 'alice', direction: 'debit', limite: 2, decalage: 2 });
+    const p2 = await callTool(port, 'get_budget_transactions', { personne: 'alice', direction: 'debit', limite: 2, decalage: 2 });
     assert.equal(p2.result.structuredContent.aPlus, false);
     assert.equal(p2.result.structuredContent.transactions.length, 2);
 
-    // 2. creer_regle_budget avec renommer_en + bornes de montant + priorité (Amazon Prime vs Amazon général).
-    const rGen = await callTool(port, 'creer_regle_budget', {
+    // 2. create_budget_rule avec renommer_en + bornes de montant + priorité (Amazon Prime vs Amazon général).
+    const rGen = await callTool(port, 'create_budget_rule', {
       personne: 'alice', motif: 'amzn mktp', direction: 'debit', categorie: 'shopping', renommer_en: 'Amazon', priorite: 0,
     });
     assert.equal(rGen.result.isError, false);
     assert.equal(rGen.result.structuredContent.renommees, 2);
 
-    const rPrimeDry = await callTool(port, 'creer_regle_budget', {
+    const rPrimeDry = await callTool(port, 'create_budget_rule', {
       personne: 'alice', motif: 'amzn mktp', direction: 'debit', montant_max: 8, categorie: 'services-numeriques', renommer_en: 'Amazon Prime', priorite: 10, dry_run: true,
     });
     assert.equal(rPrimeDry.result.structuredContent.dryRun, true);
     assert.equal(rPrimeDry.result.structuredContent.correspondances, 1);
     assert.equal(rPrimeDry.result.structuredContent.aRenommer, 1);
 
-    const rPrime = await callTool(port, 'creer_regle_budget', {
+    const rPrime = await callTool(port, 'create_budget_rule', {
       personne: 'alice', motif: 'amzn mktp', direction: 'debit', montant_max: 8, categorie: 'services-numeriques', renommer_en: 'Amazon Prime', priorite: 10,
     });
     assert.equal(rPrime.result.isError, false);
@@ -344,10 +351,10 @@ test('MCP Budget complet : budget_marchands, modifier_transactions, règles avec
     assert.equal(futShop.merchantLabel, 'Amazon');
     assert.equal(budget.store.categoryById('alice', futShop.categoryId).slug, 'shopping');
 
-    // 4. modifier_transactions en lot hétérogène : renommer + verrouiller + note + exclure + refus date sur DSP2.
+    // 4. update_transactions en lot hétérogène : renommer + verrouiller + note + exclure + refus date sur DSP2.
     const txBoul = allTx.find((t) => t.externalId === 'ext-4');
     const txFree = allTx.find((t) => t.externalId === 'ext-3');
-    const modDry = await callTool(port, 'modifier_transactions', {
+    const modDry = await callTool(port, 'update_transactions', {
       personne: 'alice',
       modifications: [
         { id: txBoul.id, libelle: 'Boulangerie Artisanale', categorie: 'courses', note: 'Pain & croissants' },
@@ -360,7 +367,7 @@ test('MCP Budget complet : budget_marchands, modifier_transactions, règles avec
     assert.equal(modDry.result.structuredContent.misesAJour, 2);
     assert.equal(budget.store.getTransaction('alice', txBoul.id).merchantManual, false);
 
-    const modReal = await callTool(port, 'modifier_transactions', {
+    const modReal = await callTool(port, 'update_transactions', {
       personne: 'alice',
       modifications: [
         { id: txBoul.id, libelle: 'Boulangerie Artisanale', categorie: 'courses', note: 'Pain & croissants' },
@@ -384,21 +391,21 @@ test('MCP Budget complet : budget_marchands, modifier_transactions, règles avec
     budget.engine.enrichTransactions('alice', { force: true });
     assert.equal(budget.store.getTransaction('alice', txBoul.id).merchantLabel, 'Boulangerie Artisanale');
 
-    // inclure_exclues dans budget_transactions permet de voir et ré-inclure txFree.
-    const withExcl = await callTool(port, 'budget_transactions', { personne: 'alice', inclure_exclues: true });
+    // inclure_exclues dans get_budget_transactions permet de voir et ré-inclure txFree.
+    const withExcl = await callTool(port, 'get_budget_transactions', { personne: 'alice', inclure_exclues: true });
     assert.ok(withExcl.result.structuredContent.transactions.some((t) => t.id === txFree.id && t.exclu === true));
 
     // Refus de modifier date/montant sur une opération bancaire DSP2.
-    const badBankDate = await callTool(port, 'modifier_transactions', {
+    const badBankDate = await callTool(port, 'update_transactions', {
       personne: 'alice',
       modifications: [{ id: txBoul.id, date: '2026-04-01' }],
     });
     assert.equal(badBankDate.result.isError, true);
     assert.match(badBankDate.result.content[0].text, /synchronisée par la banque/);
 
-    // 5. gerer_regle_budget : modifier, reappliquer (forcer_toutes_auto), supprimer.
+    // 5. manage_budget_rule : modifier, reappliquer (forcer_toutes_auto), supprimer.
     const ruleId = rGen.result.structuredContent.regle.id;
-    const modRule = await callTool(port, 'gerer_regle_budget', {
+    const modRule = await callTool(port, 'manage_budget_rule', {
       personne: 'alice', action: 'modifier', id: ruleId, renommer_en: 'Amazon FR', categorie: 'loisirs',
     });
     assert.equal(modRule.result.isError, false);
@@ -406,41 +413,41 @@ test('MCP Budget complet : budget_marchands, modifier_transactions, règles avec
     assert.equal(budget.store.getTransaction('alice', txShop.id).merchantLabel, 'Amazon FR');
 
     // Réapplication globale avec forcer_toutes_auto : Prime (priorité 10) reprend la main sur txPrime (6,99 €).
-    const reap = await callTool(port, 'gerer_regle_budget', {
+    const reap = await callTool(port, 'manage_budget_rule', {
       personne: 'alice', action: 'reappliquer', forcer_toutes_auto: true,
     });
     assert.equal(reap.result.isError, false);
     assert.equal(budget.store.getTransaction('alice', txPrime.id).merchantLabel, 'Amazon Prime');
     assert.equal(budget.store.categoryById('alice', budget.store.getTransaction('alice', txPrime.id).categoryId).slug, 'services-numeriques');
 
-    const delRule = await callTool(port, 'gerer_regle_budget', { personne: 'alice', action: 'supprimer', id: ruleId });
+    const delRule = await callTool(port, 'manage_budget_rule', { personne: 'alice', action: 'supprimer', id: ruleId });
     assert.equal(delRule.result.isError, false);
     assert.equal(budget.store.getRule('alice', ruleId), null);
 
-    // 6. gerer_categorie_budget : creer sous-catégorie, modifier, archiver, restaurer, refus système.
-    const newCat = await callTool(port, 'gerer_categorie_budget', {
+    // 6. manage_budget_category : creer sous-catégorie, modifier, archiver, restaurer, refus système.
+    const newCat = await callTool(port, 'manage_budget_category', {
       personne: 'alice', action: 'creer', nom: 'Boulangerie', parent: 'alimentation', essentielle: true, couleur: '#d97706',
     });
     assert.equal(newCat.result.isError, false);
     const catId = newCat.result.structuredContent.categorie.id;
     assert.equal(newCat.result.structuredContent.categorie.kind, 'expense');
 
-    const modCat = await callTool(port, 'gerer_categorie_budget', {
+    const modCat = await callTool(port, 'manage_budget_category', {
       personne: 'alice', action: 'modifier', categorie: String(catId), nom: 'Boulangerie & Café',
     });
     assert.equal(modCat.result.structuredContent.categorie.name, 'Boulangerie & Café');
 
-    const archCat = await callTool(port, 'gerer_categorie_budget', {
+    const archCat = await callTool(port, 'manage_budget_category', {
       personne: 'alice', action: 'archiver', categorie: String(catId),
     });
     assert.equal(archCat.result.structuredContent.categorie.archived, true);
 
-    const restCat = await callTool(port, 'gerer_categorie_budget', {
+    const restCat = await callTool(port, 'manage_budget_category', {
       personne: 'alice', action: 'restaurer', categorie: String(catId),
     });
     assert.equal(restCat.result.structuredContent.categorie.archived, false);
 
-    const badArch = await callTool(port, 'gerer_categorie_budget', {
+    const badArch = await callTool(port, 'manage_budget_category', {
       personne: 'alice', action: 'archiver', categorie: 'virement-interne',
     });
     assert.equal(badArch.result.isError, true);
@@ -475,19 +482,19 @@ test('MCP Lots 1, 2 & 3 : Jeux d’argent net, règles abonnement=true + filtre 
     const budget = await server.patrimoineBudget();
 
     // 1. Créer les catégories Jeux d'argent, Sport et Sport › Assurance (homonyme de Logement › Assurances).
-    const cJeux = await callTool(port, 'gerer_categorie_budget', {
+    const cJeux = await callTool(port, 'manage_budget_category', {
       personne: 'alice', action: 'creer', nom: 'Jeux d’argent', slug: 'jeux-argent', type: 'expense', couleur: '#eab308',
     });
     assert.equal(cJeux.result.isError, false);
     assert.equal(cJeux.result.structuredContent.categorie.slug, 'jeux-argent');
 
-    const cSport = await callTool(port, 'gerer_categorie_budget', {
+    const cSport = await callTool(port, 'manage_budget_category', {
       personne: 'alice', action: 'creer', nom: 'Sport', type: 'expense', couleur: '#0ea5e9',
     });
     assert.equal(cSport.result.isError, false);
     assert.equal(cSport.result.structuredContent.categorie.slug, 'sport');
 
-    const cAssurSport = await callTool(port, 'gerer_categorie_budget', {
+    const cAssurSport = await callTool(port, 'manage_budget_category', {
       personne: 'alice', action: 'creer', nom: 'Assurance', parent: 'sport', couleur: '#0284c7',
     });
     assert.equal(cAssurSport.result.isError, false);
@@ -504,21 +511,21 @@ test('MCP Lots 1, 2 & 3 : Jeux d’argent net, règles abonnement=true + filtre 
     ]);
     budget.engine.processAfterSync('alice', '2026-04-15');
 
-    // 2. Lot 1 : règle AcmeGaming (débits + crédits) → jeux-argent, puis vérifier budget_synthese & budget_flux.
-    const rBet = await callTool(port, 'creer_regle_budget', {
+    // 2. Lot 1 : règle AcmeGaming (débits + crédits) → jeux-argent, puis vérifier get_budget_summary & get_budget_cashflow.
+    const rBet = await callTool(port, 'create_budget_rule', {
       personne: 'alice', motif: 'acmegaming', categorie: 'jeux-argent', renommer_en: 'AcmeGaming',
     });
     assert.equal(rBet.result.isError, false);
     assert.equal(rBet.result.structuredContent.appliquees, 2);
 
-    const flux = (await callTool(port, 'budget_flux', { personne: 'alice', mode: 'cycle', ancre: '2026-04-15' })).result.structuredContent.flow;
+    const flux = (await callTool(port, 'get_budget_cashflow', { personne: 'alice', mode: 'cycle', ancre: '2026-04-15' })).result.structuredContent.flow;
     const sumIn = Math.round(flux.sources.reduce((s, x) => s + x.value, 0) * 100) / 100;
     const sumOut = Math.round(flux.sinks.reduce((s, x) => s + x.value, 0) * 100) / 100;
     assert.equal(sumIn, sumOut);
     assert.ok(flux.sources.some((s) => s.label === 'Jeux d’argent' && s.value === 50), 'gain net Jeux d’argent présent dans flow.sources');
 
     // 3. Lot 3 : en écriture MCP, "Assurance" est ambigu -> erreur claire listant les slugs exacts !
-    const ambRule = await callTool(port, 'creer_regle_budget', {
+    const ambRule = await callTool(port, 'create_budget_rule', {
       personne: 'alice', motif: 'acme sport guard', categorie: 'Assurance',
     });
     assert.equal(ambRule.result.isError, true);
@@ -527,50 +534,50 @@ test('MCP Lots 1, 2 & 3 : Jeux d’argent net, règles abonnement=true + filtre 
     assert.match(ambRule.result.content[0].text, /assurance-sport/);
 
     // Avec chemin explicite "Sport > Assurance" + abonnement=true -> accepté !
-    const rAcmeGuard = await callTool(port, 'creer_regle_budget', {
+    const rAcmeGuard = await callTool(port, 'create_budget_rule', {
       personne: 'alice', motif: 'acme sport guard', direction: 'debit', categorie: 'Sport > Assurance', renommer_en: 'Assurance vélo (AcmeGuard)', abonnement: true, cadence: 'monthly',
     });
     assert.equal(rAcmeGuard.result.isError, false);
     assert.equal(rAcmeGuard.result.structuredContent.regle.isRecurring, true);
 
-    const cSportAct = await callTool(port, 'gerer_categorie_budget', {
+    const cSportAct = await callTool(port, 'manage_budget_category', {
       personne: 'alice', action: 'creer', nom: 'Activités', parent: 'sport', slug: 'sport-activites', couleur: '#0ea5e9',
     });
     assert.equal(cSportAct.result.isError, false);
 
-    // Zwift (1 occurrence) en abonnement via règle abonnement=true + PlayStation Plus via gerer_abonnement(creer).
-    const rZwift = await callTool(port, 'creer_regle_budget', {
+    // Zwift (1 occurrence) en abonnement via règle abonnement=true + PlayStation Plus via manage_subscription(creer).
+    const rZwift = await callTool(port, 'create_budget_rule', {
       personne: 'alice', motif: 'zwift', direction: 'debit', categorie: 'sport-activites', renommer_en: 'Zwift', abonnement: true,
     });
     assert.equal(rZwift.result.isError, false);
 
-    const rPs = await callTool(port, 'gerer_abonnement', {
+    const rPs = await callTool(port, 'manage_subscription', {
       personne: 'alice', action: 'creer', libelle: 'Playstation', montant: 9.99, cadence: 'monthly', categorie: 'loisirs',
     });
     assert.equal(rPs.result.isError, false);
 
-    // 4. Lot 2 : lecture MCP budget_transactions avec abonnements_uniquement=true et champ estAbonnement.
-    const abosOnly = (await callTool(port, 'budget_transactions', { personne: 'alice', abonnements_uniquement: true })).result.structuredContent;
+    // 4. Lot 2 : lecture MCP get_budget_transactions avec abonnements_uniquement=true et champ estAbonnement.
+    const abosOnly = (await callTool(port, 'get_budget_transactions', { personne: 'alice', abonnements_uniquement: true })).result.structuredContent;
     assert.equal(abosOnly.total, 3);
     assert.ok(abosOnly.transactions.every((t) => t.estAbonnement === true));
 
     // Combiné avec categorie: "sport" -> Zwift + AcmeGuard Assurance vélo (2), exclut PlayStation Plus (loisirs).
-    const sportAbos = (await callTool(port, 'budget_transactions', { personne: 'alice', categorie: 'sport', abonnements_uniquement: true })).result.structuredContent;
+    const sportAbos = (await callTool(port, 'get_budget_transactions', { personne: 'alice', categorie: 'sport', abonnements_uniquement: true })).result.structuredContent;
     assert.equal(sportAbos.total, 2);
 
     // 5. Lot 3 : lecture MCP transversale categorie: "Assurance" -> exactement l'union de Logement › Assurances (Lemonade) + Sport › Assurance (AcmeGuard).
-    const allAssur = (await callTool(port, 'budget_transactions', { personne: 'alice', categorie: 'Assurance' })).result.structuredContent;
+    const allAssur = (await callTool(port, 'get_budget_transactions', { personne: 'alice', categorie: 'Assurance' })).result.structuredContent;
     assert.equal(allAssur.total, 2);
     const assurSlugs = new Set(allAssur.transactions.map((t) => t.categorie.slug));
     assert.deepEqual(assurSlugs, new Set(['assurance-habitation', 'assurance-sport']));
 
     // Filtre précis "Sport > Assurance" -> uniquement AcmeGuard (1).
-    const sportAssurOnly = (await callTool(port, 'budget_transactions', { personne: 'alice', categorie: 'Sport > Assurance' })).result.structuredContent;
+    const sportAssurOnly = (await callTool(port, 'get_budget_transactions', { personne: 'alice', categorie: 'Sport > Assurance' })).result.structuredContent;
     assert.equal(sportAssurOnly.total, 1);
     assert.equal(sportAssurOnly.transactions[0].marchand, 'Assurance vélo (AcmeGuard)');
 
-    // budget_categories expose chemin et abonnement/cadence sur les règles.
-    const catDump = (await callTool(port, 'budget_categories', { personne: 'alice' })).result.structuredContent;
+    // get_budget_categories expose chemin et abonnement/cadence sur les règles.
+    const catDump = (await callTool(port, 'get_budget_categories', { personne: 'alice' })).result.structuredContent;
     assert.ok(catDump.categories.some((c) => c.slug === 'assurance-sport' && c.chemin === 'Sport > Assurance'));
     assert.ok(catDump.regles.some((r) => r.renommerEn === 'Zwift' && r.abonnement === true && r.cadence === 'monthly'));
 
@@ -581,9 +588,9 @@ test('MCP Lots 1, 2 & 3 : Jeux d’argent net, règles abonnement=true + filtre 
     assert.equal(reimpAcmeGuard.isRecurring, true);
     assert.equal(reimpAcmeGuard.recurringCadence, 'monthly');
 
-    // 6. Lot 1 (Net | Brut) en MCP : budget_synthese & budget_flux avec mode_calcul='brut'.
-    const synNet = (await callTool(port, 'budget_synthese', { personne: 'alice', mode: 'cycle', ancre: '2026-04-15', mode_calcul: 'net' })).result.structuredContent;
-    const synBrut = (await callTool(port, 'budget_synthese', { personne: 'alice', mode: 'cycle', ancre: '2026-04-15', mode_calcul: 'brut' })).result.structuredContent;
+    // 6. Lot 1 (Net | Brut) en MCP : get_budget_summary & get_budget_cashflow avec mode_calcul='brut'.
+    const synNet = (await callTool(port, 'get_budget_summary', { personne: 'alice', mode: 'cycle', ancre: '2026-04-15', mode_calcul: 'net' })).result.structuredContent;
+    const synBrut = (await callTool(port, 'get_budget_summary', { personne: 'alice', mode: 'cycle', ancre: '2026-04-15', mode_calcul: 'brut' })).result.structuredContent;
     assert.equal(synNet.flowMode, 'net');
     assert.equal(synBrut.flowMode, 'gross');
     assert.equal(synBrut.kpis.net, synNet.kpis.net, 'épargne nette MCP identique entre net et brut');
@@ -592,7 +599,7 @@ test('MCP Lots 1, 2 & 3 : Jeux d’argent net, règles abonnement=true + filtre 
     assert.ok(brutExpJeux && brutExpJeux.total === 100 && brutExpJeux.netBalance === 50);
     assert.ok(brutIncJeux && brutIncJeux.total === 150 && brutIncJeux.netBalance === 50);
 
-    const fluxBrutRes = (await callTool(port, 'budget_flux', { personne: 'alice', mode: 'cycle', ancre: '2026-04-15', mode_calcul: 'brut' })).result.structuredContent;
+    const fluxBrutRes = (await callTool(port, 'get_budget_cashflow', { personne: 'alice', mode: 'cycle', ancre: '2026-04-15', mode_calcul: 'brut' })).result.structuredContent;
     assert.equal(fluxBrutRes.flowMode, 'gross');
     const bSumIn = Math.round(fluxBrutRes.flow.sources.reduce((s, x) => s + x.value, 0) * 100) / 100;
     const bSumOut = Math.round(fluxBrutRes.flow.sinks.reduce((s, x) => s + x.value, 0) * 100) / 100;
@@ -600,7 +607,7 @@ test('MCP Lots 1, 2 & 3 : Jeux d’argent net, règles abonnement=true + filtre 
     assert.ok(fluxBrutRes.flow.sources.some((s) => s.label === 'Jeux d’argent' && s.value === 150 && s.netBalance === 50));
     assert.ok(fluxBrutRes.flow.sinks.some((s) => s.label === 'Jeux d’argent' && s.value === 100 && s.netBalance === 50));
 
-    // 7. Lot 2 (report salaire) en MCP : dateBudgetaire exposé sur budget_transactions et salaire du 28/10 rattaché à novembre.
+    // 7. Lot 2 (report salaire) en MCP : dateBudgetaire exposé sur get_budget_transactions et salaire du 28/10 rattaché à novembre.
     const salaireCat = budget.store.categoryBySlug('alice', 'salaire');
     budget.store.createManualTransaction('alice', { date: '2026-10-28', amount: 3000, merchantLabel: 'Salaire Oct', categoryId: salaireCat.id });
     budget.store.createManualTransaction('alice', { date: '2026-11-28', amount: 3100, merchantLabel: 'Salaire Nov', categoryId: salaireCat.id });
@@ -609,7 +616,7 @@ test('MCP Lots 1, 2 & 3 : Jeux d’argent net, règles abonnement=true + filtre 
       body: { value: { budget: { salaryCarryoverDay: 25 } } },
     });
 
-    const mcpNovSal = (await callTool(port, 'budget_transactions', {
+    const mcpNovSal = (await callTool(port, 'get_budget_transactions', {
       personne: 'alice', depuis: '2026-11-01', jusqua: '2026-11-30', categorie: 'salaire',
     })).result.structuredContent;
     assert.equal(mcpNovSal.total, 1);
@@ -620,3 +627,17 @@ test('MCP Lots 1, 2 & 3 : Jeux d’argent net, règles abonnement=true + filtre 
   }
 });
 
+
+test('MCP : clés d’idempotence et audit enregistrés sous les anciens noms français repris à l’ouverture', async () => {
+  const store = await openStore(':memory:');
+  try {
+    const first = openMcpStore(store);
+    first.saveIdempotent('alice', 'ajouter_mouvement', 'mv-legacy', { ok: true });
+    first.logAudit({ person: 'alice', tool: 'gerer_tache', scope: 'suivi:write', actor: 'local', ok: true, summary: 'avant renommage' });
+    const reopened = openMcpStore(store);
+    assert.deepEqual(reopened.getIdempotent('alice', 'add_movement', 'mv-legacy'), { ok: true });
+    assert.equal(reopened.listAudit('alice')[0].tool, 'manage_task');
+  } finally {
+    store.close();
+  }
+});

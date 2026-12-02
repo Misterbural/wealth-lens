@@ -122,25 +122,52 @@ Redémarrez Wealth Lens, puis activez les scopes voulus dans **Réglages → Acc
 
 ## 5. Outils MCP disponibles
 
-### Outils de lecture & simulation (toujours actifs)
+Chaque outil accepte un argument facultatif `personne` (identifiant du profil ; par défaut le premier profil). Les noms des outils sont en anglais ; leurs arguments et les champs renvoyés restent pour l’instant en français.
 
-- `synthese` — Patrimoine total, exposition actions effective, variation mensuelle, alertes actives et écart à la courbe
-- `positions` — Lignes détaillées avec PRU, plus-values latentes et enveloppes
-- `allocation` — Répartition actuelle vs cible et écarts (classes, poches actions, obligations)
-- `composition` — Transparence par sociétés, pays et secteurs à travers vos ETF actions
-- `performance` — TWR, TRI et comparaison aux indices de référence
-- `projection` — Courbe attendue, projection à l’objectif et percentiles Monte-Carlo
-- `simulation_rente` — Simulation de rente / décaissement avec fiscalité et matelas de réserve
-- `repartir_versement` — Plan d’achat mensuel sans vente
-- `fiscalite_enveloppes` — Impôt estimé en cas de vente par enveloppe (PEA, PEA-PME, AV, CTO, PEE, SCPI, Crypto)
-- `exposition_reelle` — Exposition actions avec levier et stress-test de baisse (`-10 %` à `-50 %`)
-- `indicateurs` — Indicateurs patrimoniaux (pyramide, matelas de sécurité, taux d’épargne)
-- `budget_synthese`, `budget_flux`, `budget_transactions`, `budget_categories`, `budget_marchands`, `budget_abonnements` — Consultation complète du budget
-- `historique`, `mouvements`, `objectifs`, `suivi`, `alertes`, `banques` — Historique, journal, objectifs, tâches/notes, alertes et synchro bancaire
+### Outils de lecture (toujours actifs)
+
+**Portefeuille & patrimoine**
+
+- `list_profiles` — Patrimoines suivis (un profil = un foyer indépendant) avec leur total et la date des cours
+- `get_summary` — Vue d’ensemble : total, portefeuille long terme / épargne, répartition par classe, enveloppe et liquidités, exposition actions effective (levier compris), écart à la courbe attendue et projection à l’objectif
+- `get_positions` — Lignes détenues : enveloppe, ISIN, classe, poche, quantité, cours, valeur, poids, PRU et plus-values latentes / réalisées d’après le journal (filtres facultatifs)
+- `get_target_allocation` — Répartition actuelle contre la cible à trois niveaux (classes, poches actions, poche obligations) avec fourchettes, écarts en points et en euros et règles non respectées
+- `get_history` — Historique du patrimoine (relevés mensuels et points quotidiens) par jour, semaine ou mois
+- `get_movements` — Journal des opérations (achats, ventes, versements, dividendes, frais…), du plus récent au plus ancien, avec filtres
+- `get_daily_change` — Variation de la séance en cours (ou de la dernière séance) des lignes cotées, ligne par ligne et au total
+- `get_goals` — Objectifs d’épargne avec positions rattachées, avancement, rendement nécessaire, projection et verdict
+- `get_alerts_and_tasks` — Alertes des 30 derniers jours, tâches à faire et notes enregistrées
+- `get_wealth_indicators` — Pyramide du patrimoine, matelas de sécurité (mois couverts), profil fiscal, taux d’épargne, score /100 et observations
+- `get_bank_status` — État des connexions bancaires DSP2 (Enable Banking), expiration du consentement, comptes synchronisés et dernières lectures
+
+**Budget**
+
+- `get_budget_summary` — Synthèse d’un cycle de paie ou d’une année : revenus, dépenses, épargne nette, taux d’épargne, enveloppes, principales catégories, opérations à trier
+- `get_budget_cashflow` — Graphe de flux (Sankey) : revenus, retraits livrets, dépenses par catégorie, épargne versée, reste sur comptes courants
+- `get_budget_transactions` — Opérations bancaires et manuelles filtrables et paginées, avec catégorie, source de catégorisation, verrous manuels et statut d’abonnement
+- `get_budget_merchants` — Opérations regroupées par marchand normalisé (nombre, total, catégories, présence d’une règle, exemples de libellés bruts) pour auditer l’historique et préparer des règles
+- `get_budget_categories` — Catégories budgétaires (arbre, feuilles, couleurs) et règles automatiques existantes
+- `get_budget_subscriptions` — Abonnements détectés ou confirmés, coût mensuel normalisé, agenda à 30 jours, hausses de prix
+- `get_budget_envelopes` — Avancement de chaque enveloppe budgétaire sur le cycle ou l’année
+
+**Calculs & simulations** (rien n’est enregistré ; paramètres « et si » acceptés)
+
+- `get_performance` — Performance nette par fonds, enveloppe ou poche : investi, valeur, plus-value, TWR, TRI et écart à l’indice avec les mêmes flux
+- `plan_contribution` — Où placer un versement pour revenir vers la cible (sans vente), avec les supports à acheter
+- `get_projection` — Trajectoire attendue jusqu’à l’objectif, bilan année par année et percentiles Monte-Carlo
+- `simulate_withdrawal` — Indépendance financière : capital nécessaire pour le revenu net visé (fiscalité par enveloppe), date d’atteinte, décaissement avec réserve de sécurité, verdict
+- `get_effective_exposure` — Transparence des fonds actions par pays, région, secteur, devise, premières sociétés et chevauchement (levier compris), actuel ou à la cible
+- `estimate_account_taxes` — Enveloppes (PEA, CTO, assurance-vie, PEE, SCPI…) : ancienneté, versements nets, valeur, plus-value et impôt estimé en cas de vente aujourd’hui (règles françaises, pas un conseil fiscal)
 
 ### Outils d’écriture (protégés par double verrou)
 
-- **Budget (`budget:write`) :** `modifier_transactions`, `creer_regle_budget`, `gerer_categorie_budget`, `gerer_enveloppe_budget`, `gerer_abonnement`, `ajouter_transaction_budget`
-- **Suivi (`suivi:write`) :** `gerer_taches`, `gerer_notes`, `gerer_objectifs`
-- **Portefeuille (`portefeuille:write`) :** `enregistrer_mouvement`, `modifier_positions`
-- **Synchro (`sync:trigger`) :** `rafraichir_cours`, `synchroniser_banques`
+- **Budget (`budget:write`) :** `categorize_transactions`, `update_transactions`, `create_budget_rule`, `manage_budget_rule`, `manage_budget_category`, `create_manual_transaction`, `manage_budget_envelope`, `manage_subscription`
+- **Suivi (`suivi:write`) :** `manage_task`, `manage_note`
+- **Portefeuille (`portefeuille:write`) :** `add_movement`, `update_position`, `update_profile`, `record_monthly_statement`
+- **Synchro (`sync:trigger`) :** `sync_banks`, `refresh_quotes`
+
+La plupart des outils d’écriture acceptent `dry_run=true` pour prévisualiser. Chaque écriture est journalisée dans l’audit visible dans **Réglages → Accès IA (MCP)**.
+
+### Anciens noms français
+
+Les versions précédentes utilisaient des noms d’outils français (`synthese`, `budget_transactions`, `ajouter_mouvement`…). Ils ne sont plus listés mais restent acceptés par `tools/call` : les prompts et clients existants continuent de fonctionner. La correspondance complète est dans [`src/mcp-tool-names.js`](../../src/mcp-tool-names.js).

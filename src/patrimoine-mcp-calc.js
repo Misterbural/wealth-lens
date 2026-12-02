@@ -30,7 +30,7 @@ export function calcToolDefinitions(person) {
   const obj = (properties = {}, required = []) => ({ type: 'object', properties: { personne: person, ...properties }, required, additionalProperties: false });
   return [
     {
-      name: 'performance',
+      name: 'get_performance',
       title: 'Performance',
       description: `Performance nette (frais déduits) des lignes suivies dans le journal, par fonds, enveloppe ou poche : sommes investies, valeur, plus-value, TWR (rendement des supports), TRI (rendement de l’argent), et écart contre l’indice avec les mêmes montants aux mêmes dates. Indice des fonds actions au choix (${Object.entries(BENCHMARKS).map(([k, b]) => `${k} = ${b.label}`).join(', ')}) ; cryptos comparées au Bitcoin, obligations à leur indice court ou long terme, SCPI sans indice.`,
       inputSchema: obj({
@@ -41,7 +41,7 @@ export function calcToolDefinitions(person) {
       }),
     },
     {
-      name: 'repartir_versement',
+      name: 'plan_contribution',
       title: 'Répartir un versement',
       description: 'Simule où placer un versement pour revenir vers la cible (classes d’actifs puis poches actions), avec les supports à acheter. Par défaut : montant mensuel prévu, enveloppe et mode des réglages. Rien n’est enregistré ni exécuté.',
       inputSchema: obj({
@@ -51,7 +51,7 @@ export function calcToolDefinitions(person) {
       }),
     },
     {
-      name: 'projection',
+      name: 'get_projection',
       title: 'Projection et Monte-Carlo',
       description: 'Trajectoire attendue jusqu’à l’objectif (rendement pondéré par la cible, apports prévus), bilan année par année contre la courbe, et simulation de Monte-Carlo : P10 à P90 à l’objectif, probabilité d’atteindre le capital nécessaire à la rente, part des tirages sous le total versé. Paramètres facultatifs pour un scénario « et si » (non enregistré).',
       inputSchema: obj({
@@ -63,7 +63,7 @@ export function calcToolDefinitions(person) {
       }),
     },
     {
-      name: 'simulation_rente',
+      name: 'simulate_withdrawal',
       title: 'Simulation de rente',
       description: 'Indépendance financière : capital nécessaire pour le revenu net visé (fiscalité par enveloppe), date où il est atteint, évolution du capital pendant la rente (réserve de sécurité comprise) et verdict (rente durable, capital entamé, échec). Paramètres facultatifs pour un scénario « et si » (non enregistré).',
       inputSchema: obj({
@@ -76,7 +76,7 @@ export function calcToolDefinitions(person) {
       }),
     },
     {
-      name: 'exposition_reelle',
+      name: 'get_effective_exposure',
       title: 'Exposition réelle (look-through)',
       description: 'Partie actions vue à travers les ETF et fonds : exposition par pays, région, secteur, devise, premières sociétés détenues et chevauchement entre fonds (levier compris). Avec cible = true, la même analyse si le portefeuille actions était exactement à sa cible. Télécharge les compositions si elles ne sont pas en cache (quelques secondes).',
       inputSchema: obj({
@@ -85,7 +85,7 @@ export function calcToolDefinitions(person) {
       }),
     },
     {
-      name: 'fiscalite_enveloppes',
+      name: 'estimate_account_taxes',
       title: 'Enveloppes et fiscalité',
       description: 'Enveloppes (PEA, CTO, assurance-vie, PEE, SCPI…) : type, date d’ouverture, ancienneté, versements nets, valeur, plus-value et impôt estimé si tout était vendu aujourd’hui, avec les dates qui réduisent l’impôt. Estimation selon les règles françaises, pas un conseil fiscal.',
       inputSchema: obj(),
@@ -93,7 +93,7 @@ export function calcToolDefinitions(person) {
   ];
 }
 
-export const CALC_TOOLS = ['performance', 'repartir_versement', 'projection', 'simulation_rente', 'exposition_reelle', 'fiscalite_enveloppes'];
+export const CALC_TOOLS = ['get_performance', 'plan_contribution', 'get_projection', 'simulate_withdrawal', 'get_effective_exposure', 'estimate_account_taxes'];
 
 // ------------------------------------------------------------------ performance
 
