@@ -122,25 +122,52 @@ Restart Wealth Lens, then open **Settings → AI Access (MCP)** and enable the s
 
 ## 5. Available MCP Tools
 
-### Read & Simulation Tools (Always Available)
+Every tool takes an optional `personne` argument (the profile ID; defaults to the first profile). Tool arguments and returned fields are currently in French.
 
-- `synthese` — Net worth totals, effective equity exposure, monthly delta, active alerts, and curve status
-- `positions` — Detailed positions with cost basis, unrealized gains, and account wrappers
-- `allocation` — Current vs target weights & drifts (asset classes, equity pockets, bond sleeves)
-- `composition` — Look-through top companies, countries, and sectors across equity ETFs
-- `performance` — TWR, IRR, benchmark comparison across periods and holdings
-- `projection` — Theoretical trajectory, projection to goal, and Monte Carlo percentiles
-- `simulation_rente` — Retirement / drawdown simulation with French tax rules & reserve bucket
-- `repartir_versement` — Contribution allocator (no-sell rebalancing plan)
-- `fiscalite_enveloppes` — Estimated sale tax per wrapper (PEA, PEA-PME, AV, CTO, PEE, SCPI, Crypto)
-- `exposition_reelle` — Leveraged equity exposure & market crash stress-test (`-10%` to `-50%`)
-- `indicateurs` — Financial health indicators (pyramid, safety net months, savings rate)
-- `budget_synthese`, `budget_flux`, `budget_transactions`, `budget_categories`, `budget_marchands`, `budget_abonnements` — Complete budget inspection
-- `historique`, `mouvements`, `objectifs`, `suivi`, `alertes`, `banques` — History, ledger, goals, tasks/notes, alerts, and bank sync status
+### Read Tools (Always Available)
+
+**Portfolio & net worth**
+
+- `list_profiles` — Tracked profiles (one profile = one independent household) with their total and quote timestamp
+- `get_summary` — Net worth overview: totals, long-term portfolio vs savings, split by asset class / account / cash, effective equity exposure (leverage included), gap to the expected curve and projection to goal
+- `get_positions` — Holdings with account, ISIN, asset class, pocket, quantity, price, value, weight, plus cost basis and unrealized / realized gains from the ledger (optional filters)
+- `get_target_allocation` — Current vs target weights at three levels (asset classes, equity pockets, bond sleeve) with bands, drifts in points and euros, and broken band rules
+- `get_history` — Net worth history (monthly snapshots and daily closing points) by day, week, or month
+- `get_movements` — Transaction ledger (buys, sells, contributions, dividends, fees…), newest first, with filters
+- `get_daily_change` — Today's (or last session's) move of listed holdings, per line and in total
+- `get_goals` — Savings goals with linked holdings, progress, required return, projection and verdict
+- `get_alerts_and_tasks` — Alerts from the last 30 days, to-do tasks, and saved notes
+- `get_wealth_indicators` — Wealth pyramid, safety net (months covered), tax profile, savings rate, score out of 100 and observations
+- `get_bank_status` — Open Banking (Enable Banking / PSD2) connections, consent expiry, synced accounts and last reads
+
+**Budget**
+
+- `get_budget_summary` — Pay-cycle or yearly budget overview: income, spending, net savings, savings rate, envelopes, top categories, items to triage
+- `get_budget_cashflow` — Cashflow graph (Sankey): income, savings withdrawals, spending by category, savings contributions, remaining balance
+- `get_budget_transactions` — Filterable, paginated bank and manual transactions with category, categorization source, manual locks and subscription flag
+- `get_budget_merchants` — Transactions grouped by normalized merchant (count, total, current categories, rule coverage, raw label samples) to audit history and prepare rules
+- `get_budget_categories` — Budget categories (tree, leaf flag, color) and existing automatic rules
+- `get_budget_subscriptions` — Detected or confirmed subscriptions, normalized monthly cost, 30-day agenda, price increases
+- `get_budget_envelopes` — Progress of each budget envelope over the cycle or year
+
+**Calculations & simulations** (nothing is saved; what-if parameters are accepted)
+
+- `get_performance` — Net performance by fund, account, or pocket: invested, value, gain, TWR, IRR, and gap vs benchmark with the same cash flows
+- `plan_contribution` — Where to put a contribution to move back toward target (no-sell rebalancing), with the funds to buy
+- `get_projection` — Expected trajectory to goal, year-by-year review, and Monte Carlo percentiles
+- `simulate_withdrawal` — Financial independence: capital needed for a target net income (tax per account), date reached, drawdown with safety reserve, verdict
+- `get_effective_exposure` — Look-through of equity funds by country, region, sector, currency, top companies and overlap (leverage included), current or at target
+- `estimate_account_taxes` — Accounts (PEA, CTO, life insurance, PEE, SCPI…): age, net contributions, value, gain, and estimated tax if sold today (French rules, not tax advice)
 
 ### Write Tools (Double-Lock Protected)
 
-- **Budget (`budget:write`):** `modifier_transactions`, `creer_regle_budget`, `gerer_categorie_budget`, `gerer_enveloppe_budget`, `gerer_abonnement`, `ajouter_transaction_budget`
-- **Tracking (`suivi:write`):** `gerer_taches`, `gerer_notes`, `gerer_objectifs`
-- **Portfolio (`portefeuille:write`):** `enregistrer_mouvement`, `modifier_positions`
-- **Sync (`sync:trigger`):** `rafraichir_cours`, `synchroniser_banques`
+- **Budget (`budget:write`):** `categorize_transactions`, `update_transactions`, `create_budget_rule`, `manage_budget_rule`, `manage_budget_category`, `create_manual_transaction`, `manage_budget_envelope`, `manage_subscription`
+- **Tracking (`suivi:write`):** `manage_task`, `manage_note`
+- **Portfolio (`portefeuille:write`):** `add_movement`, `update_position`, `update_profile`, `record_monthly_statement`
+- **Sync (`sync:trigger`):** `sync_banks`, `refresh_quotes`
+
+Most write tools accept `dry_run=true` to preview changes. Every write call is recorded in the audit log shown in **Settings → AI Access (MCP)**.
+
+### Legacy French Tool Names
+
+Earlier versions used French tool names (`synthese`, `budget_transactions`, `ajouter_mouvement`…). They are no longer listed but are still accepted by `tools/call`, so existing prompts and clients keep working. The full mapping lives in [`src/mcp-tool-names.js`](../src/mcp-tool-names.js).

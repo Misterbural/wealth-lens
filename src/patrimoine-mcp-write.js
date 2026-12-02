@@ -11,6 +11,7 @@ import { ledger, MOVEMENT_TYPES, positionKey } from './patrimoine-ledger.js';
 import { ASSET_CLASSES, isValueClass, parisDate } from './patrimoine-model.js';
 import { normalizeCategoryName } from './budget-model.js';
 import { ToolError } from './patrimoine-mcp-calc.js';
+import { LEGACY_TOOL_NAMES } from './mcp-tool-names.js';
 
 export const WRITE_SCOPES = ['budget:write', 'suivi:write', 'portefeuille:write', 'sync:trigger'];
 
@@ -83,6 +84,14 @@ export function mcpWriteConfigFromEnv(env = process.env) {
 export function openMcpStore(store, { config = mcpWriteConfigFromEnv(), now = () => Date.now() } = {}) {
   const { db } = store;
   db.exec(SCHEMA);
+  // Tools were renamed from French to English: carry idempotency keys and audit entries over so
+  // a retried call is still deduplicated and the audit log reads consistently.
+  const renameIdem = db.prepare('UPDATE OR IGNORE mcp_idempotency SET tool = ? WHERE tool = ?');
+  const renameAudit = db.prepare('UPDATE mcp_audit_log SET tool = ? WHERE tool = ?');
+  for (const [legacy, current] of Object.entries(LEGACY_TOOL_NAMES)) {
+    renameIdem.run(current, legacy);
+    renameAudit.run(current, legacy);
+  }
 
   const checkPerson = (id) => {
     store.read(id);
@@ -290,22 +299,22 @@ export function openMcpStore(store, { config = mcpWriteConfigFromEnv(), now = ()
 // ------------------------------------------------------------------ définitions des outils d'écriture
 
 const WRITE_TOOL_META = [
-  { name: 'categoriser_transactions', scope: 'budget:write', bucket: 'write', idempotent: true },
-  { name: 'modifier_transactions', scope: 'budget:write', bucket: 'write', idempotent: true },
-  { name: 'creer_regle_budget', scope: 'budget:write', bucket: 'write', idempotent: true },
-  { name: 'gerer_regle_budget', scope: 'budget:write', bucket: 'write', idempotent: true },
-  { name: 'gerer_categorie_budget', scope: 'budget:write', bucket: 'write', idempotent: true },
-  { name: 'creer_transaction_manuelle', scope: 'budget:write', bucket: 'write', idempotent: true },
-  { name: 'gerer_enveloppe_budget', scope: 'budget:write', bucket: 'write', idempotent: true },
-  { name: 'gerer_abonnement', scope: 'budget:write', bucket: 'write', idempotent: true },
-  { name: 'gerer_tache', scope: 'suivi:write', bucket: 'write', idempotent: false },
-  { name: 'gerer_note', scope: 'suivi:write', bucket: 'write', idempotent: false },
-  { name: 'ajouter_mouvement', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
-  { name: 'mettre_a_jour_position', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
-  { name: 'mettre_a_jour_profil', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
-  { name: 'enregistrer_releve_mensuel', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
-  { name: 'synchroniser_banques', scope: 'sync:trigger', bucket: 'bank_sync', idempotent: true },
-  { name: 'rafraichir_cours', scope: 'sync:trigger', bucket: 'quotes', idempotent: true },
+  { name: 'categorize_transactions', scope: 'budget:write', bucket: 'write', idempotent: true },
+  { name: 'update_transactions', scope: 'budget:write', bucket: 'write', idempotent: true },
+  { name: 'create_budget_rule', scope: 'budget:write', bucket: 'write', idempotent: true },
+  { name: 'manage_budget_rule', scope: 'budget:write', bucket: 'write', idempotent: true },
+  { name: 'manage_budget_category', scope: 'budget:write', bucket: 'write', idempotent: true },
+  { name: 'create_manual_transaction', scope: 'budget:write', bucket: 'write', idempotent: true },
+  { name: 'manage_budget_envelope', scope: 'budget:write', bucket: 'write', idempotent: true },
+  { name: 'manage_subscription', scope: 'budget:write', bucket: 'write', idempotent: true },
+  { name: 'manage_task', scope: 'suivi:write', bucket: 'write', idempotent: false },
+  { name: 'manage_note', scope: 'suivi:write', bucket: 'write', idempotent: false },
+  { name: 'add_movement', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
+  { name: 'update_position', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
+  { name: 'update_profile', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
+  { name: 'record_monthly_statement', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
+  { name: 'sync_banks', scope: 'sync:trigger', bucket: 'bank_sync', idempotent: true },
+  { name: 'refresh_quotes', scope: 'sync:trigger', bucket: 'quotes', idempotent: true },
 ];
 
 export const WRITE_TOOL_BY_NAME = new Map(WRITE_TOOL_META.map((m) => [m.name, m]));
@@ -322,13 +331,13 @@ export function writeToolDefinitions(people, allowedScopes) {
 
   const defs = [
     {
-      name: 'categoriser_transactions',
+      name: 'categorize_transactions',
       scope: 'budget:write',
       title: 'Catégoriser un lot d’opérations budget',
-      description: 'Assigne une même catégorie feuille (slug, nom ou id — voir budget_categories) — et facultativement un même libellé marchand propre ou une note — à une liste d’opérations existantes (jusqu’à 200). Pour des modifications différentes par opération (renommages variés, exclusion, effacement de catégorie), utiliser modifier_transactions. Pour automatiser aussi les futures transactions similaires, utiliser creer_regle_budget. Respecte les verrous manuels sauf forcer_manuel=true. Utiliser dry_run=true pour prévisualiser.',
+      description: 'Assigne une même catégorie feuille (slug, nom ou id — voir get_budget_categories) — et facultativement un même libellé marchand propre ou une note — à une liste d’opérations existantes (jusqu’à 200). Pour des modifications différentes par opération (renommages variés, exclusion, effacement de catégorie), utiliser update_transactions. Pour automatiser aussi les futures transactions similaires, utiliser create_budget_rule. Respecte les verrous manuels sauf forcer_manuel=true. Utiliser dry_run=true pour prévisualiser.',
       inputSchema: obj({
         ids: { type: 'array', items: { type: 'integer' }, minItems: 1, maxItems: 200, description: 'Identifiants des opérations à catégoriser.' },
-        categorie: { type: 'string', description: 'Slug (ex. courses, restaurants, loyer — voir budget_categories), nom ou identifiant numérique d’une catégorie feuille.' },
+        categorie: { type: 'string', description: 'Slug (ex. courses, restaurants, loyer — voir get_budget_categories), nom ou identifiant numérique d’une catégorie feuille.' },
         libelle: { type: 'string', description: 'Nouveau libellé marchand propre à appliquer au lot (facultatif ; ne touche pas les libellés bruts bancaires).' },
         note: { type: 'string', description: 'Note facultative à appliquer au lot.' },
         forcer_manuel: { type: 'boolean', default: false, description: 'Autorise à écraser une catégorie ou un libellé déjà posé manuellement.' },
@@ -337,10 +346,10 @@ export function writeToolDefinitions(people, allowedScopes) {
       }, ['ids', 'categorie']),
     },
     {
-      name: 'modifier_transactions',
+      name: 'update_transactions',
       scope: 'budget:write',
       title: 'Modifier / renommer / exclure des opérations en lot',
-      description: 'Modifie jusqu’à 200 opérations en un seul appel (modifications hétérogènes par identifiant) : renommer le libellé marchand (libelle), changer ou effacer la catégorie (categorie, ou "" pour remettre À trier), ajouter/effacer une note, exclure/ré-inclure du budget (exclu), et (uniquement pour les opérations manuelles) corriger date ou montant. Respecte les verrous manuels sauf forcer_manuel=true. Pour que le renommage ou la catégorie s’applique aussi aux futures transactions similaires, créer une règle avec creer_regle_budget.',
+      description: 'Modifie jusqu’à 200 opérations en un seul appel (modifications hétérogènes par identifiant) : renommer le libellé marchand (libelle), changer ou effacer la catégorie (categorie, ou "" pour remettre À trier), ajouter/effacer une note, exclure/ré-inclure du budget (exclu), et (uniquement pour les opérations manuelles) corriger date ou montant. Respecte les verrous manuels sauf forcer_manuel=true. Pour que le renommage ou la catégorie s’applique aussi aux futures transactions similaires, créer une règle avec create_budget_rule.',
       inputSchema: obj({
         modifications: {
           type: 'array',
@@ -368,7 +377,7 @@ export function writeToolDefinitions(people, allowedScopes) {
       }, ['modifications']),
     },
     {
-      name: 'creer_regle_budget',
+      name: 'create_budget_rule',
       scope: 'budget:write',
       title: 'Créer une règle persistante (catégorie + renommage + abonnement)',
       description: 'Crée (ou met à jour si identique) une règle automatique persistante sur libellé/marchand : appliquée aux opérations existantes non verrouillées manuellement ET conservée pour classer et renommer automatiquement toutes les futures transactions similaires. Supporte renommer_en (libellé propre), abonnement/cadence (déclaration d’abonnement récurrent), montant_min/montant_max (pour distinguer un abonnement d’un achat) et priorite. Autorise le classement de crédits dans une catégorie de dépenses (ex. Jeux d’argent). Utiliser dry_run=true pour vérifier l’aperçu sans faux positif.',
@@ -376,7 +385,7 @@ export function writeToolDefinitions(people, allowedScopes) {
         motif: { type: 'string', description: 'Mot-clé ou mots séparés par des espaces (insensible à la casse/accents).' },
         mode: { type: 'string', enum: ['keyword', 'keywords_all', 'keywords_any', 'counterparty'], default: 'keywords_all' },
         direction: { type: 'string', enum: ['debit', 'credit'], description: 'Restreint aux dépenses (debit) ou revenus (credit). Omis = les deux sens.' },
-        categorie: { type: 'string', description: 'Slug, id, chemin « Parent > Enfant », ou nom non ambigu d’une catégorie feuille (voir budget_categories).' },
+        categorie: { type: 'string', description: 'Slug, id, chemin « Parent > Enfant », ou nom non ambigu d’une catégorie feuille (voir get_budget_categories).' },
         renommer_en: { type: 'string', description: 'Libellé marchand propre appliqué aux opérations existantes et futures qui matchent (ex. "Free Mobile", "Spotify", "Loyer"). Facultatif.' },
         abonnement: { type: 'boolean', default: false, description: 'Si true, crée/confirme automatiquement l’abonnement récurrent correspondant et rattache les opérations matchées.' },
         cadence: { type: 'string', enum: ['weekly', 'monthly', 'bimonthly', 'quarterly', 'semiannual', 'annual'], default: 'monthly', description: 'Cadence de l’abonnement si abonnement=true (défaut monthly).' },
@@ -389,10 +398,10 @@ export function writeToolDefinitions(people, allowedScopes) {
       }, ['motif', 'categorie']),
     },
     {
-      name: 'gerer_regle_budget',
+      name: 'manage_budget_rule',
       scope: 'budget:write',
       title: 'Modifier, supprimer ou réappliquer des règles budget',
-      description: 'Modifie ou supprime une règle existante (par id, voir budget_categories), ou réapplique une règle / tout le moteur de règles (et rafraîchit la détection d’abonnements). Utiliser dry_run=true pour prévisualiser.',
+      description: 'Modifie ou supprime une règle existante (par id, voir get_budget_categories), ou réapplique une règle / tout le moteur de règles (et rafraîchit la détection d’abonnements). Utiliser dry_run=true pour prévisualiser.',
       inputSchema: obj({
         action: { type: 'string', enum: ['modifier', 'supprimer', 'reappliquer'] },
         id: { type: 'integer', description: 'Identifiant de la règle (requis pour modifier et supprimer ; facultatif pour reappliquer : omis = réapplique toutes les règles).' },
@@ -413,7 +422,7 @@ export function writeToolDefinitions(people, allowedScopes) {
       }, ['action']),
     },
     {
-      name: 'gerer_categorie_budget',
+      name: 'manage_budget_category',
       scope: 'budget:write',
       title: 'Créer, modifier ou archiver une catégorie budget',
       description: 'Crée une nouvelle catégorie ou sous-catégorie (2 niveaux max, sous-catégories homonymes autorisées sous parents distincts avec slug unique généré automatiquement), modifie son nom/couleur/statut essentiel/parent, ou l’archive/restaure (sans suppression destructrice, l’historique reste intact).',
@@ -430,7 +439,7 @@ export function writeToolDefinitions(people, allowedScopes) {
       }, ['action']),
     },
     {
-      name: 'creer_transaction_manuelle',
+      name: 'create_manual_transaction',
       scope: 'budget:write',
       title: 'Créer une opération budgétaire manuelle',
       description: 'Ajoute une opération manuelle (espèces, compte hors DSP2). cle_idempotence obligatoire pour éviter les doublons.',
@@ -445,7 +454,7 @@ export function writeToolDefinitions(people, allowedScopes) {
       }, ['date', 'montant', 'libelle', 'cle_idempotence']),
     },
     {
-      name: 'gerer_enveloppe_budget',
+      name: 'manage_budget_envelope',
       scope: 'budget:write',
       title: 'Gérer une enveloppe budgétaire',
       description: 'Définit ou supprime le plafond mensuel d’une catégorie de dépenses (refuse tout chevauchement parent/enfant).',
@@ -456,7 +465,7 @@ export function writeToolDefinitions(people, allowedScopes) {
       }, ['action', 'categorie']),
     },
     {
-      name: 'gerer_abonnement',
+      name: 'manage_subscription',
       scope: 'budget:write',
       title: 'Gérer un abonnement récurrent',
       description: 'Confirme, ignore, acquitte une hausse de prix, ou crée manuellement un abonnement récurrent.',
@@ -472,7 +481,7 @@ export function writeToolDefinitions(people, allowedScopes) {
       }, ['action']),
     },
     {
-      name: 'gerer_tache',
+      name: 'manage_task',
       scope: 'suivi:write',
       title: 'Gérer les tâches de suivi',
       description: 'Ajoute, termine, rouvre ou modifie une tâche de l’onglet Conseils (sans suppression).',
@@ -485,7 +494,7 @@ export function writeToolDefinitions(people, allowedScopes) {
       }, ['action']),
     },
     {
-      name: 'gerer_note',
+      name: 'manage_note',
       scope: 'suivi:write',
       title: 'Gérer les notes de conseils',
       description: 'Ajoute ou modifie une note dans l’onglet Conseils (sans suppression).',
@@ -497,7 +506,7 @@ export function writeToolDefinitions(people, allowedScopes) {
       }, ['action', 'titre', 'texte']),
     },
     {
-      name: 'ajouter_mouvement',
+      name: 'add_movement',
       scope: 'portefeuille:write',
       title: 'Ajouter un mouvement au portefeuille',
       description: 'Enregistre un nouveau mouvement (achat, vente, versement, dividende…) et recalcule atomiquement la quantité de la position. Aucune suppression possible. cle_idempotence obligatoire.',
@@ -518,7 +527,7 @@ export function writeToolDefinitions(people, allowedScopes) {
       }, ['date', 'type', 'enveloppe', 'cle_idempotence']),
     },
     {
-      name: 'mettre_a_jour_position',
+      name: 'update_position',
       scope: 'portefeuille:write',
       title: 'Mettre à jour une position existante',
       description: 'Met à jour valeur (refusé si ligne synchronisée par banque), prix manuel, poche, portefeuille ou commentaire d’une ligne existante. Aucune suppression.',
@@ -533,7 +542,7 @@ export function writeToolDefinitions(people, allowedScopes) {
       }, ['enveloppe', 'support']),
     },
     {
-      name: 'mettre_a_jour_profil',
+      name: 'update_profile',
       scope: 'portefeuille:write',
       title: 'Mettre à jour le profil personnel et fiscal',
       description: 'Met à jour un ou plusieurs champs de settings.profile (TMI, revenus nets, taux PAS, matelas cible, dépenses essentielles manuelles, foyer, profil de risque).',
@@ -559,7 +568,7 @@ export function writeToolDefinitions(people, allowedScopes) {
       }, ['profil']),
     },
     {
-      name: 'enregistrer_releve_mensuel',
+      name: 'record_monthly_statement',
       scope: 'portefeuille:write',
       title: 'Enregistrer un relevé mensuel',
       description: 'Enregistre ou met à jour le relevé mensuel (snapshot) pour un mois AAAA-MM (mois courant par défaut).',
@@ -568,7 +577,7 @@ export function writeToolDefinitions(people, allowedScopes) {
       }),
     },
     {
-      name: 'synchroniser_banques',
+      name: 'sync_banks',
       scope: 'sync:trigger',
       title: 'Synchroniser les comptes bancaires DSP2',
       description: 'Déclenche une lecture des soldes et transactions bancaires via Enable Banking (limité à 2 appels/heure).',
@@ -577,7 +586,7 @@ export function writeToolDefinitions(people, allowedScopes) {
       }),
     },
     {
-      name: 'rafraichir_cours',
+      name: 'refresh_quotes',
       scope: 'sync:trigger',
       title: 'Rafraîchir les cours des actifs cotés',
       description: 'Met à jour les cours des positions cotées (Yahoo Finance / CoinGecko), limité à 6 appels/heure.',
@@ -700,7 +709,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
     if (!dryRun) mcpStore.checkRateLimit(id, meta.bucket);
 
     // -------------------------------------------------------------- budget:write
-    if (name === 'categoriser_transactions') {
+    if (name === 'categorize_transactions') {
       const budget = await getBudget();
       const cat = resolveCategory(budget.store, id, args.categorie, { requireLeaf: true });
       const ids = Array.isArray(args.ids) ? [...new Set(args.ids.map(Number).filter(Number.isFinite))] : [];
@@ -745,7 +754,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       };
     }
 
-    if (name === 'modifier_transactions') {
+    if (name === 'update_transactions') {
       const budget = await getBudget();
       const mods = Array.isArray(args.modifications) ? args.modifications : [];
       if (!mods.length || mods.length > 200) throw new ToolError('modifications doit contenir entre 1 et 200 éléments.');
@@ -850,7 +859,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       };
     }
 
-    if (name === 'creer_regle_budget') {
+    if (name === 'create_budget_rule') {
       const budget = await getBudget();
       const cat = resolveCategory(budget.store, id, args.categorie, { requireLeaf: true });
       const renameTo = args.renommer_en !== undefined && args.renommer_en !== null ? String(args.renommer_en).trim().slice(0, 120) || null : null;
@@ -901,7 +910,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       };
     }
 
-    if (name === 'gerer_regle_budget') {
+    if (name === 'manage_budget_rule') {
       const budget = await getBudget();
       const forceManual = !!args.forcer_manuel;
       if (args.action === 'reappliquer') {
@@ -988,7 +997,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       throw new ToolError(`Action de règle inconnue : ${args.action}`);
     }
 
-    if (name === 'gerer_categorie_budget') {
+    if (name === 'manage_budget_category') {
       const budget = await getBudget();
       if (args.action === 'creer') {
         const nom = String(args.nom || '').trim();
@@ -1063,7 +1072,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       throw new ToolError(`Action de catégorie inconnue : ${args.action}`);
     }
 
-    if (name === 'creer_transaction_manuelle') {
+    if (name === 'create_manual_transaction') {
       const budget = await getBudget();
       const idem = String(args.cle_idempotence || '').trim();
       if (!idem) throw new ToolError('cle_idempotence obligatoire.');
@@ -1086,7 +1095,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       return { deduplicated: res.deduplicated, transaction: txOut };
     }
 
-    if (name === 'gerer_enveloppe_budget') {
+    if (name === 'manage_budget_envelope') {
       const budget = await getBudget();
       const cat = resolveCategory(budget.store, id, args.categorie, { requireLeaf: false });
       if (args.action === 'supprimer') {
@@ -1101,7 +1110,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       return { enveloppe: env };
     }
 
-    if (name === 'gerer_abonnement') {
+    if (name === 'manage_subscription') {
       const budget = await getBudget();
       if (args.action === 'creer') {
         const cat = args.categorie ? resolveCategory(budget.store, id, args.categorie, { requireLeaf: true }) : null;
@@ -1128,7 +1137,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
     }
 
     // -------------------------------------------------------------- suivi:write
-    if (name === 'gerer_tache') {
+    if (name === 'manage_task') {
       const data = store.read(id);
       const todos = structuredClone(data.todos || []);
       if (args.action === 'ajouter') {
@@ -1156,7 +1165,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       return { index: idx, tache: todos[idx] };
     }
 
-    if (name === 'gerer_note') {
+    if (name === 'manage_note') {
       const data = store.read(id);
       const notes = structuredClone(data.notes || []);
       if (args.action === 'ajouter') {
@@ -1177,7 +1186,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
     }
 
     // -------------------------------------------------------------- portefeuille:write (ZÉRO suppression)
-    if (name === 'ajouter_mouvement') {
+    if (name === 'add_movement') {
       const idem = String(args.cle_idempotence || '').trim();
       if (!idem) throw new ToolError('cle_idempotence obligatoire.');
       if (!dryRun) {
@@ -1249,7 +1258,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       return result;
     }
 
-    if (name === 'mettre_a_jour_position') {
+    if (name === 'update_position') {
       const data = store.read(id);
       const positions = structuredClone(data.positions || []);
       const envLow = String(args.enveloppe || '').trim().toLowerCase();
@@ -1271,7 +1280,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       return { position: pos };
     }
 
-    if (name === 'mettre_a_jour_profil') {
+    if (name === 'update_profile') {
       if (!args.profil || typeof args.profil !== 'object') throw new ToolError('Objet profil attendu.');
       const updated = store.write(id, 'settings-patch', { profile: args.profil });
       ok = true;
@@ -1279,7 +1288,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       return { profil: updated.settings.profile };
     }
 
-    if (name === 'enregistrer_releve_mensuel') {
+    if (name === 'record_monthly_statement') {
       const mois = args.mois || undefined;
       if (mois && !MONTH_RE.test(mois)) throw new ToolError('Format de mois invalide (AAAA-MM attendu).');
       const snap = store.snapshot(id, mois);
@@ -1289,7 +1298,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
     }
 
     // -------------------------------------------------------------- sync:trigger
-    if (name === 'synchroniser_banques') {
+    if (name === 'sync_banks') {
       if (!getBank) throw new ToolError('Module open banking indisponible.');
       const bank = await getBank();
       const res = await bank.sync(id, { linkId: args.lien_id ?? null });
@@ -1298,7 +1307,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       return res;
     }
 
-    if (name === 'rafraichir_cours') {
+    if (name === 'refresh_quotes') {
       if (!refreshQuotes) throw new ToolError('Rafraîchissement des cours indisponible.');
       const res = await refreshQuotes(id, { ifStale: !args.forcer });
       ok = true;

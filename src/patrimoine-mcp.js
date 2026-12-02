@@ -27,6 +27,7 @@ import { recurringSummary, resolveCategoryFilter } from './budget-model.js';
 import { ruleMatches } from './budget-engine.js';
 import { CALC_TOOLS, calcToolDefinitions, contributionTool, exposureTool, performanceTool, projectionTool, renteTool, taxTool, ToolError } from './patrimoine-mcp-calc.js';
 import { executeWriteTool, WRITE_TOOL_BY_NAME, writeToolDefinitions } from './patrimoine-mcp-write.js';
+import { canonicalToolName } from './mcp-tool-names.js';
 
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const SERVER_INFO = { name: 'wealth-lens', title: 'Wealth Lens', version: '1.0.0' };
@@ -36,8 +37,8 @@ const INSTRUCTIONS = [
   'Each profile is an independent household/net worth workspace: never sum or compare two profiles unless explicitly requested; defaults to the first/default profile.',
   'The long-term portfolio (scope="invest") is compared against allocation targets; "securite" (Safety) and "projet" (Project) are outside target allocation.',
   'Leveraged positions (e.g. leverage=2 for a 2x daily ETF) count with their effective exposure in equity exposure calculations.',
-  'Always call the dedicated calculation tools (performance, projection, simulation_rente, repartir_versement, fiscalite_enveloppes, exposition_reelle) instead of recomputing from raw positions so figures match the UI. Simulations accept what-if parameters without modifying stored data.',
-  'For budget triage, renaming, or categorization: call budget_categories then budget_marchands or budget_transactions; prefer creer_regle_budget (with renommer_en for noisy bank labels) for persistent rules and modifier_transactions (batches up to 200) for one-offs. Preview with dry_run=true first.',
+  'Always call the dedicated calculation tools (get_performance, get_projection, simulate_withdrawal, plan_contribution, estimate_account_taxes, get_effective_exposure) instead of recomputing from raw positions so figures match the UI. Simulations accept what-if parameters without modifying stored data.',
+  'For budget triage, renaming, or categorization: call get_budget_categories then get_budget_merchants or get_budget_transactions; prefer create_budget_rule (with renommer_en for noisy bank labels) for persistent rules and update_transactions (batches up to 200) for one-offs. Preview with dry_run=true first.',
   'Respect the owner’s declared strategy (target allocation and rebalancing bands).',
 ].join(' ');
 
@@ -62,19 +63,19 @@ export function toolDefinitions(people) {
   const obj = (properties = {}, required = []) => ({ type: 'object', properties: { personne: person, ...properties }, required, additionalProperties: false });
   return [
     {
-      name: 'lister_patrimoines',
+      name: 'list_profiles',
       title: 'Patrimoines suivis',
       description: 'Liste les patrimoines suivis (une personne = un foyer indépendant) avec leur total et la date des cours.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     },
     {
-      name: 'synthese',
+      name: 'get_summary',
       title: 'Synthèse',
       description: 'Vue d’ensemble d’un patrimoine : total, portefeuille long terme / épargne, répartition par classe d’actifs, par enveloppe et des liquidités, exposition actions effective (levier compris), écart à la courbe attendue et projection à l’objectif.',
       inputSchema: obj(),
     },
     {
-      name: 'positions',
+      name: 'get_positions',
       title: 'Positions',
       description: 'Lignes détenues : enveloppe, support, ISIN, classe, poche, quantité, cours, valeur, poids, et d’après le journal des mouvements PRU, montant investi et plus-value latente. Filtres facultatifs.',
       inputSchema: obj({
@@ -84,13 +85,13 @@ export function toolDefinitions(people) {
       }),
     },
     {
-      name: 'allocation_cible',
+      name: 'get_target_allocation',
       title: 'Répartition contre la cible',
       description: 'Répartition actuelle du portefeuille long terme contre la cible, à trois niveaux : classes d’actifs, poches de la partie actions, poche obligations (par durée : fonds euros, court, moyen, long terme). Pour chaque ligne : %, cible, fourchette min–max, écart en points et en euros, et règles de fourchette non respectées.',
       inputSchema: obj(),
     },
     {
-      name: 'evolution',
+      name: 'get_history',
       title: 'Évolution du patrimoine',
       description: 'Historique du patrimoine total (relevés mensuels et points quotidiens à la clôture), avec la variation sur la période. Par défaut un point par mois depuis le début.',
       inputSchema: obj({
@@ -100,7 +101,7 @@ export function toolDefinitions(people) {
       }),
     },
     {
-      name: 'mouvements',
+      name: 'get_movements',
       title: 'Journal des mouvements',
       description: `Journal des opérations (achats, ventes, versements, dividendes, frais…), du plus récent au plus ancien. Types : ${Object.entries(MOVEMENT_TYPES).map(([k, v]) => `${k} (${v.label})`).join(', ')}.`,
       inputSchema: obj({
@@ -113,25 +114,25 @@ export function toolDefinitions(people) {
       }),
     },
     {
-      name: 'variation_du_jour',
+      name: 'get_daily_change',
       title: 'Variation du jour',
       description: 'Variation de la séance en cours (ou de la dernière séance) des lignes cotées, en % et en euros, ligne par ligne et au total, d’après le cours de référence de la source (clôture de la veille).',
       inputSchema: obj(),
     },
     {
-      name: 'objectifs',
+      name: 'get_goals',
       title: 'Objectifs',
       description: 'Objectifs d’épargne (montant cible, échéance, apports) avec les positions rattachées, l’avancement, le rendement nécessaire, la projection et le verdict.',
       inputSchema: obj(),
     },
     {
-      name: 'alertes_et_suivi',
+      name: 'get_alerts_and_tasks',
       title: 'Alertes, tâches et notes',
       description: 'Alertes des 30 derniers jours (fourchettes de la cible, baisses, synchro bancaire…), tâches à faire et notes de conseils enregistrées.',
       inputSchema: obj(),
     },
     {
-      name: 'budget_synthese',
+      name: 'get_budget_summary',
       title: 'Synthèse budget du cycle',
       description: 'Synthèse budgétaire d’un cycle de paie ou d’une année : revenus, dépenses (y compris opérations en attente), épargne nette, taux d’épargne, enveloppes, principales catégories et nombre d’opérations à trier.',
       inputSchema: obj({
@@ -141,7 +142,7 @@ export function toolDefinitions(people) {
       }),
     },
     {
-      name: 'budget_flux',
+      name: 'get_budget_cashflow',
       title: 'Flux cashflow (Sankey)',
       description: 'Graphe de flux cashflow conservatif (sources = sorties) : revenus, retraits livrets, dépenses par catégorie, épargne versée et reste sur comptes courants.',
       inputSchema: obj({
@@ -151,7 +152,7 @@ export function toolDefinitions(people) {
       }),
     },
     {
-      name: 'budget_transactions',
+      name: 'get_budget_transactions',
       title: 'Opérations bancaires et manuelles',
       description: 'Liste filtrable et paginable des opérations budgétaires (DSP2 et manuelles) avec catégorie, source de catégorisation (rule/brand/mcp/manual/transfer_pair), verrous manuels, statut d’abonnement (estAbonnement), compte, note et statut BOOK/PDNG.',
       inputSchema: obj({
@@ -171,7 +172,7 @@ export function toolDefinitions(people) {
       }),
     },
     {
-      name: 'budget_marchands',
+      name: 'get_budget_merchants',
       title: 'Synthèse par marchand (audit & règles)',
       description: 'Regroupe les opérations par marchand normalisé (nombre d’occurrences, total, catégories actuelles et sources, présence d’une règle et 3 exemples de libellés bancaires bruts). Idéal pour auditer rapidement tout l’historique, repérer les libellés à renommer ou mal catégorisés et préparer des règles.',
       inputSchema: obj({
@@ -185,21 +186,21 @@ export function toolDefinitions(people) {
       }),
     },
     {
-      name: 'budget_categories',
+      name: 'get_budget_categories',
       title: 'Catégories et règles du budget',
-      description: 'Liste les catégories budgétaires (id, slug, nom, type, parent, couleur, feuille utilisable pour la catégorisation) ainsi que les règles automatiques existantes (motif, mode, sens, bornes de montant, renommage, priorité). Utile avant modifier_transactions, categoriser_transactions, creer_regle_budget ou gerer_regle_budget.',
+      description: 'Liste les catégories budgétaires (id, slug, nom, type, parent, couleur, feuille utilisable pour la catégorisation) ainsi que les règles automatiques existantes (motif, mode, sens, bornes de montant, renommage, priorité). Utile avant update_transactions, categorize_transactions, create_budget_rule ou manage_budget_rule.',
       inputSchema: obj({
         inclure_archivees: { type: 'boolean', default: false, description: 'Inclut aussi les catégories archivées.' },
       }),
     },
     {
-      name: 'budget_abonnements',
+      name: 'get_budget_subscriptions',
       title: 'Abonnements et récurrents',
       description: 'Liste des abonnements détectés ou confirmés, coût mensuel normalisé, agenda des 30 prochains jours et hausses de prix détectées.',
       inputSchema: obj(),
     },
     {
-      name: 'budget_enveloppes',
+      name: 'get_budget_envelopes',
       title: 'Enveloppes budgétaires',
       description: 'Avancement de chaque enveloppe budgétaire sur le cycle ou l’année (dépensé, plafond, reste, % consommé et avancement du cycle).',
       inputSchema: obj({
@@ -208,13 +209,13 @@ export function toolDefinitions(people) {
       }),
     },
     {
-      name: 'indicateurs_patrimoniaux',
+      name: 'get_wealth_indicators',
       title: 'Indicateurs patrimoniaux',
       description: 'Pyramide du patrimoine (5 étages + trésorerie courante + épargne projet), matelas de sécurité (mois couverts et source des dépenses essentielles), profil fiscal, taux d’épargne (programmé + constaté), score /100 et observations objectives.',
       inputSchema: obj(),
     },
     {
-      name: 'statut_banques',
+      name: 'get_bank_status',
       title: 'Statut des connexions bancaires DSP2',
       description: 'État des connexions Enable Banking (banques liées, date d’expiration du consentement, comptes synchronisés, dernières lectures de soldes et d’opérations).',
       inputSchema: obj(),
@@ -508,7 +509,7 @@ export function createMcpHandler({
 
   async function callTool(name, args = {}, keyAuth = null) {
     const store = await getStore();
-    if (name === 'lister_patrimoines') {
+    if (name === 'list_profiles') {
       const list = keyAuth ? store.people().filter((p) => p.id === keyAuth.person) : store.people();
       return {
         patrimoines: list.map((p) => {
@@ -533,7 +534,7 @@ export function createMcpHandler({
       });
     }
 
-    if (refresh && ['synthese', 'positions', 'allocation_cible', 'variation_du_jour', 'objectifs', 'indicateurs_patrimoniaux', ...CALC_TOOLS].includes(name)) {
+    if (refresh && ['get_summary', 'get_positions', 'get_target_allocation', 'get_daily_change', 'get_goals', 'get_wealth_indicators', ...CALC_TOOLS].includes(name)) {
       try {
         await refresh(id, { ifStale: true });
       } catch {
@@ -541,36 +542,36 @@ export function createMcpHandler({
       }
     }
     const data = store.read(id);
-    if (name === 'synthese') return synthese(data);
-    if (name === 'positions') return positionsTool(data, args);
-    if (name === 'allocation_cible') return allocationTool(data);
-    if (name === 'evolution') return evolution(data, args);
-    if (name === 'mouvements') return mouvements(data, args);
-    if (name === 'objectifs') return objectifs(data);
-    if (name === 'variation_du_jour') return today(data, (await getToday()).moves(id));
-    if (name === 'alertes_et_suivi') return suivi(data, (await getAlerts()).list(id));
-    if (name === 'performance') return performanceTool(data, store.prices(id), args);
-    if (name === 'repartir_versement') return contributionTool(data, args);
-    if (name === 'projection') return projectionTool(data, args);
-    if (name === 'simulation_rente') return renteTool(data, args);
-    if (name === 'exposition_reelle') return exposureTool(data, args, compute);
-    if (name === 'fiscalite_enveloppes') return taxTool(data);
+    if (name === 'get_summary') return synthese(data);
+    if (name === 'get_positions') return positionsTool(data, args);
+    if (name === 'get_target_allocation') return allocationTool(data);
+    if (name === 'get_history') return evolution(data, args);
+    if (name === 'get_movements') return mouvements(data, args);
+    if (name === 'get_goals') return objectifs(data);
+    if (name === 'get_daily_change') return today(data, (await getToday()).moves(id));
+    if (name === 'get_alerts_and_tasks') return suivi(data, (await getAlerts()).list(id));
+    if (name === 'get_performance') return performanceTool(data, store.prices(id), args);
+    if (name === 'plan_contribution') return contributionTool(data, args);
+    if (name === 'get_projection') return projectionTool(data, args);
+    if (name === 'simulate_withdrawal') return renteTool(data, args);
+    if (name === 'get_effective_exposure') return exposureTool(data, args, compute);
+    if (name === 'estimate_account_taxes') return taxTool(data);
 
     // Nouveaux outils en lecture seule : Budget, Indicateurs patrimoniaux, Banques DSP2.
-    if (name === 'budget_synthese') {
+    if (name === 'get_budget_summary') {
       if (!getBudget) throw new ToolError('Module Budget indisponible.');
       const b = await getBudget();
       const flowMode = args.mode_calcul === 'brut' || args.mode_calcul === 'gross' ? 'gross' : 'net';
       return { personne: data.person, ...b.engine.overview(id, { mode: args.mode || 'cycle', anchor: args.ancre || null, flowMode }) };
     }
-    if (name === 'budget_flux') {
+    if (name === 'get_budget_cashflow') {
       if (!getBudget) throw new ToolError('Module Budget indisponible.');
       const b = await getBudget();
       const flowMode = args.mode_calcul === 'brut' || args.mode_calcul === 'gross' ? 'gross' : 'net';
       const ov = b.engine.overview(id, { mode: args.mode || 'cycle', anchor: args.ancre || null, flowMode });
       return { personne: data.person, range: ov.range, flowMode: ov.flowMode, flow: ov.flow };
     }
-    if (name === 'budget_transactions' || name === 'budget_marchands') {
+    if (name === 'get_budget_transactions' || name === 'get_budget_merchants') {
       if (!getBudget) throw new ToolError('Module Budget indisponible.');
       const b = await getBudget();
       const allCats = b.store.listCategories(id, { includeArchived: true });
@@ -581,7 +582,7 @@ export function createMcpHandler({
         categoryIds = resolveCategoryFilter(allCats, s);
         if (!categoryIds || !categoryIds.length) throw new ToolError(`Catégorie introuvable : « ${s} ».`);
       }
-      if (name === 'budget_transactions') {
+      if (name === 'get_budget_transactions') {
         const limit = Math.min(500, Math.max(1, Number(args.limite) || 100));
         const offset = Math.max(0, Number(args.decalage) || 0);
         const res = b.engine.listTransactions(id, {
@@ -634,7 +635,7 @@ export function createMcpHandler({
         };
       }
 
-      // budget_marchands : vue agrégée par marchand pour auditer tout l'historique en 1 appel.
+      // get_budget_merchants : vue agrégée par marchand pour auditer tout l'historique en 1 appel.
       const res = b.engine.listTransactions(id, {
         from: args.depuis || undefined,
         to: args.jusqua || undefined,
@@ -717,7 +718,7 @@ export function createMcpHandler({
         marchands: sorted,
       };
     }
-    if (name === 'budget_categories') {
+    if (name === 'get_budget_categories') {
       if (!getBudget) throw new ToolError('Module Budget indisponible.');
       const b = await getBudget();
       const cats = b.store.listCategories(id, { includeArchived: !!args.inclure_archivees });
@@ -759,18 +760,18 @@ export function createMcpHandler({
         })),
       };
     }
-    if (name === 'budget_abonnements') {
+    if (name === 'get_budget_subscriptions') {
       if (!getBudget) throw new ToolError('Module Budget indisponible.');
       const b = await getBudget();
       return { personne: data.person, ...recurringSummary(b.store.listRecurring(id)) };
     }
-    if (name === 'budget_enveloppes') {
+    if (name === 'get_budget_envelopes') {
       if (!getBudget) throw new ToolError('Module Budget indisponible.');
       const b = await getBudget();
       const ov = b.engine.overview(id, { mode: args.mode || 'cycle', anchor: args.ancre || null });
       return { personne: data.person, range: ov.range, envelopes: ov.envelopes };
     }
-    if (name === 'indicateurs_patrimoniaux') {
+    if (name === 'get_wealth_indicators') {
       const ctx = getBudget ? (await getBudget()).engine.indicatorsContext(id) : { budgetSummary: null, essentialEstimate: null };
       return {
         personne: data.person,
@@ -784,7 +785,7 @@ export function createMcpHandler({
         }),
       };
     }
-    if (name === 'statut_banques') {
+    if (name === 'get_bank_status') {
       if (!getBank) throw new ToolError('Module open banking indisponible.');
       const status = (await getBank()).status(id);
       return { personne: data.person, ...status };
@@ -825,7 +826,8 @@ export function createMcpHandler({
     if (method === 'resources/templates/list') return { resourceTemplates: [] };
     if (method === 'prompts/list') return { prompts: [] };
     if (method === 'tools/call') {
-      const name = params.name;
+      // Legacy French tool names (before the English rename) stay callable as unlisted aliases.
+      const name = canonicalToolName(params.name);
       if (!READ_TOOL_NAMES.has(name) && !WRITE_TOOL_BY_NAME.has(name)) {
         throw rpcError(-32602, `Outil inconnu : ${name}`);
       }
