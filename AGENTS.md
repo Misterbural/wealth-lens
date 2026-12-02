@@ -32,6 +32,7 @@ If the user asks you to **install, deploy, configure, secure, or update Wealth L
   CHROME_PATH=/usr/bin/google-chrome npm run test:app
   ```
 - **Index data rules** (sources order, MSCI-first classification, name reconciliation, custom indices): see [`docs/indices.md`](./docs/indices.md) / [`docs/fr/indices.md`](./docs/fr/indices.md). Keep them in sync with the code and `test/index-sources.test.js`.
+- **Releases:** merging to `main` a PR that bumps `version` in `package.json` (`npm version <x.y.z> --no-git-tag-version`) publishes the `v<x.y.z>` GitHub Release, Docker image and mobile apps (`.github/workflows/release.yml`). Self-hosted instances see it in the app's update check. Bump the version in any PR that should ship.
 - **Data & Licensing Rules:**
   - Do **not** commit proprietary third-party market datasets (backtest historical series, iShares country/sector reference snapshots, active-fund monthly reports) into Git. Runtime datasets auto-hydrate into `WEALTH_LENS_DATA_DIR` via `src/hydrate.js`.
   - Keep native `ios/` explicitly labeled as **experimental / untested on physical Apple hardware** until verified by contributors on real Apple devices.
