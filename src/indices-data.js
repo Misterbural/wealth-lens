@@ -114,6 +114,9 @@ function safeDescribeSource(spec, opts = {}) {
 // prioritaire, noms harmonisés…). Une composition calculée avec une version
 // antérieure est ignorée et recalculée.
 export const COMPOSITION_RULES_VERSION = 2;
+/** An index page older than this is downloaded again when opened (stored copy kept on failure). */
+export const INDEX_REFRESH_MS = 24 * 3_600_000;
+const STALE_RETRY_MS = 3_600_000;
 
 const referenceMaps = new WeakMap();
 
@@ -245,6 +248,8 @@ export function openIndicesData(
     return row ? Boolean(row.shown) : e.isDefault !== false;
   };
   const fetchOpts = dataDir ? { dataDir } : {};
+  // Last refresh attempt of a stale index page: a provider that fails is retried at most hourly.
+  const staleRetryAt = new Map();
 
   const readCacheRow = (key) => {
     const row = db
@@ -755,7 +760,13 @@ export function openIndicesData(
         writeCacheRow(entry.key, state, state.composition);
       }
 
-      if (!state && fetchIfMissing) {
+      // Stale copy (SQLite cache or rebalance snapshot older than a day): download again, at
+      // most once a day per index, and keep the stored copy if every source fails.
+      const stale = state && (state.origin === 'cache' || state.origin === 'snapshot')
+        && !(Date.now() - Date.parse(state.syncedAt || '') < INDEX_REFRESH_MS)
+        && !(Date.now() - (staleRetryAt.get(entry.key) || 0) < STALE_RETRY_MS);
+      if ((!state || stale) && fetchIfMissing) {
+        if (stale) staleRetryAt.set(entry.key, Date.now());
         try {
           const live = await fetchLiveForEntry(entry, { force: false });
           const composition = buildComposition(entry.key, entry.label, live.holdings, {
@@ -767,7 +778,7 @@ export function openIndicesData(
           state = { ...live, count: composition?.count ?? live.holdings.length, composition };
           writeCacheRow(entry.key, state, composition);
         } catch (e) {
-          syncError = e.message;
+          if (!state) syncError = e.message;
         }
       }
 

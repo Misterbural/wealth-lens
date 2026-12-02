@@ -77,6 +77,15 @@ when there is one, so a company reads the same in every index.
 
 ## Caches and rebalance tracking
 
+Providers are not called on every view:
+
+- Downloaded holdings stay in memory for 13 hours. The portfolio composition (look-through) is recomputed at
+  7:00 and 19:00 Paris time and kept on disk next to the database.
+- Each index page's composition is stored in SQLite (`index_composition_cache`). Opening the page reuses it,
+  and downloads again only when the stored copy is more than a day old (`INDEX_REFRESH_MS`). A failed refresh
+  keeps the stored copy and is retried at most once an hour. **Sync** forces a download.
+- Cash, futures, FX forwards and other non-equity lines of an ETF file are dropped
+  ([`src/normalize.js`](../src/normalize.js)); weights are rescaled to 100 % of the companies kept.
 - Cached compositions record the rules version (`COMPOSITION_RULES_VERSION`); one computed with older rules is
   recomputed on next view.
 - Rebalance tracking compares two snapshots only when they come from the same source. When the source changes

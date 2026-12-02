@@ -298,3 +298,38 @@ test('alerte de source : visible dans les alertes de l’app après une synchro 
     await new Promise((r) => server.close(r));
   }
 });
+
+test('fiche d’indice : copie en base réutilisée, retéléchargée une fois par jour au plus', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'idx-refresh-'));
+  const dbFile = path.join(dir, 'p.db');
+  let calls = 0;
+  const fetchRawFn = async () => {
+    calls++;
+    return [
+      { name: 'NVIDIA', ticker: 'NVDA', weight: 60, country: 'United States', sector: 'Information Technology' },
+      { name: 'CASH USD', ticker: 'USD', weight: 1, assetClass: 'Cash' },
+      { name: 'APPLE', ticker: 'AAPL', weight: 39, country: 'United States', sector: 'Information Technology' },
+    ];
+  };
+  const server = createAppServer({ patrimoineDb: dbFile, rebalanceFetchRaw: fetchRawFn });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const get = () => fetch(`http://127.0.0.1:${server.address().port}/api/indices/msci_acwi`).then((r) => r.json());
+  try {
+    const first = await get();
+    assert.equal(calls, 1);
+    assert.equal(first.composition?.count ?? first.count, 2, 'la ligne de cash est exclue');
+    const companies = first.composition?.companies || [];
+    assert.ok(Math.abs(companies.reduce((t, c) => t + c.pct, 0) - 100) < 1e-6, 'poids ramenés à 100 %');
+    assert.ok(companies.every((c) => c.country && c.sector));
+    await get();
+    assert.equal(calls, 1, 'copie en base de moins d’un jour : pas de nouveau téléchargement');
+    const db = new DatabaseSync(dbFile);
+    db.prepare("UPDATE index_composition_cache SET synced_at = '2020-01-01T00:00:00.000Z' WHERE index_key = 'msci_acwi'").run();
+    db.close();
+    await get();
+    assert.equal(calls, 2, 'copie de plus d’un jour : retéléchargée');
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});

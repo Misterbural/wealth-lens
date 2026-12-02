@@ -85,6 +85,15 @@ juridique finale et reprend celui de la référence quand il existe : une socié
 
 ## Caches et suivi des rebalancements
 
+Les fournisseurs ne sont pas appelés à chaque affichage :
+
+- Les positions téléchargées restent 13 heures en mémoire. La composition du patrimoine (look-through) est
+  recalculée à 7 h et 19 h (heure de Paris) et gardée sur disque à côté de la base.
+- La composition de chaque fiche d'indice est enregistrée en base SQLite (`index_composition_cache`). Ouvrir la
+  fiche la réutilise, et ne retélécharge que si la copie a plus d'un jour (`INDEX_REFRESH_MS`). Un échec garde la
+  copie enregistrée et n'est retenté qu'une fois par heure au plus. **Synchroniser** force le téléchargement.
+- Les lignes de liquidités, futures, changes à terme et autres lignes hors actions d'un fichier d'ETF sont
+  écartées ([`src/normalize.js`](../../src/normalize.js)) ; les poids sont ramenés à 100 % des sociétés gardées.
 - Les compositions en cache portent la version des règles (`COMPOSITION_RULES_VERSION`) : une composition
   calculée avec des règles plus anciennes est recalculée à l'affichage suivant.
 - Le suivi des rebalancements ne compare que deux relevés de la même source. Quand la source change (par exemple
