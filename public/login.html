@@ -201,6 +201,38 @@
     .login-switch-server a:hover {
       text-decoration: underline;
     }
+    .otp-input {
+      width: 100%;
+      padding: 12px 14px;
+      font-size: 1.28rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      letter-spacing: 0.22em;
+      text-align: center;
+      text-transform: uppercase;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+    }
+    .otp-input:focus {
+      outline: none;
+      border-color: var(--accent, #f1c086);
+    }
+    .login-back {
+      display: block;
+      width: 100%;
+      margin-top: 10px;
+      padding: 8px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: .86rem;
+      cursor: pointer;
+      text-align: center;
+    }
+    .login-back:hover {
+      color: var(--text);
+    }
   </style>
 </head>
 <body class="login-page">
@@ -250,6 +282,14 @@
         </label>
         <button type="submit" class="btn-primary login-submit" id="login-submit">Sign in</button>
       </form>
+      <form id="totp-form" hidden>
+        <div class="login-field">
+          <label for="login-otp" id="login-otp-lbl">Authenticator or recovery code</label>
+          <input type="text" class="otp-input" id="login-otp" name="code" autocomplete="one-time-code" inputmode="text" placeholder="000000" maxlength="16" required>
+        </div>
+        <button type="submit" class="btn-primary login-submit" id="totp-submit">Verify</button>
+        <button type="button" class="login-back" id="totp-back">Back to password</button>
+      </form>
       <p class="login-foot" id="login-foot">Self-hosted · Session cookie secured locally</p>
       <p class="login-switch-server" id="login-switch-server" hidden>
         <a href="wealth-lens://server" id="login-switch-link">Change server URL</a>
@@ -264,6 +304,7 @@
     const $ = (s) => document.querySelector(s);
     const isNativeApp = /WealthLensApp\//.test(navigator.userAgent || '');
     let sessionDays = 30;
+    let challengeToken = '';
 
     function safeNext() {
       const p = new URLSearchParams(location.search).get('next') || '/';
@@ -276,15 +317,41 @@
       document.documentElement.lang = lang;
       for (const r of document.querySelectorAll('input[name="wl-lang"]')) r.checked = r.value === lang;
       document.title = tr('Sign in · Wealth Lens', 'Connexion · Wealth Lens');
-      $('#login-title').textContent = tr('Unlock your workspace', 'Déverrouiller votre espace');
-      $('#login-sub').textContent = tr('Enter your instance password to continue.', 'Saisissez le mot de passe de votre instance pour continuer.');
+      if (challengeToken) {
+        $('#login-title').textContent = tr('Two-factor verification', 'Vérification en deux étapes');
+        $('#login-sub').textContent = tr(
+          'Enter the 6-digit code from your authenticator app, or a recovery code.',
+          'Saisissez le code à 6 chiffres de votre application d’authentification, ou un code de secours.',
+        );
+      } else {
+        $('#login-title').textContent = tr('Unlock your workspace', 'Déverrouiller votre espace');
+        $('#login-sub').textContent = tr('Enter your instance password to continue.', 'Saisissez le mot de passe de votre instance pour continuer.');
+      }
       $('#login-pw-lbl').textContent = tr('Password', 'Mot de passe');
       $('#login-remember-lbl').textContent = tr(`Keep me signed in (${sessionDays} days)`, `Rester connecté (${sessionDays} jours)`);
       $('#login-submit').textContent = tr('Sign in', 'Se connecter');
-      $('#login-foot').textContent = tr('Self-hosted · Protected with scrypt & HttpOnly session cookie', 'Auto-hébergé · Protégé par scrypt et cookie de session HttpOnly');
+      $('#login-otp-lbl').textContent = tr('Authenticator or recovery code', 'Code d’authentification ou de secours');
+      $('#totp-submit').textContent = tr('Verify', 'Vérifier');
+      $('#totp-back').textContent = tr('Back to password', 'Retour au mot de passe');
+      $('#login-foot').textContent = tr('Self-hosted · Protected with scrypt, TOTP & HttpOnly session cookie', 'Auto-hébergé · Protégé par scrypt, TOTP et cookie de session HttpOnly');
       if (isNativeApp) {
         $('#login-switch-server').hidden = false;
         $('#login-switch-link').textContent = tr(`Change server URL (${location.host})`, `Changer l’URL du serveur (${location.host})`);
+      }
+    }
+
+    function setStep(token) {
+      challengeToken = token || '';
+      $('#login-err').hidden = true;
+      $('#login-form').hidden = Boolean(challengeToken);
+      $('#totp-form').hidden = !challengeToken;
+      applyText();
+      if (challengeToken) {
+        $('#login-otp').value = '';
+        $('#login-otp').focus();
+      } else {
+        $('#login-password').value = '';
+        $('#login-password').focus();
       }
     }
 
@@ -303,6 +370,8 @@
       inp.type = show ? 'text' : 'password';
       $('#toggle-pw').setAttribute('aria-label', show ? tr('Hide password', 'Masquer le mot de passe') : tr('Show password', 'Afficher le mot de passe'));
     });
+
+    $('#totp-back').addEventListener('click', () => setStep(''));
 
     // If already signed in or auth is disabled, go straight to destination.
     fetch('/api/auth/status', { cache: 'no-store' })
@@ -344,12 +413,58 @@
           btn.textContent = tr('Sign in', 'Se connecter');
           return;
         }
+        if (data.totpRequired && data.challengeToken) {
+          btn.disabled = false;
+          btn.textContent = tr('Sign in', 'Se connecter');
+          setStep(data.challengeToken);
+          return;
+        }
         location.replace(data.redirect || safeNext());
       } catch {
         err.textContent = tr('Server unreachable.', 'Serveur injoignable.');
         err.hidden = false;
         btn.disabled = false;
         btn.textContent = tr('Sign in', 'Se connecter');
+      }
+    });
+
+    $('#totp-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = $('#login-err');
+      const btn = $('#totp-submit');
+      const code = $('#login-otp').value.trim();
+      err.hidden = true;
+      btn.disabled = true;
+      btn.textContent = tr('Verifying…', 'Vérification…');
+      try {
+        const res = await fetch('/api/auth/login/totp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ challengeToken, code, next: safeNext() }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (res.status === 401 && /expired/i.test(data.error || '')) {
+            setStep('');
+          }
+          err.textContent = res.status === 429
+            ? tr(data.error || 'Too many failed attempts. Please wait.', `Trop de tentatives échouées. Réessayez dans ${data.retryAfter || 30} s.`)
+            : tr(data.error || 'Invalid verification code.', 'Code de vérification invalide.');
+          err.hidden = false;
+          if (challengeToken) {
+            $('#login-otp').select();
+            $('#login-otp').focus();
+          }
+          btn.disabled = false;
+          btn.textContent = tr('Verify', 'Vérifier');
+          return;
+        }
+        location.replace(data.redirect || safeNext());
+      } catch {
+        err.textContent = tr('Server unreachable.', 'Serveur injoignable.');
+        err.hidden = false;
+        btn.disabled = false;
+        btn.textContent = tr('Verify', 'Vérifier');
       }
     });
   </script>

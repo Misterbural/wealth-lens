@@ -306,6 +306,7 @@ Définissez `WEALTH_LENS_UPDATE_CHECK=false` pour une installation totalement ho
 | `WEALTH_LENS_PASSWORD` | *(non défini)* | Mot de passe maître intégré (verrouille dès le démarrage ; non modifiable via l’UI) |
 | `WEALTH_LENS_PASSWORD_HASH` | *(non défini)* | Hash `scrypt$...` généré avec `node src/cli.js hash-password` |
 | `WEALTH_LENS_SESSION_DAYS` | `30` | Durée de session glissante en jours (`1..365`) |
+| `WEALTH_LENS_TRUST_PROXY` | `auto` | Mode proxy IP anti-brute-force (`auto`, `cloudflare`, `proxy`, `none`) |
 | `WEALTH_LENS_AUTH` | *(non défini)* | Mettre `none` pour masquer l’avertissement si vous utilisez un SSO externe |
 | `WEALTH_LENS_DB` | `~/.local/share/wealth-lens/wealth-lens.db` | Chemin de la base SQLite (lit aussi `PATRIMOINE_DB` par compatibilité) |
 | `WEALTH_LENS_PEOPLE` | *(vide — 0 profil)* | Profils pré-créés optionnels (`id:Nom,id2:Nom 2` ; compat `PATRIMOINE_PEOPLE`) |

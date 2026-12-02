@@ -897,3 +897,54 @@ button.bg-env-row:active { opacity: 0.72; }
 }
 .m-upd-changelog a { color: var(--accent); }
 
+/* 2FA TOTP in Security bottom sheet */
+.m-totp-qr {
+  display: inline-block;
+  padding: 8px;
+  border-radius: 12px;
+  background: #fff;
+  line-height: 0;
+  margin: 8px auto 10px;
+}
+.m-totp-qr-wrap { text-align: center; }
+.m-totp-qr svg { width: 164px; height: 164px; display: block; }
+.m-totp-secret {
+  display: block;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-align: center;
+  word-break: break-all;
+  margin-bottom: 8px;
+}
+.m-recovery-box {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  margin: 10px 0;
+}
+.m-recovery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+.m-recovery-grid code {
+  display: block;
+  text-align: center;
+  padding: 7px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+

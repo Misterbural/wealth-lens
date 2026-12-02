@@ -1180,6 +1180,67 @@ p .link-btn { padding: 0; font-size: inherit; }
   border: 1px solid var(--border);
   background: var(--bg);
 }
+.auth-totp { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.auth-totp-setup {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.auth-totp-qr {
+  flex: none;
+  padding: 8px;
+  border-radius: 10px;
+  background: #fff;
+  line-height: 0;
+  border: 1px solid var(--border);
+}
+.auth-totp-qr svg { width: 176px; height: 176px; display: block; }
+.auth-totp-steps { flex: 1; min-width: 240px; }
+.auth-totp-secret-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.auth-totp-secret-row code {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.88rem;
+  letter-spacing: 0.08em;
+  word-break: break-all;
+}
+.auth-totp-actions { display: grid; gap: 10px; margin-top: 10px; }
+.auth-recovery-box {
+  margin: 10px 0 14px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg));
+}
+.auth-recovery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+.auth-recovery-grid code {
+  display: block;
+  text-align: center;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
 .onboarding-auth-wrap {
   margin-top: 10px;
   padding-top: 10px;

@@ -306,6 +306,7 @@ Set `WEALTH_LENS_UPDATE_CHECK=false` for fully air-gapped deployments.
 | `WEALTH_LENS_PASSWORD` | *(unset)* | Built-in master password (locks instance from boot; immutable from UI) |
 | `WEALTH_LENS_PASSWORD_HASH` | *(unset)* | Pre-hashed `scrypt$...` password from `node src/cli.js hash-password` |
 | `WEALTH_LENS_SESSION_DAYS` | `30` | Sliding session cookie duration in days (`1..365`) |
+| `WEALTH_LENS_TRUST_PROXY` | `auto` | Proxy IP trust for brute-force protection (`auto`, `cloudflare`, `proxy`, `none`) |
 | `WEALTH_LENS_AUTH` | *(unset)* | Set to `none` to silence exposed-without-auth warning behind external SSO |
 | `WEALTH_LENS_DB` | `~/.local/share/wealth-lens/wealth-lens.db` | SQLite database path (also reads legacy `PATRIMOINE_DB`) |
 | `WEALTH_LENS_PEOPLE` | *(empty — 0 profiles)* | Optional pre-seeded profiles (`id:Name,id2:Name 2`; legacy `PATRIMOINE_PEOPLE`) |

@@ -945,13 +945,46 @@ export function createAppServer({
       }
 
       const auth = await getAuth();
+      const authStatus = () => auth.status(req, { publicHosts: activePublicHosts, cfAccess: Boolean(accessVerifier) });
       if (req.method === 'GET' && url.pathname === '/api/auth/status') {
-        return send(res, 200, auth.status(req, { publicHosts: activePublicHosts, cfAccess: Boolean(accessVerifier) }));
+        return send(res, 200, authStatus());
       }
       if (req.method === 'POST' && url.pathname === '/api/auth/login') {
         const body = await readJson(req);
-        const r = auth.login(req, { password: body.password, remember: body.remember !== false });
-        return send(res, 200, { ok: true, redirect: safeNextPath(body.next), session: r.session }, undefined, r.cookie ? { 'Set-Cookie': r.cookie } : {});
+        const r = auth.login(req, { password: body.password, totpCode: body.totpCode ?? body.code ?? null, remember: body.remember !== false });
+        if (r.totpRequired) {
+          return send(res, 200, { ok: true, totpRequired: true, challengeToken: r.challengeToken });
+        }
+        return send(
+          res,
+          200,
+          {
+            ok: true,
+            totpRequired: false,
+            redirect: safeNextPath(body.next),
+            session: r.session,
+            ...(r.usedRecoveryCode ? { usedRecoveryCode: true, recoveryRemaining: r.recoveryRemaining } : {}),
+          },
+          undefined,
+          r.cookie ? { 'Set-Cookie': r.cookie } : {},
+        );
+      }
+      if (req.method === 'POST' && url.pathname === '/api/auth/login/totp') {
+        const body = await readJson(req);
+        const r = auth.verifyLoginTotp(req, { challengeToken: body.challengeToken, code: body.code });
+        return send(
+          res,
+          200,
+          {
+            ok: true,
+            redirect: safeNextPath(body.next),
+            session: r.session,
+            usedRecoveryCode: Boolean(r.usedRecoveryCode),
+            recoveryRemaining: r.recoveryRemaining ?? 0,
+          },
+          undefined,
+          r.cookie ? { 'Set-Cookie': r.cookie } : {},
+        );
       }
       if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
         const r = auth.logout(req);
@@ -995,13 +1028,35 @@ export function createAppServer({
       if (req.method === 'POST' && url.pathname === '/api/auth/password') {
         const body = await readJson(req);
         const r = auth.setPassword(req, { currentPassword: body.currentPassword, newPassword: body.newPassword, disable: Boolean(body.disable) });
+        const curSt = authStatus();
         const st = {
-          ...auth.status(req, { publicHosts: activePublicHosts, cfAccess: Boolean(accessVerifier) }),
+          ...curSt,
           authenticated: true,
+          totp: curSt.totp || { enabled: auth.isTotpEnabled(), enabledAt: null, recoveryRemaining: 0 },
           session: r.session || null,
           sessions: r.enabled ? auth.listSessions(r.session?.id) : [],
         };
         return send(res, 200, { ok: true, enabled: r.enabled, status: st }, undefined, r.cookie ? { 'Set-Cookie': r.cookie } : {});
+      }
+      if (req.method === 'POST' && url.pathname === '/api/auth/totp/setup') {
+        const account = activePublicHosts[0] || String(req.headers.host || 'Workspace').split(':')[0] || 'Workspace';
+        const setup = auth.beginTotpSetup(req, { account, issuer: 'Wealth Lens' });
+        return send(res, 200, { ok: true, ...setup });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/auth/totp/confirm') {
+        const body = await readJson(req);
+        const r = auth.confirmTotpSetup(req, { code: body.code });
+        return send(res, 200, { ok: true, recoveryCodes: r.recoveryCodes, status: authStatus() });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/auth/totp/disable') {
+        const body = await readJson(req);
+        auth.disableTotp(req, { currentPassword: body.currentPassword });
+        return send(res, 200, { ok: true, status: authStatus() });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/auth/totp/recovery') {
+        const body = await readJson(req);
+        const r = auth.regenerateRecoveryCodes(req, { currentPassword: body.currentPassword });
+        return send(res, 200, { ok: true, recoveryCodes: r.recoveryCodes, status: authStatus() });
       }
       if (req.method === 'POST' && url.pathname === '/api/auth/sessions/revoke') {
         const body = await readJson(req);

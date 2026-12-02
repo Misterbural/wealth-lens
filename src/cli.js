@@ -27,7 +27,8 @@ import { describeSource, fetchHoldings } from './sources.js';
 import { importPdf, updateFunds } from './fund-update.js';
 import { alertMarkdown, checkRebalances, loadSnapshotOf, rebalanceDetail } from './rebalances.js';
 import { updateBacktestData } from './backtest-data.js';
-import { hashPassword } from './auth.js';
+import { hashPassword, openAuth } from './auth.js';
+import { defaultDbPath, openStore } from './patrimoine-store.js';
 
 const fmtEuro = (v) => `${v.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 const fmtPct = (v, d = 3) => `${v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d })} %`;
@@ -302,6 +303,29 @@ async function cmdHashPassword(args) {
   console.log(hashPassword(pw));
 }
 
+async function cmdReset2fa(args) {
+  const { values } = parseArgs({
+    args,
+    options: { db: { type: 'string' } },
+  });
+  const dbPath = values.db || defaultDbPath();
+  if (!fs.existsSync(dbPath)) {
+    throw new Error(`Database not found: ${dbPath}`);
+  }
+  const store = await openStore(dbPath);
+  try {
+    const auth = openAuth(store);
+    const res = auth.resetTotp();
+    if (res.hadTotp) {
+      console.log(`2FA (TOTP) has been disabled on ${dbPath}. Your master password remains active.`);
+    } else {
+      console.log(`2FA (TOTP) was not enabled on ${dbPath}.`);
+    }
+  } finally {
+    store.close?.();
+  }
+}
+
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   const commands = {
@@ -313,9 +337,10 @@ async function main() {
     rebalances: cmdRebalances,
     'backtest-data': cmdBacktestData,
     'hash-password': cmdHashPassword,
+    'reset-2fa': cmdReset2fa,
   };
   if (!commands[command]) {
-    console.log('Commands: list | check [index…] | compute INDEX=AMOUNT… | reference [file…] | update-funds | rebalances | backtest-data | hash-password <password>');
+    console.log('Commands: list | check [index…] | compute INDEX=AMOUNT… | reference [file…] | update-funds | rebalances | backtest-data | hash-password <password> | reset-2fa [--db <path>]');
     process.exit(command ? 1 : 0);
   }
   await commands[command](args);

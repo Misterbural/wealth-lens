@@ -15,6 +15,7 @@ import { after, before, test } from 'node:test';
 import { chromium } from 'playwright';
 
 import { createAppServer } from '../../src/server.js';
+import { totpCode } from '../../src/totp.js';
 import { demoCompute, demoData, demoQuotes, seedDemoBudget } from './demo-data.js';
 import { writeSyntheticBacktest } from '../helpers/synthetic-datasets.js';
 
@@ -2184,6 +2185,114 @@ test('Wealth Lens : Backtest unhydrated state shows 1-click import UI and auto-r
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Wealth Lens : 2FA TOTP enrollment (QR SVG + recovery codes), 2-step /login, and Mobile Security sheet', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wealth-lens-2fa-'));
+  const prevPeople = process.env.PATRIMOINE_PEOPLE;
+  delete process.env.PATRIMOINE_PEOPLE;
+  const twoFaServer = createAppServer({
+    patrimoineDb: path.join(dir, '2fa.db'),
+    dataDir: dir,
+    authConfig: { password: 'totp-e2e-password', passwordHash: null, disabled: false, sessionDays: 30, trustProxy: 'proxy' },
+    updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } },
+  });
+  try {
+    await new Promise((r) => twoFaServer.listen(0, '127.0.0.1', r));
+    const tBase = `http://127.0.0.1:${twoFaServer.address().port}`;
+    const store = await twoFaServer.patrimoineStore();
+    store.createPerson({ name: 'Alex' });
+
+    let recoveryCode = '';
+    let recoveryCode2 = '';
+
+    // 1. Desktop: sign in with password -> Settings > Security -> enable 2FA TOTP (QR SVG + Base32) -> confirm -> get 8 recovery codes -> sign out!
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', locale: 'en-US' });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(e.message));
+      try {
+        await page.goto(`${tBase}/`);
+        await page.waitForSelector('#login-password', { state: 'visible', timeout: 10000 });
+        await page.fill('#login-password', 'totp-e2e-password');
+        await page.click('#login-submit');
+        await page.waitForSelector('#hero-total', { state: 'visible', timeout: 10000 });
+
+        await page.click('#tabs [data-group="reglages"]');
+        await page.waitForSelector('[data-auth-totp-start]', { state: 'visible', timeout: 10000 });
+        await page.click('[data-auth-totp-start]');
+        await page.waitForSelector('#auth-totp-setup svg', { state: 'visible', timeout: 10000 });
+
+        const secretText = (await page.locator('#auth-totp-secret').innerText()).replace(/\s+/g, '');
+        assert.match(secretText, /^[A-Z2-7]{32}$/);
+        const liveCode = totpCode(secretText);
+        await page.fill('#auth-totp-code', liveCode);
+        await page.click('#auth-totp-confirm-form button[type="submit"]');
+
+        await page.waitForSelector('#auth-recovery-box', { state: 'visible', timeout: 10000 });
+        const codes = await page.locator('#auth-recovery-box .auth-recovery-grid code').allInnerTexts();
+        assert.equal(codes.length, 8);
+        recoveryCode = codes[0];
+        recoveryCode2 = codes[1];
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+
+        // Sign out and verify Step 1 + Step 2 2FA flow on /login using a recovery code.
+        await page.click('#logout-btn');
+        await page.waitForSelector('#login-password', { state: 'visible', timeout: 10000 });
+        await page.fill('#login-password', 'totp-e2e-password');
+        await page.click('#login-submit');
+        await page.waitForSelector('#totp-form #login-otp', { state: 'visible', timeout: 10000 });
+        await page.fill('#login-otp', recoveryCode);
+        await page.click('#totp-submit');
+        await page.waitForSelector('#hero-total', { state: 'visible', timeout: 10000 });
+        assert.deepEqual(errs, []);
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 2. Mobile: /login -> reject spent recovery code -> sign in with 2nd recovery code -> /app#reglages Security sheet shows Active (TOTP) & 6 / 8!
+    {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US' });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(e.message));
+      try {
+        await page.goto(`${tBase}/app`);
+        await page.waitForSelector('#login-password', { state: 'visible', timeout: 10000 });
+        await page.fill('#login-password', 'totp-e2e-password');
+        await page.click('#login-submit');
+        await page.waitForSelector('#totp-form #login-otp', { state: 'visible', timeout: 10000 });
+        // Reusing already-spent recovery code fails cleanly with visible alert!
+        await page.fill('#login-otp', recoveryCode);
+        await page.click('#totp-submit');
+        await page.waitForSelector('#login-err:not([hidden])', { timeout: 10000 });
+        // Second unused recovery code unlocks /app cleanly!
+        await page.fill('#login-otp', recoveryCode2);
+        await page.click('#totp-submit');
+        await page.waitForSelector('#main .screen', { state: 'visible', timeout: 10000 });
+        await goTo(page, 'reglages');
+        await page.waitForSelector('[data-rg-open="security"]', { state: 'visible', timeout: 10000 });
+        await page.click('[data-rg-open="security"]');
+        await page.waitForSelector('.sheet.open [data-m-totp-disable]', { state: 'visible', timeout: 10000 });
+        const sheetTxt = await page.locator('.sheet.open').innerText();
+        assert.match(sheetTxt, /Active \(TOTP\)/i);
+        assert.match(sheetTxt, /6 \/ 8/);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+        assert.deepEqual(errs, []);
+      } finally {
+        await ctx.close();
+      }
+    }
+  } finally {
+    if (prevPeople !== undefined) process.env.PATRIMOINE_PEOPLE = prevPeople;
+    await new Promise((r) => twoFaServer.close(r));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 
 
 

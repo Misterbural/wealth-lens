@@ -61,8 +61,11 @@ export function render() {
   const r = local.report;
   const profilesSub = `${PEOPLE.length} ${tr(PEOPLE.length > 1 ? 'profiles' : 'profile', PEOPLE.length > 1 ? 'profils' : 'profil')} · ${esc(PERSON_NAME || '—')}`;
   const au = local.auth;
+  const totpTag = au?.totp?.enabled || au?.totpEnabled ? ' + 2FA' : '';
   const authSub = !au ? t('loading') : au.enabled
-    ? (au.source === 'env' ? tr('Locked via server .env', 'Verrouillé via .env serveur') : tr(`Password active · ${(au.sessions || []).length} session(s)`, `Mot de passe actif · ${(au.sessions || []).length} session(s)`))
+    ? (au.source === 'env'
+      ? tr(`Locked via server .env${totpTag}`, `Verrouillé via .env serveur${totpTag}`)
+      : tr(`Password${totpTag} active · ${(au.sessions || []).length} session(s)`, `Mot de passe${totpTag} actif · ${(au.sessions || []).length} session(s)`))
     : au.cfAccess ? tr('Protected by Cloudflare Access', 'Protégé par Cloudflare Access')
       : au.exposedWithoutAuth ? tr('Warning: exposed without password', 'Attention : exposé sans mot de passe')
         : tr('Open (local access)', 'Ouvert (accès local)');
@@ -702,10 +705,56 @@ function securitySheet() {
       <button type="button" class="btn block ghost neg" style="margin-top:8px" data-auth-disable ${busy}>${esc(tr('Disable password protection', 'Désactiver le mot de passe'))}</button>`;
   }
 
+  let totpBlock = '';
+  if (s.enabled) {
+    const totpOn = Boolean(s.totp?.enabled);
+    const rem = Number(s.totp?.recoveryRemaining ?? 0);
+    const recBox = Array.isArray(local.totpRecovery) && local.totpRecovery.length
+      ? `<div class="m-recovery-box">
+          <b>${esc(tr('Save your single-use recovery codes', 'Enregistrez vos codes de secours'))}</b>
+          <p class="note" style="margin-top:4px">${esc(tr('Shown only once. Store them in your password manager.', 'Affichés une seule fois. Enregistrez-les dans votre gestionnaire de mots de passe.'))}</p>
+          <div class="m-recovery-grid">${local.totpRecovery.map((c) => `<code>${esc(c)}</code>`).join('')}</div>
+          <div class="btn-row" style="gap:8px">
+            <button type="button" class="btn" style="flex:1" data-m-totp-copy-rec>${esc(tr('Copy all', 'Tout copier'))}</button>
+            <button type="button" class="btn primary" style="flex:1" data-m-totp-done-rec>${esc(tr('Saved', 'C’est noté'))}</button>
+          </div>
+        </div>`
+      : '';
+    if (local.totpSetup) {
+      totpBlock = `<h3 class="sub-h">${esc(tr('Two-Factor Authentication (2FA)', 'Double authentification (2FA)'))}</h3>
+        <div class="m-totp-qr-wrap"><div class="m-totp-qr">${local.totpSetup.qrSvg}</div></div>
+        <p class="note">${esc(tr('Scan this QR code or copy the key into Apple Passwords, Bitwarden, 1Password, or Google Authenticator:', 'Scannez ce QR code ou copiez la clé dans Mots de passe Apple, Bitwarden, 1Password ou Google Authenticator :'))}</p>
+        <code class="m-totp-secret">${esc(local.totpSetup.formattedSecret || local.totpSetup.secret)}</code>
+        <button type="button" class="btn block" data-m-totp-copy-sec>${esc(tr('Copy secret key', 'Copier la clé secrète'))}</button>
+        <label class="field">${esc(tr('6-digit verification code', 'Code à 6 chiffres'))}<input type="text" id="m-totp-code" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" maxlength="10" ${busy}></label>
+        <div class="btn-row" style="gap:8px;margin-top:8px">
+          <button type="button" class="btn primary" style="flex:1" data-m-totp-confirm ${busy}>${esc(tr('Verify & Enable', 'Vérifier et activer'))}</button>
+          <button type="button" class="btn" data-m-totp-cancel ${busy}>${esc(tr('Cancel', 'Annuler'))}</button>
+        </div>`;
+    } else if (totpOn) {
+      totpBlock = `<h3 class="sub-h">${esc(tr('Two-Factor Authentication (2FA)', 'Double authentification (2FA)'))}</h3>
+        ${recBox}
+        <div class="srow first"><span>${esc(tr('Status', 'Statut'))}</span><b class="pos">${esc(tr('Active (TOTP)', 'Active (TOTP)'))}</b></div>
+        <div class="srow"><span>${esc(tr('Recovery codes left', 'Codes de secours'))}</span><b>${rem} / 8</b></div>
+        <label class="field">${esc(tr('Current password (to regenerate or disable)', 'Mot de passe actuel (pour régénérer ou désactiver)'))}<input type="password" id="m-totp-pw" autocomplete="current-password" ${busy}></label>
+        <div class="btn-row" style="gap:8px;margin-top:8px">
+          <button type="button" class="btn" style="flex:1" data-m-totp-regen ${busy}>${esc(tr('New codes', 'Nouveaux codes'))}</button>
+          <button type="button" class="btn ghost neg" style="flex:1" data-m-totp-disable ${busy}>${esc(tr('Disable 2FA', 'Désactiver 2FA'))}</button>
+        </div>
+        <p class="note">${esc(tr('Emergency CLI reset: node src/cli.js reset-2fa', 'Reset d’urgence CLI : node src/cli.js reset-2fa'))}</p>`;
+    } else {
+      totpBlock = `<h3 class="sub-h">${esc(tr('Two-Factor Authentication (2FA)', 'Double authentification (2FA)'))}</h3>
+        ${recBox}
+        <p class="note">${esc(tr('Require a 6-digit authenticator code at sign-in (works 100% offline with 8 recovery codes).', 'Exige un code à 6 chiffres à la connexion (100 % hors-ligne avec 8 codes de secours).'))}</p>
+        <button type="button" class="btn block primary" data-m-totp-start ${busy}>${esc(tr('Enable 2FA (TOTP)', 'Activer la 2FA (TOTP)'))}</button>`;
+    }
+  }
+
   return `<h3>${esc(tr('Security & Password', 'Sécurité & Mot de passe'))}</h3>
     ${local.authError ? `<p class="errmsg">${esc(local.authError)}</p>` : ''}
     ${local.authOk ? `<p class="okmsg">${esc(local.authOk)}</p>` : ''}
     ${pwBlock}
+    ${totpBlock}
     ${s.enabled ? `<h3 class="sub-h">${esc(tr(`Active sessions (${sessions.length})`, `Sessions actives (${sessions.length})`))}</h3>
       ${sessions.map((sess) => `<div class="srow">
         <span><b>${esc(sess.device)}</b>${sess.current ? ` <span class="badge">${esc(tr('This device', 'Cet appareil'))}</span>` : ''}<small class="muted"> · ${dateTime(sess.lastSeenAt)}</small></span>
@@ -881,6 +930,8 @@ document.addEventListener('click', (e) => {
     if (el.dataset.rgOpen === 'security') {
       local.authError = '';
       local.authOk = '';
+      local.totpSetup = null;
+      local.totpRecovery = null;
       loadAuth();
     }
     if (el.dataset.rgOpen === 'profiles') local.profilesErr = '';
@@ -924,7 +975,74 @@ document.addEventListener('click', (e) => {
     return authRun(async () => {
       const r = await api('/api/auth/password', { currentPassword: cur, disable: true });
       local.auth = r.status;
+      local.totpSetup = null;
+      local.totpRecovery = null;
       local.authOk = tr('Password protection disabled.', 'Mot de passe désactivé.');
+    });
+  }
+  if (el.hasAttribute('data-m-totp-start')) {
+    local.totpRecovery = null;
+    return authRun(async () => {
+      local.totpSetup = await api('/api/auth/totp/setup', {});
+    });
+  }
+  if (el.hasAttribute('data-m-totp-cancel')) {
+    local.totpSetup = null;
+    local.authError = '';
+    return refreshSheet();
+  }
+  if (el.hasAttribute('data-m-totp-copy-sec') && local.totpSetup?.secret) {
+    navigator.clipboard?.writeText(local.totpSetup.secret).then(() => toast(tr('Secret key copied', 'Clé secrète copiée'))).catch(() => {});
+    return;
+  }
+  if (el.hasAttribute('data-m-totp-copy-rec') && local.totpRecovery?.length) {
+    navigator.clipboard?.writeText(local.totpRecovery.join('\n')).then(() => toast(tr('Recovery codes copied', 'Codes de secours copiés'))).catch(() => {});
+    return;
+  }
+  if (el.hasAttribute('data-m-totp-done-rec')) {
+    local.totpRecovery = null;
+    return refreshSheet();
+  }
+  if (el.hasAttribute('data-m-totp-confirm')) {
+    const code = $('#m-totp-code')?.value.trim() || '';
+    if (!code) {
+      local.authError = tr('Enter the 6-digit code from your authenticator app.', 'Saisissez le code à 6 chiffres.');
+      return refreshSheet();
+    }
+    return authRun(async () => {
+      const r = await api('/api/auth/totp/confirm', { code });
+      local.auth = r.status;
+      local.totpSetup = null;
+      local.totpRecovery = r.recoveryCodes || [];
+      local.authOk = tr('2FA (TOTP) enabled! Save your recovery codes.', '2FA (TOTP) activée ! Sauvegardez vos codes de secours.');
+    });
+  }
+  if (el.hasAttribute('data-m-totp-regen')) {
+    const cur = $('#m-totp-pw')?.value || '';
+    if (!cur) {
+      local.authError = tr('Enter your current password to regenerate codes.', 'Saisissez votre mot de passe actuel.');
+      return refreshSheet();
+    }
+    return authRun(async () => {
+      const r = await api('/api/auth/totp/recovery', { currentPassword: cur });
+      local.auth = r.status;
+      local.totpRecovery = r.recoveryCodes || [];
+      local.authOk = tr('8 new recovery codes generated.', '8 nouveaux codes de secours générés.');
+    });
+  }
+  if (el.hasAttribute('data-m-totp-disable')) {
+    const cur = $('#m-totp-pw')?.value || '';
+    if (!cur) {
+      local.authError = tr('Enter your current password to disable 2FA.', 'Saisissez votre mot de passe actuel pour désactiver la 2FA.');
+      return refreshSheet();
+    }
+    if (!confirmTap(el, tr('Confirm disable', 'Confirmer'))) return;
+    return authRun(async () => {
+      const r = await api('/api/auth/totp/disable', { currentPassword: cur });
+      local.auth = r.status;
+      local.totpSetup = null;
+      local.totpRecovery = null;
+      local.authOk = tr('2FA (TOTP) disabled.', '2FA (TOTP) désactivée.');
     });
   }
   if (el.dataset.mAuthRevoke) {
