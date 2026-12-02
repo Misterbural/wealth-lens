@@ -11,21 +11,35 @@ const specs = [];
 for (const [key, v] of Object.entries(cat.indices)) for (const s of v.sources) specs.push([key, s]);
 for (const s of cat.reference) specs.push(['reference', s]);
 
-async function raw(url, accept) {
+async function raw(url, accept, lang = 'en') {
   try {
-    const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: accept, 'Accept-Language': 'en' }, signal: AbortSignal.timeout(20000) });
+    const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: accept, 'Accept-Language': lang }, signal: AbortSignal.timeout(20000) });
     const b = Buffer.from(await r.arrayBuffer());
     return { status: r.status, ct: r.headers.get('content-type'), size: b.length, head: b.subarray(0, 24).toString('hex'), text: b.subarray(0, 300).toString('latin1').replace(/\s+/g, ' '), b, final: r.url };
   } catch (e) { return { error: e.cause?.message || e.message }; }
+}
+
+const BA = 'text/html,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,*/*;q=0.8';
+const INV = [
+  'https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasses/46090E103/holdings/fund?idType=cusip&productType=ETF',
+  'https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasses/QQQ/holdings/fund?idType=ticker&productType=ETF',
+  'https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasses/46138G649/holdings/fund?idType=cusip&productType=ETF',
+  'https://dng-api.invesco.com/cache/v1/accounts/en_GB/shareclasses/IE0032077012/holdings/fund?idType=isin&productType=ETF',
+  'https://dng-api.invesco.com/cache/v1/accounts/en_GB/shareclasses/IE00BFZXGZ54/holdings/fund?idType=isin&productType=ETF',
+];
+for (const u of INV) {
+  for (const lang of ['fr-FR,fr;q=0.9,en;q=0.8', 'en-US,en;q=0.9', 'fr-FR,fr;q=0.9,en;q=0.8']) {
+    const r = await raw(u, BA, lang);
+    console.log(`INV ${u} lang=${lang} ->`, r.error || `${r.status} ${r.ct} ${r.size}B ${r.size ? r.text.slice(0, 160) : ''}`);
+    await new Promise((res) => setTimeout(res, 1500));
+  }
 }
 
 for (const [key, spec] of specs) {
   if (spec.type === 'report') continue;
   console.log(`\n===== ${key} :: ${describeSource(spec)}`);
   if (spec.type === 'http') {
-    const accepts = /invesco/.test(spec.url)
-      ? ['text/html,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,*/*;q=0.8', 'application/json', 'application/json, text/plain, */*', '*/*']
-      : ['text/html,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,*/*;q=0.8'];
+    const accepts = [BA];
     for (const a of accepts) {
       const r = await raw(spec.url, a);
       console.log(`RAW accept="${a}" ->`, r.error || `${r.status} ${r.ct} ${r.size}B final=${r.final} head=${r.head}`);
