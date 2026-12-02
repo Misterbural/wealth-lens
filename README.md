@@ -122,13 +122,15 @@ By default, the server binds strictly to `127.0.0.1:3000` and stores its SQLite 
 
 ### Option 3 — Autonomous AI Agent Install on Your VPS
 
-Give **Claude Code**, **Codex**, **Cursor**, or any agent with SSH access to your VPS this single instruction:
+Give **Claude Code**, **Codex**, **Cursor**, or any agent with SSH access to your VPS this prompt (the 2 option lines are optional):
 
 ```text
 Install and configure https://github.com/Misterbural/wealth-lens on my VPS (<user@host>) following docs/agent-install.md.
+- Domain / subdomain to configure (optional): <e.g. wealth.example.com> (registrar / DNS: <e.g. Cloudflare, OVH, Namecheap…>)
+- Browser control (optional): <yes, you may offer to take control of my browser to configure DNS / Cloudflare Tunnel / integrations | no, just give me the manual DNS steps>
 ```
 
-The repository ships a complete agent runbook ([`docs/agent-install.md`](./docs/agent-install.md) + root [`AGENTS.md`](./AGENTS.md)) covering preflight detection, Docker Compose vs. Node.js 22 `systemd`, scrypt password hashing, `WEALTH_LENS_TRUST_PROXY`, HTTPS reverse proxy setup (Caddy / Nginx / Cloudflare Tunnel), firewall hygiene, and automated post-install verification checks.
+The repository ships a complete agent runbook ([`docs/agent-install.md`](./docs/agent-install.md) + root [`AGENTS.md`](./AGENTS.md)) covering preflight detection, Docker Compose vs. Node.js 22 `systemd`, scrypt password hashing, `WEALTH_LENS_TRUST_PROXY`, DNS (manual or browser-assisted) & HTTPS reverse proxy setup (Caddy / Nginx / Cloudflare Tunnel), firewall hygiene, and automated post-install verification checks.
 
 ---
 

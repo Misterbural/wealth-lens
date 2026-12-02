@@ -4,9 +4,11 @@
 
 > **Objectif :** Ce document est un runbook déterministe de bout en bout destiné aux agents IA autonomes (**Claude Code**, **Codex**, **Cursor**, **Aider**, **Antigravity**, etc.) disposant d’un accès SSH ou shell local au VPS Linux, serveur personnel, NAS ou Raspberry Pi de l’utilisateur.
 >
-> **Commande courte à donner à votre agent pour lancer ce runbook :**
+> **Prompt prêt à copier pour votre agent (les 2 lignes d’options sont facultatives) :**
 > ```text
 > Installe et configure https://github.com/Misterbural/wealth-lens sur mon VPS (<user@host>) en suivant docs/fr/agent-install.md.
+> - Domaine / sous-domaine à configurer (optionnel) : <ex. patrimoine.mondomaine.fr> (registrar / DNS : <ex. Cloudflare, OVH, Gandi…>)
+> - Prise de contrôle du navigateur (optionnel) : <oui, tu peux me proposer de prendre la main sur mon navigateur pour configurer le DNS / Cloudflare Tunnel / intégrations | non, donne-moi simplement les étapes DNS à faire moi-même>
 > ```
 
 ---
@@ -61,6 +63,9 @@ ss -tlnp 2>/dev/null | grep -E ":(80|443|3000)\b" || echo "aucun des ports 80/44
 
 echo "=== Pare-feu ==="
 command -v ufw >/dev/null && sudo -n ufw status 2>/dev/null || echo "ufw: indisponible ou sudo requis"
+
+echo "=== IP publique du VPS (pour les enregistrements DNS A/AAAA) ==="
+curl -4fsS --max-time 3 https://ifconfig.me 2>/dev/null && echo "" || hostname -I
 '
 ```
 
@@ -76,9 +81,12 @@ command -v ufw >/dev/null && sudo -n ufw status 2>/dev/null || echo "ufw: indisp
 
 ## 2. Phase 2 — Recueillir les informations manquantes (en UNE seule fois)
 
-Ne posez pas de questions déjà résolues par le preflight. Présentez votre recommandation et demandez uniquement les éléments manquants dans un **seul message groupé** :
+Ne posez pas de questions déjà résolues par le preflight ou déjà précisées dans le prompt initial de l’utilisateur. Présentez votre recommandation et demandez uniquement les éléments manquants dans un **seul message groupé** :
 
-1. **Nom de domaine** (ex. `patrimoine.exemple.fr`) — et confirmer que l’enregistrement DNS `A`/`AAAA` pointe vers le VPS (ou usage via Cloudflare Tunnel / Tailscale / local uniquement).
+1. **Domaine et sous-domaine cible** (si non fournis dans le prompt) — ex. domaine `mondomaine.fr`, sous-domaine `patrimoine.mondomaine.fr`, et fournisseur DNS/registrar (Cloudflare, OVH, Gandi, Namecheap…) ou accès Cloudflare Tunnel / Tailscale / local uniquement.
+   - Vérifiez d’abord si le DNS pointe déjà sur l’IP du VPS (`getent hosts <sous-domaine.domaine>`).
+   - **Proposition de prise de contrôle du navigateur (si votre agent dispose d’un outil de contrôle navigateur) :** si le DNS n’est pas encore créé (ou pour configurer Cloudflare Tunnel / R2 / Enable Banking) et que l’utilisateur n’a pas refusé cette option dans le prompt, proposez-lui explicitement : *« Souhaitez-vous que je prenne le contrôle de votre navigateur pour créer l’enregistrement DNS / le tunnel dans votre espace registrar, ou préférez-vous les instructions à copier-coller ? »*
+   - **Règles strictes en prise de contrôle navigateur :** ne demandez jamais le mot de passe du registrar dans le chat ; laissez toujours l’utilisateur se connecter lui-même et passer toute 2FA ou CAPTCHA ; affichez l’enregistrement exact (`Type`, `Hôte`, `Valeur`) et demandez validation avant d’enregistrer.
 2. **Confirmation du runtime et de l’accès HTTPS** — ex. *« J’ai détecté Docker + Caddy sur Ubuntu 24.04 ; OK pour déployer via Docker Compose derrière Caddy ? »*
 3. **Authentification** (par défaut : mot de passe maître intégré + activation 2FA TOTP dans l’interface juste après) :
    - Mot de passe choisi par l’utilisateur (`>= 12` car.), **OU** génération par l’agent d’une phrase secrète aléatoire de 24 caractères transmise une seule fois.
@@ -269,9 +277,23 @@ sudo systemctl enable --now wealth-lens
 
 ---
 
-## 4. Phase 4 — Reverse proxy HTTPS & Pare-feu
+## 4. Phase 4 — DNS, Reverse proxy HTTPS & Pare-feu
 
-Sélectionnez l’option correspondant aux phases 1 et 2. **Ne cassez jamais les autres sites existants** sur le VPS.
+### Étape préalable — Enregistrement DNS du domaine / sous-domaine
+
+Avant d’émettre un certificat Let’s Encrypt (Caddy / Certbot), vérifiez que le sous-domaine résout bien vers l’IP du VPS :
+
+```bash
+getent hosts patrimoine.exemple.fr || dig +short A patrimoine.exemple.fr
+```
+
+- **Si le DNS n’est pas encore configuré :**
+  - **Avec prise de contrôle du navigateur (si l’utilisateur a accepté) :** ouvrez le tableau de bord du registrar (Cloudflare, OVH, Gandi…), laissez l’utilisateur s’authentifier et passer sa 2FA/CAPTCHA, puis créez après sa validation l’enregistrement :
+    - **Caddy / Nginx :** `Type: A`, `Hôte / Sous-domaine: patrimoine` (ou `@` pour le domaine racine), `Valeur: <IP publique du VPS>` (et `AAAA` si IPv6).
+    - **Cloudflare Tunnel :** créez le *Public Hostname* directement dans **Cloudflare Zero Trust → Networks → Tunnels** (Cloudflare crée automatiquement le `CNAME`).
+  - **Sans prise de contrôle du navigateur :** donnez à l’utilisateur l’enregistrement exact ci-dessus, attendez confirmation et re-testez `getent hosts` avant d’activer HTTPS.
+
+Sélectionnez ensuite l’option correspondant aux phases 1 et 2. **Ne cassez jamais les autres sites existants** sur le VPS.
 
 ### Option 1 — Caddy (HTTPS Let’s Encrypt automatique le plus simple sur VPS)
 

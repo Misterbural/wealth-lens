@@ -122,13 +122,15 @@ Par défaut, le serveur écoute uniquement sur `127.0.0.1:3000` et stocke sa bas
 
 ### Option 3 — Installation autonome sur votre VPS par agent IA
 
-Donnez simplement cette consigne à **Claude Code**, **Codex**, **Cursor** ou tout agent IA ayant accès en SSH à votre VPS :
+Donnez simplement ce prompt à **Claude Code**, **Codex**, **Cursor** ou tout agent IA ayant accès en SSH à votre VPS (les 2 lignes d’options sont facultatives) :
 
 ```text
 Installe et configure https://github.com/Misterbural/wealth-lens sur mon VPS (<user@host>) en suivant docs/fr/agent-install.md.
+- Domaine / sous-domaine à configurer (optionnel) : <ex. patrimoine.mondomaine.fr> (registrar / DNS : <ex. Cloudflare, OVH, Gandi…>)
+- Prise de contrôle du navigateur (optionnel) : <oui, tu peux me proposer de prendre la main sur mon navigateur pour configurer le DNS / Cloudflare Tunnel / intégrations | non, donne-moi simplement les étapes DNS à faire moi-même>
 ```
 
-Le dépôt inclut une spécification d’installation dédiée ([`docs/fr/agent-install.md`](./docs/fr/agent-install.md) + [`AGENTS.md`](./AGENTS.md) à la racine) : détection de l’environnement, choix Docker Compose ou Node.js 22 `systemd`, génération sécurisée du hash `scrypt`, réglage de `WEALTH_LENS_TRUST_PROXY`, configuration HTTPS (Caddy / Nginx / Cloudflare Tunnel), hygiène pare-feu et batterie de vérifications post-installation.
+Le dépôt inclut une spécification d’installation dédiée ([`docs/fr/agent-install.md`](./docs/fr/agent-install.md) + [`AGENTS.md`](./AGENTS.md) à la racine) : détection de l’environnement, choix Docker Compose ou Node.js 22 `systemd`, génération sécurisée du hash `scrypt`, réglage de `WEALTH_LENS_TRUST_PROXY`, configuration DNS (manuelle ou assistée par navigateur) & HTTPS (Caddy / Nginx / Cloudflare Tunnel), hygiène pare-feu et batterie de vérifications post-installation.
 
 ---
 

@@ -159,13 +159,15 @@ WEALTH_LENS_SESSION_DAYS=30
 
 Wealth Lens inclut une **spécification complète d’installation par agent IA** ([`docs/fr/agent-install.md`](./agent-install.md), également référencée par [`AGENTS.md`](../../AGENTS.md)) conçue pour **Claude Code**, **Codex**, **Cursor** ou tout agent disposant d’un accès SSH à votre VPS.
 
-Il suffit de donner cette simple ligne à votre agent :
+Il suffit de donner ce prompt à votre agent (les 2 lignes d’options sont facultatives) :
 
 ```text
 Installe et configure https://github.com/Misterbural/wealth-lens sur mon VPS (<user@host>) en suivant docs/fr/agent-install.md.
+- Domaine / sous-domaine à configurer (optionnel) : <ex. patrimoine.mondomaine.fr> (registrar / DNS : <ex. Cloudflare, OVH, Gandi…>)
+- Prise de contrôle du navigateur (optionnel) : <oui, tu peux me proposer de prendre la main sur mon navigateur pour configurer le DNS / Cloudflare Tunnel / intégrations | non, donne-moi simplement les étapes DNS à faire moi-même>
 ```
 
-L’agent réalise automatiquement la reconnaissance du serveur, regroupe ses questions en une seule fois (domaine, mot de passe, intégrations optionnelles), déploie Docker Compose ou Node.js 22 `systemd`, configure HTTPS et `WEALTH_LENS_TRUST_PROXY`, vérifie `/healthz`, la redirection `/login` et la protection anti-DNS rebinding, puis vous remet vos URLs prêtes à l’emploi.
+L’agent réalise automatiquement la reconnaissance du serveur, regroupe ses questions en une seule fois (domaine/sous-domaine, mot de passe, prise de contrôle navigateur pour le DNS si souhaitée, intégrations optionnelles), déploie Docker Compose ou Node.js 22 `systemd`, configure HTTPS et `WEALTH_LENS_TRUST_PROXY`, vérifie `/healthz`, la redirection `/login` et la protection anti-DNS rebinding, puis vous remet vos URLs prêtes à l’emploi.
 
 ---
 

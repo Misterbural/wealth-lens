@@ -4,9 +4,11 @@
 
 > **Purpose:** This document is a deterministic, end-to-end runbook designed for autonomous AI coding/ops agents (**Claude Code**, **Codex**, **Cursor**, **Aider**, **Antigravity**, etc.) that have SSH or local shell access to a user's Linux VPS, home server, NAS, or Raspberry Pi.
 >
-> **User one-liner to trigger this runbook:**
+> **Copy-paste prompt for your agent (the 2 option lines are optional):**
 > ```text
 > Install and configure https://github.com/Misterbural/wealth-lens on my VPS (<user@host>) following docs/agent-install.md.
+> - Domain / subdomain to configure (optional): <e.g. wealth.example.com> (registrar / DNS: <e.g. Cloudflare, OVH, Namecheap…>)
+> - Browser control (optional): <yes, you may offer to take control of my browser to configure DNS / Cloudflare Tunnel / integrations | no, just give me the manual DNS steps>
 > ```
 
 ---
@@ -61,6 +63,9 @@ ss -tlnp 2>/dev/null | grep -E ":(80|443|3000)\b" || echo "none of 80/443/3000 l
 
 echo "=== Firewall ==="
 command -v ufw >/dev/null && sudo -n ufw status 2>/dev/null || echo "ufw: unavailable or needs sudo"
+
+echo "=== Public VPS IP (for DNS A/AAAA records) ==="
+curl -4fsS --max-time 3 https://ifconfig.me 2>/dev/null && echo "" || hostname -I
 '
 ```
 
@@ -76,9 +81,12 @@ command -v ufw >/dev/null && sudo -n ufw status 2>/dev/null || echo "ufw: unavai
 
 ## 2. Phase 2 — Gather Missing Inputs (Ask ONCE in One Batch)
 
-Do **not** ask questions you already answered during preflight. Present your recommended runtime & ingress choice and ask only for missing details in a **single message**:
+Do **not** ask questions already answered during preflight or already supplied in the user's initial prompt. Present your recommended runtime & ingress choice and ask only for missing details in a **single message**:
 
-1. **Domain name** (e.g. `wealth.example.com`) — and confirm DNS `A`/`AAAA` points to the VPS IP (or confirm Cloudflare Tunnel / Tailscale / local-only).
+1. **Target domain & subdomain** (if not provided in the prompt) — e.g. apex domain `example.com`, subdomain `wealth.example.com`, and DNS provider / registrar (Cloudflare, OVH, Namecheap, Gandi…), or Cloudflare Tunnel / Tailscale / local-only.
+   - First check whether DNS already points to the VPS IP (`getent hosts <subdomain.domain>`).
+   - **Browser-control offer (if your agent has browser-control tooling):** when DNS is not configured yet (or to configure Cloudflare Tunnel / R2 / Enable Banking) and the user has not opted out in the prompt, explicitly offer: *"Would you like me to take control of your browser to create the DNS record / tunnel in your registrar dashboard, or do you prefer copy-paste manual steps?"*
+   - **Strict browser-control guardrails:** never ask for registrar passwords in chat; always let the user log in themselves and complete any 2FA or CAPTCHA; display the exact record (`Type`, `Host`, `Value`) and get confirmation before saving.
 2. **Runtime & ingress confirmation** — e.g. *"I detected Docker + Caddy on Ubuntu 24.04; OK to deploy with Docker Compose behind Caddy?"*
 3. **Authentication choice** (default: built-in master password, 2FA TOTP enabled afterward in UI):
    - Provide a strong passphrase (`>= 12` chars), **OR** let the agent generate a random 24-character passphrase and hand it back once.
@@ -269,9 +277,23 @@ sudo systemctl enable --now wealth-lens
 
 ---
 
-## 4. Phase 4 — HTTPS Reverse Proxy & Firewall
+## 4. Phase 4 — DNS, HTTPS Reverse Proxy & Firewall
 
-Choose the ingress option matching Phase 1 & 2. **Never break existing sites** on the VPS.
+### Prerequisite — Domain / Subdomain DNS Record
+
+Before issuing a Let's Encrypt certificate (Caddy / Certbot), verify that the subdomain resolves to the VPS IP:
+
+```bash
+getent hosts wealth.example.com || dig +short A wealth.example.com
+```
+
+- **If DNS is not configured yet:**
+  - **With browser control (if the user opted in):** open the registrar/DNS dashboard (Cloudflare, OVH, Namecheap, Gandi…), let the user sign in and complete any 2FA/CAPTCHA themselves, then create the record after user confirmation:
+    - **Caddy / Nginx:** `Type: A`, `Host / Subdomain: wealth` (or `@` for apex domain), `Value: <VPS public IPv4>` (plus `AAAA` if IPv6).
+    - **Cloudflare Tunnel:** add the *Public Hostname* in **Cloudflare Zero Trust → Networks → Tunnels** (Cloudflare creates the `CNAME` automatically).
+  - **Without browser control:** give the user the exact record above, wait for confirmation, and re-verify `getent hosts` before enabling HTTPS.
+
+Then choose the ingress option matching Phase 1 & 2. **Never break existing sites** on the VPS.
 
 ### Option 1 — Caddy (Simplest automatic Let's Encrypt HTTPS on a VPS)
 

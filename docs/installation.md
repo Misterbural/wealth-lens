@@ -159,13 +159,15 @@ WEALTH_LENS_SESSION_DAYS=30
 
 Wealth Lens includes a full **AI Agent Deployment Specification** ([`docs/agent-install.md`](./agent-install.md), also routed from [`AGENTS.md`](../AGENTS.md)) designed specifically for **Claude Code**, **Codex**, **Cursor**, or any coding agent with SSH access to your VPS.
 
-Just give your agent this single line:
+Give your agent this prompt (the 2 option lines are optional):
 
 ```text
 Install and configure https://github.com/Misterbural/wealth-lens on my VPS (<user@host>) following docs/agent-install.md.
+- Domain / subdomain to configure (optional): <e.g. wealth.example.com> (registrar / DNS: <e.g. Cloudflare, OVH, Namecheap…>)
+- Browser control (optional): <yes, you may offer to take control of my browser to configure DNS / Cloudflare Tunnel / integrations | no, just give me the manual DNS steps>
 ```
 
-The agent will run preflight checks, ask only for missing details in one batch (domain, password, optional integrations), deploy Docker Compose or Node.js 22 `systemd`, configure HTTPS + `WEALTH_LENS_TRUST_PROXY`, verify `/healthz` + `/login` redirect + anti-DNS rebinding, and hand back your ready-to-use URLs.
+The agent will run preflight checks, ask only for missing details in one batch (domain/subdomain, password, optional browser takeover for DNS/Cloudflare setup, optional integrations), deploy Docker Compose or Node.js 22 `systemd`, configure HTTPS + `WEALTH_LENS_TRUST_PROXY`, verify `/healthz` + `/login` redirect + anti-DNS rebinding, and hand back your ready-to-use URLs.
 
 ---
 
