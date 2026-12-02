@@ -129,7 +129,11 @@ export async function fetchRaw(spec, opts = {}) {
     case 'nasdaq':
       return fetchNasdaq(spec.symbol);
     case 'http':
-      return parseResponse(await httpFetch('GET', spec.url, spec.headers));
+      // `body` (an object) is sent as JSON with POST: API sources such as Amundi's.
+      if (spec.body) {
+        return parseResponse(await httpFetch(spec.method || 'POST', spec.url, { 'Content-Type': 'application/json', Accept: 'application/json', ...spec.headers }, JSON.stringify(spec.body)));
+      }
+      return parseResponse(await httpFetch(spec.method || 'GET', spec.url, spec.headers));
     case 'file':
       try {
         return await parsePayload(spec.data, { filename: spec.filename || '' });

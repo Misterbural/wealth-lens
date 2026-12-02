@@ -8,8 +8,12 @@
 #    (name + weight only, and it can lag live rebalances by months).
 # 2. No iShares source: iShares refuses requests coming from servers/VPS (HTTP 403,
 #    datacenter IP ranges are blocked by its anti-bot protection). Use physical ETFs whose
-#    providers answer from servers: Xtrackers (DWS), SPDR (State Street), Invesco.
-#    The "Add an index" form warns against iShares links for the same reason.
+#    providers answer from servers: Xtrackers (DWS), SPDR (State Street) and Amundi's product
+#    API (physical funds only: Amundi's Nasdaq-100 ETFs are synthetic, their holdings are a
+#    substitute basket, not the index). The Invesco API (HTTP 406),
+#    Slickcharts (HTTP 403) and the Nasdaq weighting service (empty answers) refuse servers or
+#    answer nothing, so they are not used: Nasdaq-100 has no fallback for now.
+#    The "Add an index" form warns against iShares links.
 # 3. `classification: msci` marks a source whose country / sector are MSCI's (an ETF
 #    replicating an MSCI index). When two sources disagree on a company's country or
 #    sector, the MSCI one wins everywhere (see src/classification.js).
@@ -19,6 +23,7 @@
 #    A default index can be hidden from the list and added back.
 #
 #   type: http    Public file: physical ETF daily holdings (CSV / XLSX / JSON) or official PDF (Euronext).
+#                 With `body`, the body is sent as JSON with POST (Amundi product API).
 #   type: msci    Public MSCI constituents tool (last-resort fallback; may lag live rebalances).
 #   type: nasdaq  Official weights published by Nasdaq Global Indexes.
 #   type: report  Active fund reconstructed from monthly manager reports (YAML files in `dir`).
@@ -108,23 +113,14 @@ indices:
       - type: http
         label: SPDR S&P 500 ETF Trust (SPY, daily holdings)
         url: https://www.ssga.com/us/en/intermediary/etfs/library-content/products/fund-data/etfs/us/holdings-daily-us-en-spy.xlsx
-      - type: http
-        label: Slickcharts S&P 500
-        url: https://www.slickcharts.com/sp500
 
   nasdaq100:
     label: Nasdaq-100
-    etfs: Invesco QQQ / EQQQ, iShares Nasdaq 100 (CNDX), Amundi PEA Nasdaq-100
+    etfs: Xtrackers Nasdaq 100 (XNAS), Invesco QQQ / EQQQ, iShares Nasdaq 100 (CNDX), Amundi PEA Nasdaq-100
     sources:
       - type: http
-        label: Invesco QQQ Trust (daily holdings)
-        url: https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasses/QQQ/holdings/fund?idType=ticker&interval=monthly&productType=ETF&loadType=initial
-      - type: http
-        label: Invesco QQQ Trust (daily holdings, by CUSIP)
-        url: https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasses/46090E103/holdings/fund?idType=cusip&productType=ETF
-      - type: nasdaq
-        symbol: NDX
-        label: Nasdaq Global Indexes (official NDX weights)
+        label: Xtrackers Nasdaq 100 UCITS ETF 1C (XNAS, daily holdings)
+        url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/IE00BMFKG444/
 
   euro_stoxx_50:
     label: EURO STOXX 50
@@ -133,6 +129,16 @@ indices:
       - type: http
         label: Xtrackers EURO STOXX 50 UCITS ETF 1C (XESC, daily holdings)
         url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/LU0380865021/
+      - type: http
+        label: Amundi EURO STOXX 50 II UCITS ETF (physical, holdings)
+        # Amundi product API (POST, JSON). The #ISIN only keeps each source's address distinct.
+        url: https://www.amundietf.fr/mapi/ProductAPI/getProductsData#FR0007054358
+        body:
+          context: { countryCode: FRA, languageCode: fr, userProfileName: INSTIT }
+          productIds: [FR0007054358]
+          productType: PRODUCT
+          composition:
+            compositionFields: [date, type, bbg, isin, name, weight, quantity, currency, sector, countryOfRisk]
 
   stoxx_europe_600:
     label: STOXX Europe 600
@@ -141,6 +147,16 @@ indices:
       - type: http
         label: Xtrackers STOXX Europe 600 UCITS ETF 1C (XSX6, daily holdings)
         url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/LU0328475792/
+      - type: http
+        label: Amundi Core STOXX Europe 600 UCITS ETF (physical, holdings)
+        # Amundi product API (POST, JSON). The #ISIN only keeps each source's address distinct.
+        url: https://www.amundietf.fr/mapi/ProductAPI/getProductsData#LU0908500753
+        body:
+          context: { countryCode: FRA, languageCode: fr, userProfileName: INSTIT }
+          productIds: [LU0908500753]
+          productType: PRODUCT
+          composition:
+            compositionFields: [date, type, bbg, isin, name, weight, quantity, currency, sector, countryOfRisk]
 
   # ---------------------------------------------------------------- active funds
   independance_europe_small:
@@ -165,8 +181,8 @@ indices:
           site: https://www.independance-am.com
           slug: reporting-europe-mid-i-eur-c3-fr
 
-# Country / sector reference, used to fill companies a source leaves blank (MSCI, Nasdaq,
-# Invesco, Slickcharts, Euronext) and to enforce one classification per company across
+# Country / sector reference, used to fill companies a source leaves blank (MSCI tool,
+# SPDR US, Euronext, custom sources) and to enforce one classification per company across
 # all indices (MSCI first). Hydrated into WEALTH_LENS_DATA_DIR/reference-snapshot.json.gz
 # on boot, or manually via `node src/cli.js reference` (also accepts downloaded files).
 # Order matters: `classification: msci` sources first, then the others (S&P 500,

@@ -14,8 +14,8 @@ export const isIsharesUrl = (url) => {
 };
 
 export const isharesWarningText = () => tr(
-  'iShares blocks requests coming from servers (HTTP 403): this index would not load if the app runs on a VPS. Prefer the holdings file of an Xtrackers, SPDR or Invesco ETF replicating the same index.',
-  'iShares bloque les requêtes venant d’un serveur (HTTP 403) : cet indice ne se chargerait pas si l’app tourne sur un VPS. Préférez le fichier des positions d’un ETF Xtrackers, SPDR ou Invesco qui réplique le même indice.',
+  'iShares blocks requests coming from servers (HTTP 403): this index would not load if the app runs on a VPS. Prefer the holdings file of an Xtrackers, SPDR or Amundi (physical) ETF replicating the same index.',
+  'iShares bloque les requêtes venant d’un serveur (HTTP 403) : cet indice ne se chargerait pas si l’app tourne sur un VPS. Préférez le fichier des positions d’un ETF Xtrackers, SPDR ou Amundi (physique) qui réplique le même indice.',
 );
 
 /** Warning box, hidden unless `url` is an iShares link. */

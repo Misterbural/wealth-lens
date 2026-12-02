@@ -33,7 +33,7 @@ test('catalogue : seulement les 8 indices + fonds Indépendance AM par défaut, 
     'msci_world', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'msci_usa', 'sp500', 'nasdaq100',
     'euro_stoxx_50', 'stoxx_europe_600', 'independance_europe_small', 'independance_europe_mid',
   ]);
-  for (const key of ['msci_world', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'msci_usa', 'sp500', 'euro_stoxx_50', 'stoxx_europe_600']) {
+  for (const key of ['msci_world', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'msci_usa', 'sp500', 'nasdaq100', 'euro_stoxx_50', 'stoxx_europe_600']) {
     const [first] = indices[key].sources;
     assert.equal(first.type, 'http', `${key}: physical ETF first`);
     assert.doesNotMatch(first.url, /ishares\.com/, `${key}: iShares refuses servers, it must not come first`);

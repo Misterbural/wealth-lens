@@ -31,13 +31,15 @@ positions for look-through.
 
 For each index, sources are tried in order and the first one that answers is used:
 
-1. **Physical ETF daily holdings from Xtrackers (DWS), SPDR (State Street) or Invesco.** They answer from
+1. **Physical ETF daily holdings from Xtrackers (DWS) or SPDR (State Street), then Amundi.** They answer from
    servers and carry each company's country and sector. Where two providers replicate the index, the second one
-   is the fallback.
+   is the fallback. Amundi's product API (EURO STOXX 50, STOXX Europe 600) is called with POST and a JSON body
+   (`body` in catalog.yaml); only its physical funds qualify, its Nasdaq-100 ETFs are synthetic.
 2. **MSCI's public constituents tool**, last: name and weight only, and it can lag live rebalances by months.
 
 There is no iShares source: iShares blocks requests from servers / VPS (HTTP 403, datacenter IP ranges
-are refused by its anti-bot protection). Check every source from the server with `node src/cli.js check`.
+are refused by its anti-bot protection). The Invesco API (HTTP 406), Slickcharts (HTTP 403) and the Nasdaq weighting
+service (empty answers) are not used for the same reason, so Nasdaq-100 has no fallback for now. Check every source from the server with `node src/cli.js check`.
 
 ## Source alerts
 
