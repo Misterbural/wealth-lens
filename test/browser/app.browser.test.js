@@ -1205,7 +1205,9 @@ test('Budget › Abonnements : dates sans troncature (375 px), regroupement chro
     page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
     try {
       await page.goto(`${base}/patrimoine`);
-      await page.waitForSelector('#tabs [data-group="budget"]');
+      // Attend le rendu des données : un navigateur fr-FR adopte d'abord la langue de l'instance
+      // (anglais) en rechargeant la page, un clic avant ce rechargement serait perdu.
+      await page.waitForSelector('#hero-total', { state: 'visible' });
       await page.click('#tabs [data-group="budget"]');
       await page.waitForSelector('#subtabs [data-tab="budget-abos"]', { state: 'visible' });
       await page.click('#subtabs [data-tab="budget-abos"]');
@@ -1239,6 +1241,8 @@ test('Budget › Abonnements : dates sans troncature (375 px), regroupement chro
   {
     const context = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US', timezoneId: 'Europe/Paris' });
     await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    // Composition des indices : réponse fictive (le vrai calcul télécharge les fichiers des fournisseurs).
+    await context.route('**/api/compute', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(demoCompute(route.request().postDataJSON())) }));
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
