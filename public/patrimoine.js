@@ -2904,8 +2904,14 @@ function showTab(tab) {
   const shown = PANELS[tab] || [tab];
   for (const p of $$('.tab-panel')) p.hidden = !shown.includes(p.id.replace(/^tab-/, ''));
   try {
-    const curIdx = tab === 'reglages' ? new URL(location.href).searchParams.get('indice') : null;
-    const idxPart = curIdx ? `&indice=${encodeURIComponent(curIdx)}` : '';
+    const sp = new URL(location.href).searchParams;
+    const curIdx = tab === 'reglages' ? sp.get('indice') : null;
+    const curCmp = tab === 'reglages' && !curIdx ? sp.get('compare') : null;
+    const idxPart = curIdx
+      ? `&indice=${encodeURIComponent(curIdx)}`
+      : curCmp
+        ? `&compare=${curCmp.split(',').map((k) => encodeURIComponent(k)).join(',')}`
+        : '';
     history.replaceState(null, '', `?p=${encodeURIComponent(state.person)}${tab === 'synthese' ? '' : `&onglet=${tab}`}${idxPart}`);
   } catch {}
   RENDER[tab]();

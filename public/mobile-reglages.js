@@ -35,6 +35,7 @@ const local = {
   idxKey: null, idxDetail: null, idxLoading: false, idxSyncing: false, idxWatchBusy: false,
   idxErr: '', idxMsg: '', idxLogos: null, idxOpen: {}, idxFilter: {}, idxSearchOpen: false, idxGeo: 'country',
   idxRebDate: null, idxRebDetail: null, idxRebLoading: false,
+  idxCmpA: 'msci_world', idxCmpB: 'sp500', idxCmpData: null, idxCmpLoading: false, idxCmpErr: '', idxCmpTab: 'companies', idxCmpQuery: '',
 };
 
 // ------------------------------------------------------------------ page
@@ -1033,6 +1034,7 @@ function indicesSheet() {
   const list = local.indices;
   return `<h3>${esc(t('indicesDataTitle'))}</h3>
     <div class="sub">${esc(mIdxCadenceLabel(local.indicesCadence))} · ${esc(tr('Tap an index to inspect its source, sync date, composition donuts, and rebalances.', 'Touchez un indice pour voir sa source, date de synchro, donuts et rebalancements.'))}</div>
+    <button type="button" class="btn block primary" style="margin-top:8px" data-m-idx-compare="">⇄ ${esc(tr('Compare two indices', 'Comparer deux indices'))}</button>
     ${local.indicesErr ? `<p class="errmsg">${esc(local.indicesErr)}</p>` : ''}
     ${local.indicesBusy && !list ? `<p class="note">${esc(t('loading'))}</p>` : ''}
     ${(list || []).length ? `<div class="menu card flush" style="margin-top:8px">${list.map((ix) => {
@@ -1049,6 +1051,191 @@ function indicesSheet() {
     <div class="btn-row" style="margin-top:10px">
       <button type="button" class="btn block" data-m-idx-list-refresh ${local.indicesBusy ? 'disabled' : ''}>${esc(t('refresh'))}</button>
     </div>`;
+}
+
+let mIdxCmpReqId = 0;
+
+function mDefaultCompareOther(aKey) {
+  const list = local.indices || [];
+  const pref = aKey === 'sp500' ? ['msci_world', 'msci_acwi', 'nasdaq100'] : ['sp500', 'msci_world', 'msci_acwi'];
+  for (const k of pref) {
+    if (k !== aKey && (!list.length || list.some((x) => x.key === k))) return k;
+  }
+  return list.find((x) => x.key !== aKey)?.key || (aKey === 'sp500' ? 'msci_world' : 'sp500');
+}
+
+function mPts(v, d = 1) {
+  const n = Number(v) || 0;
+  return `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d })} pt`;
+}
+
+async function openMobileIndexCompare(keyA, keyB) {
+  let kA = String(keyA || '').trim();
+  let kB = String(keyB || '').trim();
+  if (!kA) kA = local.indices?.[0]?.key || 'msci_world';
+  if (!kB || kB === kA) kB = mDefaultCompareOther(kA);
+  const reqId = ++mIdxCmpReqId;
+  local.idxKey = null;
+  local.idxCmpA = kA;
+  local.idxCmpB = kB;
+  local.idxCmpData = null;
+  local.idxCmpLoading = true;
+  local.idxCmpErr = '';
+  local.idxCmpQuery = '';
+  openSheet(indexCompareSheet);
+  try {
+    const qs = new URLSearchParams({ a: kA, b: kB });
+    const [cmpRes, listRes] = await Promise.all([
+      api(`/api/indices/compare?${qs}`),
+      local.indices?.length ? Promise.resolve(null) : api('/api/indices').catch(() => null),
+    ]);
+    if (reqId !== mIdxCmpReqId) return;
+    if (listRes?.indices) {
+      local.indices = listRes.indices;
+      local.indicesCadence = listRes.cadence || local.indicesCadence;
+    }
+    local.idxCmpData = cmpRes;
+  } catch (e) {
+    if (reqId !== mIdxCmpReqId) return;
+    local.idxCmpErr = e.message;
+  } finally {
+    if (reqId === mIdxCmpReqId) {
+      local.idxCmpLoading = false;
+      if (sheetOpen()) refreshSheet();
+    }
+  }
+}
+
+function mIdxCmpOptions(selectedKey, fallbackLabel) {
+  const list = local.indices || [];
+  const hasSel = list.some((x) => x.key === selectedKey);
+  const opts = hasSel || !selectedKey ? list : [{ key: selectedKey, label: fallbackLabel || selectedKey }, ...list];
+  return opts.map((ix) => `<option value="${esc(ix.key)}"${ix.key === selectedKey ? ' selected' : ''}>${esc(ix.label)}</option>`).join('');
+}
+
+function mRenderIdxCmpRows(c) {
+  const tab = local.idxCmpTab;
+  const isCompany = tab === 'companies' || tab === 'onlyA' || tab === 'onlyB';
+  const raw = tab === 'onlyA'
+    ? c.onlyACompanies || []
+    : tab === 'onlyB'
+      ? c.onlyBCompanies || []
+      : tab === 'country'
+        ? c.byCountry || []
+        : tab === 'zone'
+          ? c.byZone || []
+          : tab === 'sector'
+            ? c.bySector || []
+            : c.companies || [];
+  const q = (local.idxCmpQuery || '').trim().toLowerCase();
+  const rows = raw
+    .map((r) => {
+      const display = isCompany ? r.company : tab === 'sector' ? labelSector(r.label) : labelCountry(r.label);
+      const sub = isCompany
+        ? [r.tickers?.[0], r.country && r.country !== M_IDX_UNKNOWN ? labelCountry(r.country) : '', r.sector && r.sector !== M_IDX_UNKNOWN ? labelSector(r.sector) : '']
+            .filter(Boolean)
+            .join(' · ')
+        : '';
+      return {
+        display,
+        sub,
+        aPct: Number(r.aPct) || 0,
+        bPct: Number(r.bPct) || 0,
+        diffPct: Number(r.diffPct) || 0,
+        qText: `${display} ${sub} ${(r.tickers || []).join(' ')}`.toLowerCase(),
+      };
+    })
+    .filter((r) => (!q || r.qText.includes(q)))
+    .sort((x, y) => Math.abs(y.diffPct) - Math.abs(x.diffPct) || Math.max(y.aPct, y.bPct) - Math.max(x.aPct, x.bPct));
+
+  const shown = rows.slice(0, 80);
+  if (!shown.length) return `<p class="note">${esc(tr('No matching rows.', 'Aucun résultat.'))}</p>`;
+  return shown
+    .map((r) => {
+      const cls = r.diffPct > 0.005 ? 'pos' : r.diffPct < -0.005 ? 'neg' : '';
+      return `<div class="m-idx-cmp-item">
+        <div class="m-idx-cmp-left">
+          <b>${esc(r.display)}</b>
+          ${r.sub ? `<small>${esc(r.sub)}</small>` : ''}
+        </div>
+        <div class="m-idx-cmp-right">
+          <b class="${cls}">${esc(mPts(r.diffPct, 2))}</b>
+          <small>A ${r.aPct > 0 ? esc(pct(r.aPct, 2)) : '—'} · B ${r.bPct > 0 ? esc(pct(r.bPct, 2)) : '—'}</small>
+        </div>
+      </div>`;
+    })
+    .join('');
+}
+
+function indexCompareSheet() {
+  const c = local.idxCmpData;
+  const labelA = c?.a?.label || local.indices?.find((x) => x.key === local.idxCmpA)?.label || local.idxCmpA;
+  const labelB = c?.b?.label || local.indices?.find((x) => x.key === local.idxCmpB)?.label || local.idxCmpB;
+  const tabs = c
+    ? [
+        ['companies', `${tr('Companies', 'Sociétés')} (${(c.companies || []).length})`],
+        ['onlyA', `${tr('Only A', 'Uniq. A')} (${c.onlyA?.count || 0})`],
+        ['onlyB', `${tr('Only B', 'Uniq. B')} (${c.onlyB?.count || 0})`],
+        ['country', `${tr('Countries', 'Pays')} (${(c.byCountry || []).length})`],
+        ['zone', `${tr('Zones', 'Zones')} (${(c.byZone || []).length})`],
+        ['sector', `${tr('Sectors', 'Secteurs')} (${(c.bySector || []).length})`],
+      ]
+    : [];
+
+  let body = '';
+  if (local.idxCmpLoading) {
+    body = `<p class="note" style="margin-top:10px">${esc(tr('Comparing compositions…', 'Comparaison des compositions…'))}</p>`;
+  } else if (local.idxCmpErr) {
+    body = `<p class="errmsg" style="margin-top:10px">${esc(local.idxCmpErr)}</p>`;
+  } else if (c) {
+    const ovWidth = Math.min(100, Math.max(0, Number(c.overlapPct) || 0));
+    const chips = (c.topDifferences || [])
+      .slice(0, 6)
+      .map((d) => {
+        const lbl = d.kind === 'country' ? labelCountry(d.label) : d.kind === 'sector' ? labelSector(d.label) : d.label;
+        const cls = d.diffPct > 0 ? 'pos' : 'neg';
+        return `<span class="m-idx-diff-chip"><b>${esc(lbl)}</b><span class="${cls}">${esc(mPts(d.diffPct, 1))}</span></span>`;
+      })
+      .join('');
+    body = `<div class="bank" style="margin-top:10px">
+        <div class="srow first"><span><span class="m-idx-tag a">A</span> ${esc(c.a.label)}</span><b style="text-align:right;max-width:58%">${esc(c.a.source?.usedLabel || '—')}</b></div>
+        <div class="srow"><span>${esc(tr('Sync · lines', 'Synchro · lignes'))}</span><b>${esc(mIdxSyncText(c.a.source?.syncedAt))} · ${Number(c.a.count || 0).toLocaleString(locale())}</b></div>
+        <div class="srow"><span><span class="m-idx-tag b">B</span> ${esc(c.b.label)}</span><b style="text-align:right;max-width:58%">${esc(c.b.source?.usedLabel || '—')}</b></div>
+        <div class="srow"><span>${esc(tr('Sync · lines', 'Synchro · lignes'))}</span><b>${esc(mIdxSyncText(c.b.source?.syncedAt))} · ${Number(c.b.count || 0).toLocaleString(locale())}</b></div>
+      </div>
+      <div class="m-idx-ov-wrap">
+        <div class="m-idx-ov-head">
+          <b>${esc(tr('Overlap', 'Chevauchement'))} ${esc(pct(c.overlapPct, 1))}</b>
+          <span class="note" style="margin:0">${esc(tr('Active share', 'Part active'))} ${esc(pct(c.activeSharePct, 1))}</span>
+        </div>
+        <div class="m-idx-ov-bar"><div class="m-idx-ov-fill" style="width:${ovWidth.toFixed(2)}%"></div></div>
+      </div>
+      <div class="m-idx-cmp-kpis">
+        <div class="m-idx-cmp-kpi"><span>${esc(tr('Overlap', 'Chevauchement'))}</span><b>${esc(pct(c.overlapPct, 1))}</b><small>${esc(tr('Divergence', 'Divergence'))} ${esc(pct(c.activeSharePct, 1))}</small></div>
+        <div class="m-idx-cmp-kpi"><span>${esc(tr('Common', 'Communes'))}</span><b>${Number(c.common || 0).toLocaleString(locale())}</b><small>${esc(`${pct(c.aInB, 0)} A · ${pct(c.bInA, 0)} B`)}</small></div>
+        <div class="m-idx-cmp-kpi"><span>${esc(tr('Only A', 'Uniq. A'))}</span><b>${Number(c.onlyA?.count || 0).toLocaleString(locale())}</b><small>${esc(pct(c.onlyA?.pct || 0, 1))}</small></div>
+        <div class="m-idx-cmp-kpi"><span>${esc(tr('Only B', 'Uniq. B'))}</span><b>${Number(c.onlyB?.count || 0).toLocaleString(locale())}</b><small>${esc(pct(c.onlyB?.pct || 0, 1))}</small></div>
+      </div>
+      ${chips ? `<h3 class="sub-h">${esc(tr('Top differences (A − B)', 'Principales différences (A − B)'))}</h3><div class="m-idx-diff-chips">${chips}</div>` : ''}
+      <div class="m-idx-cmp-tabs">${tabs.map(([id, lbl]) => `<button type="button" class="m-idx-cmp-tab${local.idxCmpTab === id ? ' on' : ''}" data-m-idx-cmptab="${id}">${esc(lbl)}</button>`).join('')}</div>
+      <input type="search" id="m-idx-cmp-search" class="m-idx-cmp-search" value="${esc(local.idxCmpQuery)}" placeholder="${esc(tr('Filter…', 'Filtrer…'))}" autocomplete="off">
+      <div class="m-idx-cmp-list" id="m-idx-cmp-list">${mRenderIdxCmpRows(c)}</div>`;
+  }
+
+  return `<button type="button" class="m-idx-back" data-m-idx-back>← ${esc(tr('All indices', 'Tous les indices'))}</button>
+    <h3>${esc(tr('Compare indices', 'Comparer deux indices'))}</h3>
+    <div class="m-idx-cmp-pick">
+      <div class="m-idx-cmp-row">
+        <span class="m-idx-tag a">A</span>
+        <select id="m-idx-cmp-a" aria-label="${esc(tr('Index A', 'Indice A'))}">${mIdxCmpOptions(local.idxCmpA, labelA)}</select>
+      </div>
+      <div class="m-idx-cmp-row">
+        <span class="m-idx-tag b">B</span>
+        <select id="m-idx-cmp-b" aria-label="${esc(tr('Index B', 'Indice B'))}">${mIdxCmpOptions(local.idxCmpB, labelB)}</select>
+      </div>
+      <button type="button" class="btn block" data-m-idx-cmp-swap>⇄ ${esc(tr('Swap A ↔ B', 'Inverser A ↔ B'))}</button>
+    </div>
+    ${body}`;
 }
 
 function indexDetailSheet() {
@@ -1127,6 +1314,7 @@ function indexDetailSheet() {
       <button type="button" class="btn primary" data-m-idx-sync ${busy}>${esc(local.idxSyncing ? tr('Syncing…', 'Synchro…') : tr('↻ Synchronize', '↻ Synchroniser'))}</button>
       ${reb.canWatch ? `<button type="button" class="btn" data-m-idx-watch ${busy}>${esc(reb.watched ? t('rebalancesRemove') : t('rebalancesAddBtn'))}</button>` : ''}
     </div>
+    <button type="button" class="btn block" style="margin-top:6px" data-m-idx-compare="${esc(d.key)}">⇄ ${esc(tr('Compare with another index', 'Comparer avec un autre indice'))}</button>
     ${donutsHtml}
     <h3 class="sub-h">${esc(tr('Rebalance history', 'Rebalancements'))}</h3>
     <p class="note">${esc(
@@ -1251,8 +1439,21 @@ document.addEventListener('click', (e) => {
     if (el.dataset.rgOpen === 'profiles') local.profilesErr = '';
     return openSheet(SHEETS[el.dataset.rgOpen]);
   }
-  // Index Data & per-index detail sheet actions
+  // Index Data, per-index detail & comparator sheet actions
   if (el.dataset.mIdxOpen) return openMobileIndexDetail(el.dataset.mIdxOpen);
+  if (el.hasAttribute('data-m-idx-compare')) {
+    const preA = el.dataset.mIdxCompare || '';
+    const items = local.indices || [];
+    const defA = preA || (items.some((x) => x.key === 'msci_world') ? 'msci_world' : items[0]?.key || 'msci_world');
+    return openMobileIndexCompare(defA, mDefaultCompareOther(defA));
+  }
+  if (el.hasAttribute('data-m-idx-cmp-swap')) {
+    return openMobileIndexCompare(local.idxCmpB, local.idxCmpA);
+  }
+  if (el.dataset.mIdxCmptab) {
+    local.idxCmpTab = el.dataset.mIdxCmptab;
+    return refreshSheet();
+  }
   if (el.hasAttribute('data-m-idx-back')) {
     local.idxKey = null;
     loadMobileIndices();
@@ -1772,6 +1973,16 @@ document.addEventListener('change', (e) => {
     if (f === 'kind' || f === 'opened' || f === 'logo' || f === 'broker') refreshSheet();
     return;
   }
+  if (el.id === 'm-idx-cmp-a') {
+    const nextA = el.value;
+    const nextB = nextA === local.idxCmpB ? local.idxCmpA : local.idxCmpB;
+    return openMobileIndexCompare(nextA, nextB);
+  }
+  if (el.id === 'm-idx-cmp-b') {
+    const nextB = el.value;
+    const nextA = nextB === local.idxCmpA ? local.idxCmpB : local.idxCmpA;
+    return openMobileIndexCompare(nextA, nextB);
+  }
   if (el.dataset?.lensFilter && el.dataset.lensFilter !== 'query' && el.closest?.('#m-idx-donuts')) {
     local.idxFilter[el.dataset.lensFilter] = el.value;
     refreshSheet();
@@ -1779,6 +1990,12 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'm-idx-cmp-search') {
+    local.idxCmpQuery = e.target.value;
+    const listEl = $('#m-idx-cmp-list');
+    if (listEl && local.idxCmpData) listEl.innerHTML = mRenderIdxCmpRows(local.idxCmpData);
+    return;
+  }
   if (e.target.dataset?.lensFilter !== 'query' || !e.target.closest?.('#m-idx-donuts')) return;
   const cur = mBuildIdxCur(local.idxDetail?.composition);
   if (!cur) return;

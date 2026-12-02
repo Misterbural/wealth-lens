@@ -2149,7 +2149,7 @@ test('Wealth Lens : Backtest unhydrated state shows 1-click import UI and auto-r
       page.on('pageerror', (e) => errs.push(e.message));
       try {
         await page.goto(`${bBase}/`);
-        await page.waitForSelector('#tabs [data-group="avenir"]', { state: 'visible', timeout: 10000 });
+        await page.waitForSelector('#hero-total', { state: 'visible', timeout: 10000 });
         await page.click('#tabs [data-group="avenir"]');
         await page.waitForSelector('#subtabs [data-tab="backtest"]', { state: 'visible', timeout: 10000 });
         await page.click('#subtabs [data-tab="backtest"]');
@@ -2475,7 +2475,7 @@ test('Wealth Lens : Mobile-browser app download banner (Android APK, iOS PWA + e
   }
 });
 
-test('Wealth Lens : Settings Index Data list and openable per-index page (source, sync date, composition donuts, rebalances) on Desktop & Mobile', async () => {
+test('Wealth Lens : Settings Index Data list, openable per-index page, and two-index comparator on Desktop & Mobile', async () => {
   const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-idx-e2e-'));
   writeSyntheticBacktest(path.join(testDir, 'backtest'));
   const dbPath = path.join(testDir, 'wealth-lens.db');
@@ -2496,11 +2496,23 @@ test('Wealth Lens : Settings Index Data list and openable per-index page (source
     { name: 'PALANTIR TECHNOLOGIES', weight: 10, country: 'United States', sector: 'Information Technology' },
     { name: 'BROADCOM INC', weight: 8, country: 'United States', sector: 'Information Technology' },
   ];
+  const sp500Holdings = [
+    { name: 'NVIDIA CORPORATION', weight: 35, country: 'United States', sector: 'Information Technology' },
+    { name: 'APPLE INC.', weight: 25, country: 'United States', sector: 'Information Technology' },
+    { name: 'MICROSOFT CORPORATION', weight: 20, country: 'United States', sector: 'Information Technology' },
+    { name: 'BERKSHIRE HATHAWAY', weight: 12, country: 'United States', sector: 'Financials' },
+    { name: 'BROADCOM INC', weight: 8, country: 'United States', sector: 'Information Technology' },
+  ];
   let liveHoldings = holdingsAfter;
+  const fetchRawBySpec = async (spec) => {
+    const tag = `${spec?.label || ''} ${spec?.url || ''}`;
+    if (/IVV|S&P 500|239726/i.test(tag)) return sp500Holdings;
+    return liveHoldings;
+  };
   const idxServer = createAppServer({
     patrimoineDb: dbPath,
     dataDir: testDir,
-    rebalanceFetchRaw: async () => liveHoldings,
+    rebalanceFetchRaw: fetchRawBySpec,
     updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } },
   });
   await new Promise((r) => idxServer.listen(0, '127.0.0.1', r));
@@ -2510,14 +2522,14 @@ test('Wealth Lens : Settings Index Data list and openable per-index page (source
     const { openStore } = await import('../../src/patrimoine-store.js');
     const { openRebalances } = await import('../../src/rebalances.js');
     const seedStore = await openStore(dbPath);
-    const seedReb = openRebalances(seedStore, { fetchRawFn: async () => liveHoldings });
+    const seedReb = openRebalances(seedStore, { fetchRawFn: fetchRawBySpec });
     liveHoldings = holdingsBefore;
     await seedReb.checkAll({ onlyKey: 'msci_world', now: new Date('2026-10-01T07:00:00Z') });
     liveHoldings = holdingsAfter;
     await seedReb.checkAll({ onlyKey: 'msci_world', now: new Date('2026-10-15T07:00:00Z') });
     seedStore.close();
 
-    // 1. Desktop (1440x900): Settings > Index Data card -> open dedicated MSCI World page -> direct URL -> back to Settings.
+    // 1. Desktop (1440x900): Settings > Index Data card -> MSCI World page -> Comparator -> direct URL -> back to Settings.
     {
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', locale: 'en-US' });
       await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
@@ -2532,6 +2544,7 @@ test('Wealth Lens : Settings Index Data list and openable per-index page (source
         assert.match(listTxt, /MSCI World/);
         assert.match(listTxt, /S&P 500/);
         assert.match(listTxt, /Nasdaq-100/);
+        assert.ok(await page.locator('#idx-open-compare').isVisible(), 'Desktop Settings should expose Compare two indices button');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Desktop Settings Index Data list must have 0px overflow');
 
         // Click MSCI World to open its dedicated page.
@@ -2559,6 +2572,38 @@ test('Wealth Lens : Settings Index Data list and openable per-index page (source
         await page.waitForSelector('#idx-lens-donuts [data-lens-geo="zone"][aria-pressed="true"]');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Desktop per-index page must have 0px overflow');
 
+        // Open Index Comparator directly from MSCI World detail page (defaults to MSCI World vs S&P 500 -> 80.0% overlap).
+        await page.click('#idx-compare-from');
+        await page.waitForSelector('#idx-cmp-tbody tr', { state: 'visible', timeout: 10000 });
+        assert.match(page.url(), /compare=msci_world(%2C|,)sp500/);
+        const cmpTxt = await page.locator('#index-detail-page').innerText();
+        assert.match(cmpTxt, /80\.0%/);
+        assert.match(cmpTxt, /ASML/i);
+        assert.match(cmpTxt, /Berkshire/i);
+        assert.doesNotMatch(cmpTxt, /undefined|NaN|\[object/);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Desktop index comparator must have 0px overflow');
+
+        // Live search filters rows in place without losing input focus.
+        await page.focus('#idx-cmp-search');
+        await page.fill('#idx-cmp-search', 'Berkshire');
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'idx-cmp-search', 'Search input must keep focus while filtering');
+        const filteredRows = await page.locator('#idx-cmp-tbody tr').count();
+        assert.equal(filteredRows, 1);
+
+        // Switch tabs (Countries) and swap A <-> B.
+        await page.click('[data-idx-cmptab="country"]');
+        await page.fill('#idx-cmp-search', '');
+        const countryTxt = await page.locator('#idx-cmp-tbody').innerText();
+        assert.match(countryTxt, /Netherlands|United States/i);
+        await page.click('#idx-cmp-swap');
+        await page.waitForFunction(() => document.querySelector('#idx-cmp-a')?.value === 'sp500', { timeout: 10000 });
+        assert.equal(await page.inputValue('#idx-cmp-b'), 'msci_world');
+
+        // Direct bookmark URL opens straight to comparator.
+        await page.goto(`${idxBase}/?onglet=reglages&compare=msci_world,sp500`);
+        await page.waitForSelector('#idx-cmp-tbody tr', { state: 'visible', timeout: 10000 });
+        assert.match(await page.locator('#index-detail-page').innerText(), /80\.0%/);
+
         // Direct bookmark URL opens straight to MSCI World page.
         await page.goto(`${idxBase}/?onglet=reglages&indice=msci_world`);
         await page.waitForSelector('#index-detail-page #idx-lens-company', { state: 'visible', timeout: 10000 });
@@ -2566,14 +2611,14 @@ test('Wealth Lens : Settings Index Data list and openable per-index page (source
         // Back button returns to Settings.
         await page.click('#idx-back');
         await page.waitForSelector('#indices-section .idx-card', { state: 'visible', timeout: 10000 });
-        assert.doesNotMatch(page.url(), /indice=/);
+        assert.doesNotMatch(page.url(), /indice=|compare=/);
         assert.deepEqual(errs, []);
       } finally {
         await ctx.close();
       }
     }
 
-    // 2. Mobile (390x844): /app#reglages -> Index Data sheet -> MSCI World detail sheet with donuts & rebalances.
+    // 2. Mobile (390x844): /app#reglages -> Index Data sheet -> MSCI World detail sheet -> Index Comparator sheet.
     {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US' });
       await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
@@ -2599,6 +2644,20 @@ test('Wealth Lens : Settings Index Data list and openable per-index page (source
           assert.ok(box && box.width > 80 && box.height > 80, `Mobile index donut #${cid} should be rendered`);
         }
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Mobile index detail sheet must have 0px overflow');
+
+        // Open Mobile Index Comparator from MSCI World detail sheet.
+        await page.click('[data-m-idx-compare="msci_world"]');
+        await page.waitForSelector('#m-idx-cmp-list .m-idx-cmp-item', { state: 'visible', timeout: 10000 });
+        const mCmpTxt = await page.locator('.sheet').innerText();
+        assert.match(mCmpTxt, /80\.0%/);
+        assert.match(mCmpTxt, /ASML/i);
+        assert.match(mCmpTxt, /Berkshire/i);
+        assert.doesNotMatch(mCmpTxt, /undefined|NaN|\[object/);
+        await page.click('[data-m-idx-cmptab="country"]');
+        assert.match(await page.locator('#m-idx-cmp-list').innerText(), /Netherlands|United States/i);
+        await page.click('[data-m-idx-cmp-swap]');
+        await page.waitForFunction(() => document.querySelector('#m-idx-cmp-a')?.value === 'sp500', { timeout: 10000 });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Mobile index comparator sheet must have 0px overflow');
         assert.deepEqual(errs, []);
       } finally {
         await ctx.close();

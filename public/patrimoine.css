@@ -1097,7 +1097,7 @@ p .link-btn { padding: 0; font-size: inherit; }
 .reb-bar { height: 6px; border-radius: 3px; background: var(--accent); opacity: 0.75; }
 
 /* Settings > Index Data card & openable per-index page */
-#tab-reglages.idx-detail-open > .card { display: none; }
+#tab-reglages.idx-detail-open > :not(#index-detail-page) { display: none; }
 .idx-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .idx-list-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .idx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
@@ -1130,6 +1130,43 @@ p .link-btn { padding: 0; font-size: inherit; }
 .idx-reb-detail { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
 .idx-reb-detail-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .idx-reb-detail-head h3 { margin: 0; }
+
+/* Settings > Index Comparator */
+.idx-cmp-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 14px; }
+.idx-cmp-field { display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0; margin: 0; }
+.idx-cmp-field select { flex: 1; min-width: 0; width: 100%; }
+.idx-cmp-swap { flex: none; padding: 7px 12px; font-weight: 700; }
+.idx-cmp-tag { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; font-size: 0.76rem; font-weight: 700; flex: none; color: #fff; }
+.idx-cmp-tag.a { background: var(--accent); color: var(--accent-ink); }
+.idx-cmp-tag.b { background: #0d9488; color: #ffffff; }
+.idx-cmp-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.idx-cmp-src-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); min-width: 0; }
+.idx-cmp-src-card.a { border-left: 3px solid var(--accent); }
+.idx-cmp-src-card.b { border-left: 3px solid #0d9488; }
+.idx-cmp-src-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
+.idx-cmp-src-meta { overflow-wrap: anywhere; }
+.idx-overlap-wrap { margin-top: 14px; }
+.idx-overlap-labels { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.idx-overlap-bar { height: 10px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; }
+.idx-overlap-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), #0d9488); transition: width 0.25s ease; }
+.idx-diff-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.idx-diff-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.idx-diff-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); font-size: 0.81rem; }
+.idx-diff-kind { font-size: 0.72rem; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.03em; }
+.idx-cmp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 10px 0 12px; }
+.idx-cmp-tools input[type="search"] { flex: 1 1 220px; min-width: 0; }
+.idx-cmp-sort { display: inline-flex; align-items: center; gap: 6px; }
+.idx-cmp-sort .active { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.idx-cmp-table { width: 100%; border-collapse: collapse; }
+.idx-cmp-name { font-weight: 550; }
+.idx-cmp-bar-a, .idx-cmp-bar-b { display: inline-block; height: 6px; border-radius: 3px; opacity: 0.82; max-width: 72px; }
+.idx-cmp-bar-a { background: var(--accent); }
+.idx-cmp-bar-b { background: #0d9488; }
+@media (max-width: 760px) {
+  .idx-cmp-bar { grid-template-columns: 1fr; }
+  .idx-cmp-swap { justify-self: start; }
+  .idx-cmp-sources { grid-template-columns: 1fr; }
+}
 
 
 /* Desktop Backtest subtab */

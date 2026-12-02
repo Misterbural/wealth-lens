@@ -4,7 +4,9 @@
 import path from 'node:path';
 
 import { loadCatalog } from './catalog.js';
-import { cleanHoldings } from './normalize.js';
+import { compare, groupDiff, topDifferences, UNKNOWN } from './compare-model.js';
+import { economicZoneOfCountry } from './countries.js';
+import { cleanHoldings, companyKey } from './normalize.js';
 import { buildReference, computeBreakdown, groupBy, needsEnrichment } from './portfolio.js';
 import { prioritizeRebalanceSources } from './rebalances.js';
 import { loadSnapshot } from './reference.js';
@@ -613,6 +615,83 @@ export function openIndicesData(
       const refreshed = await buildEntriesMap();
       const freshEntry = refreshed.entries.get(k) || entry;
       return formatDetail(freshEntry, state, { cadence: refreshed.cadence, syncError, rebalanceCheck });
+    },
+
+    /** Compare two indices (catalog, active fund, or custom ETF) using cached/live compositions. */
+    async compareIndices(keyA, keyB) {
+      const kA = String(keyA || '').trim();
+      const kB = String(keyB || '').trim();
+      if (!kA || !kB) throw new Error('Select two indices to compare.');
+      if (kA === kB) throw new Error('Select two distinct indices to compare.');
+
+      const [aDetail, bDetail] = await Promise.all([
+        this.getIndex(kA, { fetchIfMissing: true }),
+        this.getIndex(kB, { fetchIfMissing: true }),
+      ]);
+      if (!aDetail.composition?.companies?.length) {
+        throw new Error(`${aDetail.label}: ${aDetail.syncError || 'composition unavailable'}`);
+      }
+      if (!bDetail.composition?.companies?.length) {
+        throw new Error(`${bDetail.label}: ${bDetail.syncError || 'composition unavailable'}`);
+      }
+
+      const merged = new Map();
+      const addSide = (rows, slot) => {
+        for (const c of rows) {
+          const id = companyKey(c.company) || String(c.company || '').toUpperCase();
+          if (!id) continue;
+          let rec = merged.get(id);
+          if (!rec) {
+            rec = {
+              company: c.company,
+              country: c.country || null,
+              sector: c.sector || null,
+              zone: null,
+              tickers: c.tickers || [],
+              w: [0, 0],
+            };
+            merged.set(id, rec);
+          } else {
+            if (!rec.country && c.country) rec.country = c.country;
+            if (!rec.sector && c.sector) rec.sector = c.sector;
+            if (!rec.tickers.length && c.tickers?.length) rec.tickers = c.tickers;
+          }
+          rec.w[slot] += Number(c.pct) || 0;
+        }
+      };
+      addSide(aDetail.composition.companies, 0);
+      addSide(bDetail.composition.companies, 1);
+
+      for (const rec of merged.values()) {
+        rec.zone = rec.country && rec.country !== UNKNOWN ? economicZoneOfCountry(rec.country) || UNKNOWN : UNKNOWN;
+      }
+
+      const model = {
+        funds: [
+          { key: aDetail.key, label: aDetail.label },
+          { key: bDetail.key, label: bDetail.label },
+        ],
+        companies: [...merged.values()],
+      };
+      const cmp = compare(model, { a: [100, 0], b: [0, 100] }, { a: aDetail.label, b: bDetail.label });
+      return {
+        a: { key: aDetail.key, label: aDetail.label, count: cmp.a.count, source: aDetail.source },
+        b: { key: bDetail.key, label: bDetail.label, count: cmp.b.count, source: bDetail.source },
+        overlapPct: cmp.overlapPct,
+        activeSharePct: Math.max(0, 100 - cmp.overlapPct),
+        common: cmp.common,
+        aInB: cmp.aInB,
+        bInA: cmp.bInA,
+        onlyA: cmp.onlyA,
+        onlyB: cmp.onlyB,
+        topDifferences: topDifferences(cmp, { kinds: ['country', 'sector', 'company'], minPct: 0.15 }).slice(0, 12),
+        companies: cmp.companies,
+        onlyACompanies: cmp.companies.filter((c) => c.aPct > 0 && !c.bPct).sort((x, y) => y.aPct - x.aPct),
+        onlyBCompanies: cmp.companies.filter((c) => c.bPct > 0 && !c.aPct).sort((x, y) => y.bPct - x.bPct),
+        byCountry: cmp.byCountry,
+        byZone: groupDiff(cmp.companies, 'zone'),
+        bySector: cmp.bySector,
+      };
     },
   };
 }

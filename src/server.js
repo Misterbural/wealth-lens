@@ -1194,6 +1194,9 @@ export function createAppServer({
       }
       if (req.method === 'GET' && url.pathname === '/api/catalog') return send(res, 200, apiCatalog());
       if (req.method === 'GET' && url.pathname === '/api/indices') return send(res, 200, await (await getIndicesData()).listIndices());
+      if (req.method === 'GET' && url.pathname === '/api/indices/compare') {
+        return send(res, 200, await (await getIndicesData()).compareIndices(url.searchParams.get('a'), url.searchParams.get('b')));
+      }
       {
         const mIdx = /^\/api\/indices\/([^/]+?)(?:\/(sync))?$/.exec(url.pathname);
         if (mIdx) {
