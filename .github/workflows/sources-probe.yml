@@ -2,7 +2,7 @@ name: ETF sources probe (temporary)
 on:
   push:
     branches: [claude/project-thread-l9qtyo]
-    paths: ['.github/probe/**', '.github/workflows/sources-probe.yml']
+    paths: ['.github/probe/**', '.github/workflows/sources-probe.yml', 'src/**', 'catalog.yaml']
 jobs:
   probe:
     runs-on: ubuntu-latest
@@ -11,4 +11,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm ci
       - run: node .github/probe/probe-amundi.mjs

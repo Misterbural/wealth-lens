@@ -8,7 +8,9 @@
 #    (name + weight only, and it can lag live rebalances by months).
 # 2. No iShares source: iShares refuses requests coming from servers/VPS (HTTP 403,
 #    datacenter IP ranges are blocked by its anti-bot protection). Use physical ETFs whose
-#    providers answer from servers: Xtrackers (DWS) and SPDR (State Street). The Invesco API
+#    providers answer from servers: Xtrackers (DWS), SPDR (State Street) and Amundi's product
+#    API (physical funds only: Amundi's Nasdaq-100 ETFs are synthetic, their holdings are a
+#    substitute basket, not the index). The Invesco API
 #    often refuses servers too (HTTP 406), so it only comes as a fallback; Slickcharts (HTTP 403)
 #    and the Nasdaq weighting service (empty answers) were dropped for the same reason.
 #    The "Add an index" form warns against iShares links.
@@ -21,6 +23,7 @@
 #    A default index can be hidden from the list and added back.
 #
 #   type: http    Public file: physical ETF daily holdings (CSV / XLSX / JSON) or official PDF (Euronext).
+#                 With `body`, the body is sent as JSON with POST (Amundi product API).
 #   type: msci    Public MSCI constituents tool (last-resort fallback; may lag live rebalances).
 #   type: nasdaq  Official weights published by Nasdaq Global Indexes.
 #   type: report  Active fund reconstructed from monthly manager reports (YAML files in `dir`).
@@ -129,6 +132,16 @@ indices:
       - type: http
         label: Xtrackers EURO STOXX 50 UCITS ETF 1C (XESC, daily holdings)
         url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/LU0380865021/
+      - type: http
+        label: Amundi EURO STOXX 50 II UCITS ETF (physical, holdings)
+        # Amundi product API (POST, JSON). The #ISIN only keeps each source's address distinct.
+        url: https://www.amundietf.fr/mapi/ProductAPI/getProductsData#FR0007054358
+        body:
+          context: { countryCode: FRA, languageCode: fr, userProfileName: INSTIT }
+          productIds: [FR0007054358]
+          productType: PRODUCT
+          composition:
+            compositionFields: [date, type, bbg, isin, name, weight, quantity, currency, sector, countryOfRisk]
 
   stoxx_europe_600:
     label: STOXX Europe 600
@@ -137,6 +150,16 @@ indices:
       - type: http
         label: Xtrackers STOXX Europe 600 UCITS ETF 1C (XSX6, daily holdings)
         url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/LU0328475792/
+      - type: http
+        label: Amundi Core STOXX Europe 600 UCITS ETF (physical, holdings)
+        # Amundi product API (POST, JSON). The #ISIN only keeps each source's address distinct.
+        url: https://www.amundietf.fr/mapi/ProductAPI/getProductsData#LU0908500753
+        body:
+          context: { countryCode: FRA, languageCode: fr, userProfileName: INSTIT }
+          productIds: [LU0908500753]
+          productType: PRODUCT
+          composition:
+            compositionFields: [date, type, bbg, isin, name, weight, quantity, currency, sector, countryOfRisk]
 
   # ---------------------------------------------------------------- active funds
   independance_europe_small:

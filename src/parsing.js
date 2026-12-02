@@ -29,7 +29,7 @@ const EXACT = {
   sector: ['sector', 'gics sector', 'gicssector', 'sector classification', 'industry', 'industry classification', 'secteur'],
   country: ['country', 'location', 'country of risk', 'countryname', 'country name', 'pays'],
   currency: ['currency', 'local currency', 'trading currency', 'market currency', 'currency code', 'devise'],
-  assetClass: ['asset class', 'assetclass', 'asset_class', 'security type', 'type of security'],
+  assetClass: ['asset class', 'assetclass', 'asset_class', 'security type', 'type of security', 'type'],
   name: [
     'name', 'security name', 'security_name', 'securityname', 'company', 'company name',
     'constituent', 'constituent name', 'constituentname', 'security', 'holding', 'holding name',
@@ -389,10 +389,27 @@ function* dictLists(node) {
   }
 }
 
+const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Remonte d'un niveau les champs d'un sous-objet (Amundi :
+ * { compositionCharacteristics: { name, isin, sector, countryOfRisk, … }, weight }).
+ */
+function flattenItem(item) {
+  const out = {};
+  for (const [k, v] of Object.entries(item)) if (!isPlainObject(v)) out[k] = v;
+  for (const v of Object.values(item)) {
+    if (!isPlainObject(v)) continue;
+    for (const [k2, v2] of Object.entries(v)) if (!(k2 in out) && !isPlainObject(v2) && !Array.isArray(v2)) out[k2] = v2;
+  }
+  return out;
+}
+
 /** Cherche dans un JSON quelconque la plus longue liste d'objets ayant un nom et un poids. */
 export function parseJson(obj) {
   let best = null;
-  for (const list of dictLists(obj)) {
+  for (const raw of dictLists(obj)) {
+    const list = raw.map(flattenItem);
     const keys = [...new Set(list.slice(0, 50).flatMap((item) => Object.keys(item)))];
     const mapping = mapColumns(keys);
     if (mapping.weight === undefined || (mapping.name === undefined && mapping.ticker === undefined)) continue;
