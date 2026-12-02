@@ -40,9 +40,14 @@ CREATE INDEX IF NOT EXISTS alerts_person ON alerts (person, closed_at);
 `;
 
 const minus = (t) => t.replace(/^-/, '−');
-const fmtEur = (v) => minus(`${Math.round(v).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} €`);
-const fmtNum = (v, d = 1) => minus(Number(v).toFixed(d).replace('.', ',').replace(/,0+$/, ''));
-const fmtPct = (v, d = 1) => `${fmtNum(v, d)}\u00A0%`;
+// Textes des alertes dans la langue de l'instance (Réglages › Langue) : 'en' (défaut) ou 'fr'.
+let LANG = 'en';
+const L = (en, fr) => (LANG === 'fr' ? fr : en);
+const fmtEur = (v) => (LANG === 'fr'
+  ? minus(`${Math.round(v).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} €`)
+  : minus(`€${Math.round(v).toLocaleString('en-GB')}`).replace('€−', '−€'));
+const fmtNum = (v, d = 1) => minus(LANG === 'fr' ? Number(v).toFixed(d).replace('.', ',').replace(/,0+$/, '') : Number(v).toFixed(d).replace(/\.0+$/, ''));
+const fmtPct = (v, d = 1) => (LANG === 'fr' ? `${fmtNum(v, d)}\u00A0%` : `${fmtNum(v, d)}%`);
 const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const on = (v) => num(v) !== null && Number(v) > 0;
 const priceKey = (p) => String(p.isin || p.quoteSymbol || p.label || '').trim().toUpperCase();
@@ -54,9 +59,10 @@ const dateFr = (d) => d.split('-').reverse().join('/');
  * Email des alertes de fourchette (« rule: ») ouvertes par un passage : une cible
  * sortie de ses seuils bas / haut, donc un rééquilibrage à faire. null s'il n'y en a pas.
  */
-export function ruleAlertEmail(personName, alerts, { siteUrl = '', personId = '' } = {}) {
+export function ruleAlertEmail(personName, alerts, { siteUrl = '', personId = '', lang = null } = {}) {
   const rules = alerts.filter((a) => String(a.key || '').startsWith('rule:'));
   if (!rules.length) return null;
+  if (lang === 'en') return ruleAlertEmailEn(personName, rules, siteUrl, personId);
   const e = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const subject = `${personName} : rééquilibrage à faire (${rules.map((a) => a.title).join(', ')})`;
   const link = siteUrl ? `${siteUrl.replace(/\/$/, '')}/patrimoine${personId ? `?p=${encodeURIComponent(personId)}` : ''}` : '';
@@ -67,6 +73,20 @@ export function ruleAlertEmail(personName, alerts, { siteUrl = '', personId = ''
 ${rules.map((a) => `<div style="border-left:3px solid #dc2626;padding:4px 0 4px 12px;margin:0 0 12px"><div style="font-weight:600">${e(a.title)}</div><div style="font-size:14px;color:#4b5563;margin-top:2px">${e(a.text)}</div></div>`).join('\n')}
 ${link ? `<p style="font-size:14px"><a href="${e(link)}">Ouvrir le suivi</a></p>` : ''}
 <p style="font-size:12px;color:#6b7280">Un seul email à l’ouverture de l’alerte, tant que la cible reste hors de sa fourchette. Réglable dans Réglages › Alertes.</p></div>`;
+  return { subject, text, html };
+}
+
+function ruleAlertEmailEn(personName, rules, siteUrl, personId) {
+  const e = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const subject = `${personName}: rebalancing needed (${rules.map((a) => a.title).join(', ')})`;
+  const link = siteUrl ? `${siteUrl.replace(/\/$/, '')}/patrimoine${personId ? `?p=${encodeURIComponent(personId)}` : ''}` : '';
+  const text = [`${personName}: ${rules.length > 1 ? 'some targets are' : 'a target is'} out of band.`, '',
+    ...rules.flatMap((a) => [`- ${a.title}`, `  ${a.text}`]), ...(link ? ['', `Open tracking: ${link}`] : [])].join('\n');
+  const html = `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;color:#1f2937">
+<h2 style="font-size:18px;margin:0 0 12px">${e(personName)}: rebalancing needed</h2>
+${rules.map((a) => `<div style="border-left:3px solid #dc2626;padding:4px 0 4px 12px;margin:0 0 12px"><div style="font-weight:600">${e(a.title)}</div><div style="font-size:14px;color:#4b5563;margin-top:2px">${e(a.text)}</div></div>`).join('\n')}
+${link ? `<p style="font-size:14px"><a href="${e(link)}">Open tracking</a></p>` : ''}
+<p style="font-size:12px;color:#6b7280">A single email when the alert opens, as long as the target stays out of band. Adjustable in Settings › Alerts.</p></div>`;
   return { subject, text, html };
 }
 
@@ -108,7 +128,8 @@ export function marketMove(positions, prevPrices) {
  * de la séance (marketMove) ou null s'il n'y a pas de séance de référence.
  * Renvoie [{ key, kind: 'state'|'event', level: 'alert'|'warn', title, text }].
  */
-export function evaluateAlerts({ positions, targets, settings, today, marks = [], move = null, idx = null }) {
+export function evaluateAlerts({ positions, targets, settings, today, marks = [], move = null, idx = null, lang = 'en' }) {
+  LANG = lang === 'fr' ? 'fr' : 'en';
   const s = alertSettings(settings);
   if (!s.enabled) return [];
   const out = [];
@@ -118,8 +139,10 @@ export function evaluateAlerts({ positions, targets, settings, today, marks = []
         key: `rule:${a.kind}:${a.name}`,
         kind: 'state',
         level: 'alert',
-        title: `${a.name} ${a.side === 'max' ? `above ${fmtPct(a.max)}` : `below ${fmtPct(a.min)}`}`,
-        text: `${fmtPct(a.pct)} (target ${fmtPct(a.targetPct)}, band ${a.min === null ? '–' : fmtPct(a.min)} to ${a.max === null ? '–' : fmtPct(a.max)}). Rebalance to target now: ${rebalanceHow(a)}.`,
+        title: `${a.name} ${a.side === 'max' ? `${L('above', 'au-dessus de')} ${fmtPct(a.max)}` : `${L('below', 'sous')} ${fmtPct(a.min)}`}`,
+        text: L(
+          `${fmtPct(a.pct)} (target ${fmtPct(a.targetPct)}, band ${a.min === null ? '–' : fmtPct(a.min)} to ${a.max === null ? '–' : fmtPct(a.max)}). Rebalance to target now: ${rebalanceHow(a, 'en')}.`,
+          `${fmtPct(a.pct)} (cible ${fmtPct(a.targetPct)}, fourchette ${a.min === null ? '–' : fmtPct(a.min)} à ${a.max === null ? '–' : fmtPct(a.max)}). Revenir à la cible maintenant : ${rebalanceHow(a, 'fr')}.`),
       });
     }
   }
@@ -134,8 +157,10 @@ export function evaluateAlerts({ positions, targets, settings, today, marks = []
           key: `drift:${kind}:${r.name}`,
           kind: 'state',
           level: 'warn',
-          title: `${r.name} ${over ? 'above' : 'below'} target`,
-          text: `${fmtPct(r.pct)} vs ${fmtPct(r.targetPct)} target (${fmtNum(Math.abs(r.gapPts))} pt drift, ${fmtNum(s.drift)} pt threshold). ${over ? `Trim by ~${fmtEur(-r.gap)} or direct new contributions elsewhere.` : `Top up by ~${fmtEur(r.gap)}.`}`,
+          title: L(`${r.name} ${over ? 'above' : 'below'} target`, `${r.name} ${over ? 'au-dessus de' : 'sous'} la cible`),
+          text: L(
+            `${fmtPct(r.pct)} vs ${fmtPct(r.targetPct)} target (${fmtNum(Math.abs(r.gapPts))} pt drift, ${fmtNum(s.drift)} pt threshold). ${over ? `Trim by ~${fmtEur(-r.gap)} or direct new contributions elsewhere.` : `Top up by ~${fmtEur(r.gap)}.`}`,
+            `${fmtPct(r.pct)} pour une cible de ${fmtPct(r.targetPct)} (écart de ${fmtNum(Math.abs(r.gapPts))} pt, seuil ${fmtNum(s.drift)} pt). ${over ? `Alléger d’environ ${fmtEur(-r.gap)} ou orienter les prochains apports ailleurs.` : `Renforcer d’environ ${fmtEur(r.gap)}.`}`),
         });
       }
     }
@@ -146,8 +171,10 @@ export function evaluateAlerts({ positions, targets, settings, today, marks = []
       key: `day:${today}`,
       kind: 'event',
       level: 'alert',
-      title: `Session ${dateFr(today)}: ${fmtPct(move.pct)}`,
-      text: `Portfolio lost ${fmtEur(-move.change)} in the session.${worst.length ? ` Largest contributors: ${worst.map((l) => `${l.label} (${fmtPct(l.pct)})`).join(', ')}.` : ''}`,
+      title: L(`Session ${dateFr(today)}: ${fmtPct(move.pct)}`, `Séance du ${dateFr(today)} : ${fmtPct(move.pct)}`),
+      text: L(
+        `Portfolio lost ${fmtEur(-move.change)} in the session.${worst.length ? ` Largest contributors: ${worst.map((l) => `${l.label} (${fmtPct(l.pct)})`).join(', ')}.` : ''}`,
+        `Le portefeuille a perdu ${fmtEur(-move.change)} sur la séance.${worst.length ? ` Principales baisses : ${worst.map((l) => `${l.label} (${fmtPct(l.pct)})`).join(', ')}.` : ''}`),
     });
   }
   if (move && on(s.lineDrop)) {
@@ -157,8 +184,8 @@ export function evaluateAlerts({ positions, targets, settings, today, marks = []
         key: `line:${l.label}:${today}`,
         kind: 'event',
         level: 'warn',
-        title: `${l.label}: ${fmtPct(l.pct)} today`,
-        text: `${l.envelope ? `${l.envelope} · ` : ''}${fmtEur(l.change)} on ${dateFr(today)}.`,
+        title: L(`${l.label}: ${fmtPct(l.pct)} today`, `${l.label} : ${fmtPct(l.pct)} aujourd’hui`),
+        text: `${l.envelope ? `${l.envelope} · ` : ''}${fmtEur(l.change)} ${L('on', 'le')} ${dateFr(today)}.`,
       });
     }
   }
@@ -172,8 +199,10 @@ export function evaluateAlerts({ positions, targets, settings, today, marks = []
         key: 'drawdown',
         kind: 'state',
         level: 'alert',
-        title: `${fmtPct(dd)} from peak`,
-        text: `Market drawdown of ${fmtPct(-dd)} since the peak on ${dateFr(peak.date)} (${window}-day window, excluding cashflows).`,
+        title: L(`${fmtPct(dd)} from peak`, `${fmtPct(dd)} depuis le plus haut`),
+        text: L(
+          `Market drawdown of ${fmtPct(-dd)} since the peak on ${dateFr(peak.date)} (${window}-day window, excluding cashflows).`,
+          `Baisse des marchés de ${fmtPct(-dd)} depuis le plus haut du ${dateFr(peak.date)} (fenêtre de ${window} jours, hors apports et retraits).`),
       });
     }
   }
@@ -184,8 +213,10 @@ export function evaluateAlerts({ positions, targets, settings, today, marks = []
         key: 'stale',
         kind: 'state',
         level: 'warn',
-        title: `Stale quotes (${old.length} holding${old.length > 1 ? 's' : ''})`,
-        text: `No update for more than ${s.staleDays} days: ${old.map((p) => `${p.label} (${dateFr(p.priceDate)})`).join(', ')}. Check ticker in Portfolio.`,
+        title: L(`Stale quotes (${old.length} holding${old.length > 1 ? 's' : ''})`, `Cours périmés (${old.length} ligne${old.length > 1 ? 's' : ''})`),
+        text: L(
+          `No update for more than ${s.staleDays} days: ${old.map((p) => `${p.label} (${dateFr(p.priceDate)})`).join(', ')}. Check ticker in Portfolio.`,
+          `Pas de mise à jour depuis plus de ${s.staleDays} jours : ${old.map((p) => `${p.label} (${dateFr(p.priceDate)})`).join(', ')}. Vérifier le code de cotation dans Portefeuille.`),
       });
     }
   }
@@ -238,8 +269,10 @@ export function openAlerts(store, { extra = null } = {}) {
       db.prepare('INSERT OR REPLACE INTO alert_marks (person, date, idx, total, prices) VALUES (?, ?, ?, ?, ?)')
         .run(id, today, idx, Math.round(totals(data.positions).invested * 100) / 100, JSON.stringify(prices));
     }
-    const current = evaluateAlerts({ ...data, today, marks, move, idx });
-    if (extra && alertSettings(data.settings).enabled) current.push(...extra(id, today));
+    // Langue de l'instance (null tant qu'aucun navigateur ne l'a enregistrée : alertes en anglais, comme avant).
+    const lang = store.language?.() || null;
+    const current = evaluateAlerts({ ...data, today, marks, move, idx, lang: lang || 'en' });
+    if (extra && alertSettings(data.settings).enabled) current.push(...extra(id, today, lang));
     const iso = now.toISOString();
     const open = db.prepare('SELECT * FROM alerts WHERE person = ? AND closed_at IS NULL').all(id);
     const openKeys = new Map(open.map((r) => [r.key, r]));

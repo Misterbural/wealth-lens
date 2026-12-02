@@ -489,7 +489,7 @@ function stratSheet() {
     <label class="field first">${esc(tr('Name', 'Nom'))}<input id="bt-name" name="bt-name" data-bt-f="name" value="${esc(s.name)}" maxlength="60"></label>
     <div class="field">${esc(tr('Preset', 'Modèle'))}<div class="chips">${i === 0 ? `<button type="button" class="chip pending" data-bt-target>${esc(tr('My target', 'Ma cible'))}</button>` : ''}${PRESETS.map((p) => `<button type="button" class="chip" data-bt-preset="${p.id}">${esc(p.name)}</button>`).join('')}</div></div>
     ${s.lines.map((l, j) => `<div class="bt-line" style="--c:${color(i)}">
-      <div class="bt-lh"><select id="bt-l-${j}-index" name="bt-l-${j}-index" data-bt-l="${j}" data-k="index" aria-label="Index">${opts(l.index)}</select>
+      <div class="bt-lh"><select id="bt-l-${j}-index" name="bt-l-${j}-index" data-bt-l="${j}" data-k="index" aria-label="${esc(tr('Index', 'Indice'))}">${opts(l.index)}</select>
         ${seg(`data-bt-lev="${j}" data-v`, [['1', 'x1'], ['2', 'x2'], ['3', 'x3']], String(l.leverage || 1))}
         ${s.lines.length > 1 ? `<button type="button" class="ibtn sm" data-bt-del="${j}" aria-label="${esc(t('delete'))}">✕</button>` : ''}</div>
       <div class="bt-gauge"><input id="bt-l-${j}-weight" name="bt-l-${j}-weight" type="range" min="0" max="100" step="1" value="${Number(l.weight) || 0}" data-bt-l="${j}" data-k="weight" aria-label="${esc(tr('Target weight', 'Poids cible'))}"

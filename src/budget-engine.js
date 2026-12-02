@@ -1009,7 +1009,9 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
   }
 
   /** Conditions d'alerte Budget (hausses d'abonnements confirmés > 5 % sur les 30 derniers jours). */
-  function alertConditions(person, today = parisDate()) {
+  // lang : langue de l'instance ('en' pour l'anglais, français sinon).
+  function alertConditions(person, today = parisDate(), lang = null) {
+    const en = lang === 'en';
     const settings = readSettings(person);
     if (settings?.budget?.alertPriceChange === false) return [];
     const cutoff = addDays(today, -30);
@@ -1023,8 +1025,10 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
         key: `budget:price:${r.id}:${r.priceChangedAt}`,
         kind: 'event',
         level: 'warn',
-        title: `Hausse d’abonnement : ${r.label} (+${diffPct ?? '?'} %)`,
-        text: `${r.label} est passé de ${r.previousAmount.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} € à ${r.amount.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} € le ${r.priceChangedAt.split('-').reverse().join('/')}.`,
+        title: en ? `Subscription price rise: ${r.label} (+${diffPct ?? '?'}%)` : `Hausse d’abonnement : ${r.label} (+${diffPct ?? '?'} %)`,
+        text: en
+          ? `${r.label} went from €${r.previousAmount.toLocaleString('en-GB', { minimumFractionDigits: 2 })} to €${r.amount.toLocaleString('en-GB', { minimumFractionDigits: 2 })} on ${r.priceChangedAt.split('-').reverse().join('/')}.`
+          : `${r.label} est passé de ${r.previousAmount.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} € à ${r.amount.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} € le ${r.priceChangedAt.split('-').reverse().join('/')}.`,
       });
     }
     return out;

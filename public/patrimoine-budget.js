@@ -985,7 +985,7 @@ export function initBudget(ctx) {
         <form class="inline-form" id="b-cat-form">
           <label class="grow">${esc(tr('Name', 'Nom'))} <input name="name" placeholder="${esc(tr('e.g. Sports, Childcare…', 'Ex. Sport, Garde d’enfants…'))}" required></label>
           <label>${esc(tr('Type', 'Nature'))} <select name="kind" id="b-cat-kind"><option value="expense">${esc(tr('Expense', 'Dépense'))}</option><option value="income">${esc(tr('Income', 'Revenu'))}</option><option value="transfer">${esc(tr('Transfer', 'Transfert'))}</option></select></label>
-          <label>${esc(tr('Parent (optional)', 'Parent (facultatif)'))} <select name="parentId"><option value="">${esc(tr('Top-level category', 'Catégorie principale'))}</option>${parentCats.map((p) => `<option value="${p.id}">${esc(catDisp(p))} (${p.kind})</option>`).join('')}</select></label>
+          <label>${esc(tr('Parent (optional)', 'Parent (facultatif)'))} <select name="parentId"><option value="">${esc(tr('Top-level category', 'Catégorie principale'))}</option>${parentCats.map((p) => `<option value="${p.id}">${esc(catDisp(p))} (${esc({ expense: tr('expense', 'dépense'), income: tr('income', 'revenu'), transfer: tr('transfer', 'virement') }[p.kind] || p.kind)})</option>`).join('')}</select></label>
           <label>${esc(tr('Color', 'Couleur'))} <input type="color" name="color" value="#3d3aa0" style="width:46px;height:34px;padding:2px"></label>
           <label class="chk-inline"><input type="checkbox" name="essential"> ${esc(tr('Essential', 'Essentielle'))}</label>
           <button type="submit" class="btn-secondary">${esc(tr('+ Create', '+ Créer'))}</button>

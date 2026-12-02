@@ -7,7 +7,7 @@ import { buyPriceAt, costBasis, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, 
 import { drawChart as drawPerfChart, invalidatePrices, loadedPrices, loadPrices, perfHtml, taxHtml } from '/mobile-perf.js';
 import {
   $, api, base, chev, cls, confirmTap, DAY, dayText, esc, euro, hooks, labelClass, labelScope, num, openSheet, pct, plural, pref, qty, refreshSheet, save, seg, setPref,
-  signedEuro, signedPct, srow, state, subtabs, toast, today, tr,
+  signedEuro, signedPct, srow, state, subtabs, toast, today, tr, labelMovementHelp, labelMovementType, locale,
 } from '/mobile-core.js';
 
 const GROUPS = {
@@ -245,14 +245,14 @@ function positionsHtml() {
 // ------------------------------------------------------------------ détail d'une position
 
 /** Pastille d'état de la synchro bancaire : vert à jour, orange accès bientôt expiré ou échec, rouge expiré. */
-const BANK_ISSUE = { expiring: 'Accès bientôt expiré', expired: 'Accès expiré', sync: 'En échec' };
-const bankLabel = (bank) => BANK_ISSUE[bank.issue] || (bank.state === 'alert' ? 'Arrêtée' : bank.state === 'warn' ? 'À surveiller' : 'À jour');
-const stampFr = (iso) => new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).replace(' ', ' à ');
-const bankDot = (bank) => (bank ? `<i class="sync-dot ${esc(bank.state || 'ok')}" aria-label="Synchro bancaire : ${esc(bankLabel(bank))}"></i>` : '');
+const BANK_ISSUE = () => ({ expiring: tr('Access expiring soon', 'Accès bientôt expiré'), expired: tr('Access expired', 'Accès expiré'), sync: tr('Failing', 'En échec') });
+const bankLabel = (bank) => BANK_ISSUE()[bank.issue] || (bank.state === 'alert' ? tr('Stopped', 'Arrêtée') : bank.state === 'warn' ? tr('To watch', 'À surveiller') : tr('Up to date', 'À jour'));
+const stampFr = (iso) => new Date(iso).toLocaleString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).replace(' ', tr(' ', ' à '));
+const bankDot = (bank) => (bank ? `<i class="sync-dot ${esc(bank.state || 'ok')}" aria-label="${esc(tr('Bank sync:', 'Synchro bancaire :'))} ${esc(bankLabel(bank))}"></i>` : '');
 
 function positionSheet() {
   const p = state.data.positions[local.pos];
-  if (!p) return '<p class="empty">Ligne introuvable.</p>';
+  if (!p) return `<p class="empty">${tr('Holding not found.', 'Ligne introuvable.')}</p>`;
   const b = book();
   const g = gainOf(p, b);
   const t = totals(state.data.positions);
@@ -266,52 +266,52 @@ function positionSheet() {
   const input = (field, label, value, attrs = '') => `<label class="field">${label}<input id="pf-field-${field}" name="pf-field-${field}" data-pf-field="${field}" value="${esc(value ?? '')}" ${attrs}></label>`;
   const catalog = local.catalog || [];
   return `<h3 class="with-logo">${logoHtml(lineLogo(p, state.data.accounts), p.label, 'logo lg')}${esc(p.label || tr('Untitled', 'Sans nom'))}</h3><div class="sub">${esc([p.envelope, labelClass(p.assetClass), p.pocket].filter(Boolean).join(' · '))}</div>
-    ${srow('Valeur', euro(positionValue(p), 2))}
-    ${srow('Part du patrimoine', t.total ? pct((positionValue(p) / t.total) * 100) : '—')}
-    ${isCash(p) ? '' : srow('Quantité', `${qty(p.quantity)}${tracked ? '' : ' <small class="muted">sans mouvement en parts</small>'}`)}
-    ${isCash(p) ? '' : srow('Cours', `${num(p.price) === null ? '—' : euro(p.price, Math.abs(p.price) >= 100 ? 2 : 4)}${p.priceDate ? ` <small class="${stale ? 'neg' : 'muted'}">au ${dayText(p.priceDate)}</small>` : ''}`)}
-    ${g ? srow('PRU', g.pru === null ? '—' : euro(g.pru, 2)) : ''}
-    ${g?.gain !== null && g?.gain !== undefined ? srow('Plus ou moins-value latente', `${signedEuro(g.gain)}${g.cost ? ` · ${signedPct((g.gain / g.cost) * 100)}` : ''}`, cls(g.gain)) : ''}
-    ${isCash(p) && p.pending ? `<p class="note"><b>En attente de règlement.</b> Compté dans le patrimoine en attendant ; les achats et ventes n’y touchent pas. Videz-le quand l’argent est arrivé sur un compte suivi ou a été réinvesti.</p>
-    <button type="button" class="btn block primary" data-pf-pendingclear style="margin-top:8px">Vider (${euro(positionValue(p), 2)})</button>` : ''}
-    ${bank ? `${srow('Synchro bancaire', `${bankDot(bank)}${esc(bankLabel(bank))}`)}
-    ${srow('Dernière synchro', bank.syncedAt ? stampFr(bank.syncedAt) : '—')}
-    ${bank.date ? srow('Solde au', dayText(bank.date)) : ''}
-    ${bank.validUntil ? srow('Accès valable jusqu’au', dayText(String(bank.validUntil).slice(0, 10))) : ''}
-    <p class="note">${bank.title ? `${esc(bank.title)}. ` : ''}Solde lu chez ${esc(bank.bank)}.${bank.state !== 'ok' && bank.error ? ` ${esc(bank.error)}` : ''} Pour le saisir à la main, détachez le compte dans Réglages.</p>` : ''}
+    ${srow(tr('Value', 'Valeur'), euro(positionValue(p), 2))}
+    ${srow(tr('Share of net worth', 'Part du patrimoine'), t.total ? pct((positionValue(p) / t.total) * 100) : '—')}
+    ${isCash(p) ? '' : srow(tr('Quantity', 'Quantité'), `${qty(p.quantity)}${tracked ? '' : ` <small class="muted">${tr('no unit movements', 'sans mouvement en parts')}</small>`}`)}
+    ${isCash(p) ? '' : srow(tr('Price', 'Cours'), `${num(p.price) === null ? '—' : euro(p.price, Math.abs(p.price) >= 100 ? 2 : 4)}${p.priceDate ? ` <small class="${stale ? 'neg' : 'muted'}">${tr('on', 'au')} ${dayText(p.priceDate)}</small>` : ''}`)}
+    ${g ? srow(tr('Avg. cost', 'PRU'), g.pru === null ? '—' : euro(g.pru, 2)) : ''}
+    ${g?.gain !== null && g?.gain !== undefined ? srow(tr('Unrealized gain/loss', 'Plus ou moins-value latente'), `${signedEuro(g.gain)}${g.cost ? ` · ${signedPct((g.gain / g.cost) * 100)}` : ''}`, cls(g.gain)) : ''}
+    ${isCash(p) && p.pending ? `<p class="note">${tr('<b>Pending settlement.</b> Counted in net worth meanwhile; buys and sales don’t touch it. Clear it once the money has reached a tracked account or been reinvested.', '<b>En attente de règlement.</b> Compté dans le patrimoine en attendant ; les achats et ventes n’y touchent pas. Videz-le quand l’argent est arrivé sur un compte suivi ou a été réinvesti.')}</p>
+    <button type="button" class="btn block primary" data-pf-pendingclear style="margin-top:8px">${tr('Clear', 'Vider')} (${euro(positionValue(p), 2)})</button>` : ''}
+    ${bank ? `${srow(tr('Bank sync', 'Synchro bancaire'), `${bankDot(bank)}${esc(bankLabel(bank))}`)}
+    ${srow(tr('Last sync', 'Dernière synchro'), bank.syncedAt ? stampFr(bank.syncedAt) : '—')}
+    ${bank.date ? srow(tr('Balance on', 'Solde au'), dayText(bank.date)) : ''}
+    ${bank.validUntil ? srow(tr('Access valid until', 'Accès valable jusqu’au'), dayText(String(bank.validUntil).slice(0, 10))) : ''}
+    <p class="note">${bank.title ? `${esc(bank.title)}. ` : ''}${tr('Balance read from', 'Solde lu chez')} ${esc(bank.bank)}.${bank.state !== 'ok' && bank.error ? ` ${esc(bank.error)}` : ''} ${tr('To enter it by hand, unlink the account in Settings.', 'Pour le saisir à la main, détachez le compte dans Réglages.')}</p>` : ''}
     <div class="btn-row" style="margin-top:12px">
-      ${isCash(p) ? '' : '<button type="button" class="btn primary" data-pf-posmv>+ Mouvement</button>'}
-      ${linked ? '<button type="button" class="btn" data-pf-posjournal>Ses mouvements</button>' : ''}
+      ${isCash(p) ? '' : `<button type="button" class="btn primary" data-pf-posmv>${tr('+ Movement', '+ Mouvement')}</button>`}
+      ${linked ? `<button type="button" class="btn" data-pf-posjournal>${tr('Its movements', 'Ses mouvements')}</button>` : ''}
     </div>
-    <h2>Réglages de la ligne</h2>
-    ${linked || bank ? '' : input('label', 'Support', p.label)}
-    ${linked || bank ? '' : input('envelope', 'Enveloppe', p.envelope)}
-    ${p.assetClass === 'SCPI' ? priceChangesHtml(p) : manualPrice(p) ? input('price', 'Prix (€, pas de cours public)', p.price, 'type="number" inputmode="decimal" step="any"') : ''}
-    ${!computed && !bank ? input('value', 'Valeur (€)', p.value, 'type="number" inputmode="decimal" step="any"') : ''}
-    <label class="field">Classe<select id="pf-field-assetClass" name="pf-field-assetClass" data-pf-field="assetClass">${ASSET_CLASSES.map((c) => `<option ${c === p.assetClass ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
-    ${input('pocket', 'Poche', p.pocket, 'list="pf-pockets"')}<datalist id="pf-pockets">${pockets.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
-    <div class="field">Portefeuille${seg('data-pf-scope', Object.entries(SCOPES), normalizeScope(p))}</div>
-    ${looksLikeCurrentAccount(p) || p.asSavings ? `<div class="field">Compté comme épargne (et non compte courant)${seg('data-pf-savings', [['0', 'Non'], ['1', 'Oui']], p.asSavings ? '1' : '0')}</div>` : ''}
-    ${isCash(p) && !bank ? `<div class="field">En attente de règlement (vente pas encore versée)${seg('data-pf-pending', [['0', 'Non'], ['1', 'Oui']], p.pending ? '1' : '0')}</div>` : ''}
-    ${goals.length ? `<label class="field">Objectif<select id="pf-field-goal" name="pf-field-goal" data-pf-field="goal"><option value="">—</option>${goals.map((x) => `<option value="${esc(x.key)}" ${x.key === p.goal ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
-    ${p.assetClass === 'Actions' ? `<label class="field">Indice répliqué (analyse)<select id="pf-field-indexKey" name="pf-field-indexKey" data-pf-field="indexKey"><option value="">—</option>${catalog.map((c) => `<option value="${esc(c.key)}" ${c.key === p.indexKey ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}${p.indexKey && !catalog.some((c) => c.key === p.indexKey) ? `<option selected value="${esc(p.indexKey)}">${esc(p.indexKey)}</option>` : ''}</select></label>` : ''}
-    ${p.assetClass === 'Actions' ? input('leverage', 'Levier (ex. 2 pour un ETF x2)', p.leverage, 'type="number" inputmode="decimal" step="any"') : ''}
+    <h2>${tr('Holding settings', 'Réglages de la ligne')}</h2>
+    ${linked || bank ? '' : input('label', tr('Asset', 'Support'), p.label)}
+    ${linked || bank ? '' : input('envelope', tr('Account', 'Enveloppe'), p.envelope)}
+    ${p.assetClass === 'SCPI' ? priceChangesHtml(p) : manualPrice(p) ? input('price', tr('Price (€, no public quote)', 'Prix (€, pas de cours public)'), p.price, 'type="number" inputmode="decimal" step="any"') : ''}
+    ${!computed && !bank ? input('value', tr('Value (€)', 'Valeur (€)'), p.value, 'type="number" inputmode="decimal" step="any"') : ''}
+    <label class="field">${tr('Class', 'Classe')}<select id="pf-field-assetClass" name="pf-field-assetClass" data-pf-field="assetClass">${ASSET_CLASSES.map((c) => `<option value="${esc(c)}" ${c === p.assetClass ? 'selected' : ''}>${esc(labelClass(c))}</option>`).join('')}</select></label>
+    ${input('pocket', tr('Pocket', 'Poche'), p.pocket, 'list="pf-pockets"')}<datalist id="pf-pockets">${pockets.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+    <div class="field">${tr('Portfolio', 'Portefeuille')}${seg('data-pf-scope', Object.keys(SCOPES).map((k) => [k, labelScope(k)]), normalizeScope(p))}</div>
+    ${looksLikeCurrentAccount(p) || p.asSavings ? `<div class="field">${tr('Counted as savings (not as a checking account)', 'Compté comme épargne (et non compte courant)')}${seg('data-pf-savings', [['0', tr('No', 'Non')], ['1', tr('Yes', 'Oui')]], p.asSavings ? '1' : '0')}</div>` : ''}
+    ${isCash(p) && !bank ? `<div class="field">${tr('Pending settlement (sale not paid yet)', 'En attente de règlement (vente pas encore versée)')}${seg('data-pf-pending', [['0', tr('No', 'Non')], ['1', tr('Yes', 'Oui')]], p.pending ? '1' : '0')}</div>` : ''}
+    ${goals.length ? `<label class="field">${tr('Goal', 'Objectif')}<select id="pf-field-goal" name="pf-field-goal" data-pf-field="goal"><option value="">—</option>${goals.map((x) => `<option value="${esc(x.key)}" ${x.key === p.goal ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
+    ${p.assetClass === 'Actions' ? `<label class="field">${tr('Replicated index (look-through)', 'Indice répliqué (analyse)')}<select id="pf-field-indexKey" name="pf-field-indexKey" data-pf-field="indexKey"><option value="">—</option>${catalog.map((c) => `<option value="${esc(c.key)}" ${c.key === p.indexKey ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}${p.indexKey && !catalog.some((c) => c.key === p.indexKey) ? `<option selected value="${esc(p.indexKey)}">${esc(p.indexKey)}</option>` : ''}</select></label>` : ''}
+    ${p.assetClass === 'Actions' ? input('leverage', tr('Leverage (e.g. 2 for a 2x ETF)', 'Levier (ex. 2 pour un ETF x2)'), p.leverage, 'type="number" inputmode="decimal" step="any"') : ''}
     ${linked ? '' : input('isin', 'ISIN', p.isin, 'autocapitalize="characters"')}
-    ${isCash(p) ? '' : input('quoteSymbol', 'Cotation (vide : automatique, « manuel » : jamais)', p.quoteSymbol, 'placeholder="auto"')}
-    <label class="field">Commentaire<textarea id="pf-field-comment" name="pf-field-comment" rows="2" data-pf-field="comment">${esc(p.comment || '')}</textarea></label>
-    ${tracked && num(p.quantity) > 0 ? '' : '<button type="button" class="btn block ghost" data-pf-posdel>Supprimer la ligne</button>'}`;
+    ${isCash(p) ? '' : input('quoteSymbol', tr('Quote symbol (empty: automatic, “manuel”: never)', 'Cotation (vide : automatique, « manuel » : jamais)'), p.quoteSymbol, 'placeholder="auto"')}
+    <label class="field">${tr('Comment', 'Commentaire')}<textarea id="pf-field-comment" name="pf-field-comment" rows="2" data-pf-field="comment">${esc(p.comment || '')}</textarea></label>
+    ${tracked && num(p.quantity) > 0 ? '' : `<button type="button" class="btn block ghost" data-pf-posdel>${tr('Delete the holding', 'Supprimer la ligne')}</button>`}`;
 }
 
 /** Nouvelle ligne de liquidités : rien n'est créé avant « Ajouter ». */
 function cashSheet() {
   const c = local.cash || { label: '', envelope: '', value: '' };
   const envs = [...new Set(state.data.positions.map((x) => x.envelope).filter(Boolean))].sort();
-  return `<h3>Nouvelles liquidités</h3>
-    <label class="field">Compte<input id="pf-cash-label" name="pf-cash-label" value="${esc(c.label)}" placeholder="Ex. Livret A, fonds euros"></label>
-    <label class="field">Enveloppe (facultatif)<input id="pf-cash-env" name="pf-cash-env" value="${esc(c.envelope)}" list="pf-cash-envs" placeholder="Ex. Boursorama"></label><datalist id="pf-cash-envs">${envs.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
-    <label class="field">Solde (€)<input id="pf-cash-value" name="pf-cash-value" type="number" inputmode="decimal" step="any" value="${esc(c.value)}" placeholder="0"></label>
-    <label class="field check"><input id="pf-cash-pending" name="pf-cash-pending" type="checkbox" ${c.pending ? 'checked' : ''}> En attente de règlement (produit d’une vente pas encore versé)</label>
-    <button type="button" class="btn block primary" data-pf-cashsave>Ajouter</button>`;
+  return `<h3>${tr('New cash', 'Nouvelles liquidités')}</h3>
+    <label class="field">${tr('Account name', 'Compte')}<input id="pf-cash-label" name="pf-cash-label" value="${esc(c.label)}" placeholder="${esc(tr('e.g. Livret A, euro fund', 'Ex. Livret A, fonds euros'))}"></label>
+    <label class="field">${tr('Account / bank (optional)', 'Enveloppe (facultatif)')}<input id="pf-cash-env" name="pf-cash-env" value="${esc(c.envelope)}" list="pf-cash-envs" placeholder="${esc(tr('e.g. Boursorama', 'Ex. Boursorama'))}"></label><datalist id="pf-cash-envs">${envs.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+    <label class="field">${tr('Balance (€)', 'Solde (€)')}<input id="pf-cash-value" name="pf-cash-value" type="number" inputmode="decimal" step="any" value="${esc(c.value)}" placeholder="0"></label>
+    <label class="field check"><input id="pf-cash-pending" name="pf-cash-pending" type="checkbox" ${c.pending ? 'checked' : ''}> ${tr('Pending settlement (sale proceeds not paid yet)', 'En attente de règlement (produit d’une vente pas encore versé)')}</label>
+    <button type="button" class="btn block primary" data-pf-cashsave>${tr('Add', 'Ajouter')}</button>`;
 }
 
 // ------------------------------------------------------------------ prix de part d'une SCPI
@@ -327,20 +327,20 @@ function priceChangesHtml(p) {
   const key = positionKey(p);
   if (!local.priceChanges) {
     loadPriceChanges().then(refreshSheet).catch(() => {});
-    return '<div class="field">Prix de part<p class="note">Chargement…</p></div>';
+    return `<div class="field">${tr('Unit price', 'Prix de part')}<p class="note">${tr('Loading…', 'Chargement…')}</p></div>`;
   }
   if (local.pcDraft?.key !== key) local.pcDraft = { key, list: (local.priceChanges[key] || []).map((c) => ({ ...c })) };
-  const n = (j, f, v, label) => `<label class="pc-num"><small>${label}</small><input id="pc-${j}-${f}" name="pc-${j}-${f}" type="number" inputmode="decimal" step="any" min="0" value="${v ?? ''}" placeholder="€" data-pc="${j}" data-pc-field="${f}" aria-label="Prix de ${label.toLowerCase()} (€)"></label>`;
+  const n = (j, f, v, label) => `<label class="pc-num"><small>${label}</small><input id="pc-${j}-${f}" name="pc-${j}-${f}" type="number" inputmode="decimal" step="any" min="0" value="${v ?? ''}" placeholder="€" data-pc="${j}" data-pc-field="${f}" aria-label="${esc(tr(`${label} price (€)`, `Prix de ${label.toLowerCase()} (€)`))}"></label>`;
   const rows = local.pcDraft.list.map((c, j) => `<div class="pc-row">
-      <label class="pc-num pc-date"><small>Date d’effet</small><input id="pc-${j}-date" name="pc-${j}-date" type="date" value="${esc(c.date || '')}" max="${today()}" data-pc="${j}" data-pc-field="date"></label>
-      <button type="button" class="link" data-pc-del="${j}" aria-label="Retirer ce changement">✕</button>
-      ${n(j, 'buy', c.buy, 'Souscription')}
-      ${n(j, 'price', c.price, 'Retrait')}
+      <label class="pc-num pc-date"><small>${tr('Effective date', 'Date d’effet')}</small><input id="pc-${j}-date" name="pc-${j}-date" type="date" value="${esc(c.date || '')}" max="${today()}" data-pc="${j}" data-pc-field="date"></label>
+      <button type="button" class="link" data-pc-del="${j}" aria-label="${esc(tr('Remove this change', 'Retirer ce changement'))}">✕</button>
+      ${n(j, 'buy', c.buy, tr('Subscription', 'Souscription'))}
+      ${n(j, 'price', c.price, tr('Redemption', 'Retrait'))}
     </div>`).join('');
-  return `<div class="field">Prix de part, à chaque date d’effet
-    <div class="pc-list">${rows || `<p class="note">Aucun changement saisi : la performance part du prix de vos mouvements${num(p.price) > 0 ? ` et du prix actuel (${euro(p.price, 2)})` : ''}.</p>`}</div>
-    <button type="button" class="btn block" data-pc-add>+ Ajouter un changement de prix</button>
-    <p class="note" data-pc-state>Vos parts valent le prix de retrait, vos achats comptent au prix payé : juste après un achat, la performance est négative des frais de souscription.</p></div>`;
+  return `<div class="field">${tr('Unit price, at each effective date', 'Prix de part, à chaque date d’effet')}
+    <div class="pc-list">${rows || `<p class="note">${tr('No change entered: performance starts from your movement prices', 'Aucun changement saisi : la performance part du prix de vos mouvements')}${num(p.price) > 0 ? ` ${tr('and the current price', 'et du prix actuel')} (${euro(p.price, 2)})` : ''}.</p>`}</div>
+    <button type="button" class="btn block" data-pc-add>${tr('+ Add a price change', '+ Ajouter un changement de prix')}</button>
+    <p class="note" data-pc-state>${tr('Your units are worth the redemption price and your purchases count at the price paid: right after a purchase, performance is negative by the subscription fees.', 'Vos parts valent le prix de retrait, vos achats comptent au prix payé : juste après un achat, la performance est négative des frais de souscription.')}</p></div>`;
 }
 
 let pcTimer = null;
@@ -352,7 +352,7 @@ function savePriceChanges(delay = 600) {
     const changes = draft.list.filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.date || '') && Number(c.price) > 0).map((c) => ({ date: c.date, price: Number(c.price), buy: Number(c.buy) > 0 ? Number(c.buy) : null }));
     const note = document.querySelector('.sheet [data-pc-state]');
     if (new Set(changes.map((c) => c.date)).size !== changes.length) {
-      if (note) note.textContent = 'Deux changements à la même date : gardez-en un seul.';
+      if (note) note.textContent = tr('Two changes on the same date: keep only one.', 'Deux changements à la même date : gardez-en un seul.');
       return;
     }
     try {
@@ -366,9 +366,10 @@ function savePriceChanges(delay = 600) {
         save('positions', 0);
       }
       const missing = draft.list.length - r.changes.length;
-      if (note) note.textContent = `Enregistré : ${r.changes.length} date${r.changes.length > 1 ? 's' : ''} d’effet.${missing > 0 ? ` ${missing} sans date ou sans prix de retrait.` : ''}`;
+      const pl = r.changes.length > 1 ? 's' : '';
+      if (note) note.textContent = tr(`Saved: ${r.changes.length} effective date${pl}.${missing > 0 ? ` ${missing} without a date or redemption price.` : ''}`, `Enregistré : ${r.changes.length} date${pl} d’effet.${missing > 0 ? ` ${missing} sans date ou sans prix de retrait.` : ''}`);
     } catch (err) {
-      if (note) note.textContent = `Échec de l’enregistrement : ${err.message}`;
+      if (note) note.textContent = `${tr('Save failed:', 'Échec de l’enregistrement :')} ${err.message}`;
     }
   }, delay);
 }
@@ -413,7 +414,7 @@ function setPositionField(field, raw) {
 // ------------------------------------------------------------------ mouvements
 
 const MV_FIELDS = {
-  reprise: { quantity: 1, price: 1, amount: 1, priceLabel: 'PRU (€)', amountLabel: 'Valeur ce jour-là (€)', line: true },
+  reprise: { quantity: 1, price: 1, amount: 1, priceLabel: tr('Avg. cost (€)', 'PRU (€)'), amountLabel: tr('Value on that day (€)', 'Valeur ce jour-là (€)'), line: true },
   achat: { quantity: 1, price: 1, fees: 1, line: true },
   vente: { quantity: 1, price: 1, fees: 1, line: true },
   dividende: { amount: 1, line: true },
@@ -421,7 +422,7 @@ const MV_FIELDS = {
   impot: { amount: 1, line: true },
   versement: { amount: 1 },
   retrait: { amount: 1 },
-  frais: { quantity: 1, amount: 1, line: true, amountLabel: 'Montant des frais (€)' },
+  frais: { quantity: 1, amount: 1, line: true, amountLabel: tr('Fee amount (€)', 'Montant des frais (€)') },
 };
 const OPENS_LINE = ['reprise', 'achat', 'reinvesti'];
 const OUT = new Set(['vente', 'dividende', 'retrait']);
@@ -431,13 +432,13 @@ function movementsHtml() {
   const ms = movements();
   const envs = [...new Set(ms.map((m) => m.envelope).filter(Boolean))].sort();
   if (local.mvEnv && !envs.includes(local.mvEnv)) local.mvEnv = '';
-  const keyLabel = local.mvKey ? state.data.positions.find((p) => positionKey(p) === local.mvKey)?.label || 'cette ligne' : null;
+  const keyLabel = local.mvKey ? state.data.positions.find((p) => positionKey(p) === local.mvKey)?.label || tr('this holding', 'cette ligne') : null;
   const shown = ms.map((m, i) => [m, i]).filter(([m]) => (!local.mvEnv || m.envelope === local.mvEnv) && (!local.mvKey || positionKey(m) === local.mvKey)).reverse();
   const list = local.mvAll ? shown : shown.slice(0, 60);
   const starts = startingMovements(state.data.positions, ms);
   let month = '';
   const rows = list.map(([m, i]) => {
-    const head = m.date.slice(0, 7) !== month ? `<div class="mv-month">${new Date(`${m.date.slice(0, 7)}-15T12:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}</div>` : '';
+    const head = m.date.slice(0, 7) !== month ? `<div class="mv-month">${new Date(`${m.date.slice(0, 7)}-15T12:00:00Z`).toLocaleDateString(locale(), { month: 'long', year: 'numeric' })}</div>` : '';
     month = m.date.slice(0, 7);
     const gross = num(m.amount) ?? (num(m.quantity) !== null && num(m.price) !== null ? m.quantity * m.price : null);
     const isFee = FEE.has(m.type);
@@ -445,36 +446,36 @@ function movementsHtml() {
     const amtCls = isFee ? 'fee' : OUT.has(m.type) ? 'neg' : '';
     return `${head}<button type="button" class="mrow mv" data-pf-mv="${i}">
       <span class="mv-d">${new Date(`${m.date}T00:00:00Z`).getUTCDate()}</span>
-      <span class="mt">${esc(m.label || MOVEMENT_TYPES[m.type]?.label || m.type)}<small>${esc(MOVEMENT_TYPES[m.type]?.label || m.type)} · ${esc(m.envelope || '')}${num(m.quantity) !== null ? ` · ${qty(m.quantity)} parts` : ''}</small></span>
+      <span class="mt">${esc(m.label || labelMovementType(m.type))}<small>${esc(labelMovementType(m.type))} · ${esc(m.envelope || '')}${num(m.quantity) !== null ? ` · ${qty(m.quantity)} ${tr('units', 'parts')}` : ''}</small></span>
       <span class="mv-a ${amtCls}">${gross !== null ? `${sign}${euro(gross, gross < 1000 ? 2 : 0)}` : ''}</span></button>`;
   }).join('');
   return `<div class="btn-row mv-actions" style="margin-top:12px">
-      <button type="button" class="btn primary" data-pf-newmv>+ Mouvement</button>
-      <label class="select-btn"><select id="pf-mvenv" name="pf-mvenv" data-pf-mvenv aria-label="Enveloppe"><option value="">Toutes enveloppes</option>${envs.map((e) => `<option ${e === local.mvEnv ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></label>
+      <button type="button" class="btn primary" data-pf-newmv>${tr('+ Movement', '+ Mouvement')}</button>
+      <label class="select-btn"><select id="pf-mvenv" name="pf-mvenv" data-pf-mvenv aria-label="${esc(tr('Account', 'Enveloppe'))}"><option value="">${tr('All accounts', 'Toutes enveloppes')}</option>${envs.map((e) => `<option ${e === local.mvEnv ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></label>
     </div>
-    ${keyLabel ? `<div class="filter-chip">Mouvements de ${esc(keyLabel)} <button type="button" data-pf-mvkey aria-label="Retirer le filtre">✕</button></div>` : ''}
-    ${starts.length ? `<button type="button" class="btn block" data-pf-starts>${ms.length ? `Ajouter les ${plural(starts.length, 'ligne')} sans mouvement` : 'Partir des positions actuelles'}</button>` : ''}
-    <div class="card flush mv-list">${rows || '<p class="empty" style="padding:14px">Aucun mouvement.</p>'}</div>
-    ${shown.length > list.length ? `<button type="button" class="more" data-pf-mvall>Afficher les ${shown.length} mouvements</button>` : ''}
-    <p class="note">${plural(ms.length, 'mouvement')}. Achats, ventes, dividendes, versements et retraits : le PRU, la quantité des positions et la performance en découlent.</p>`;
+    ${keyLabel ? `<div class="filter-chip">${tr('Movements of', 'Mouvements de')} ${esc(keyLabel)} <button type="button" data-pf-mvkey aria-label="${esc(tr('Remove the filter', 'Retirer le filtre'))}">✕</button></div>` : ''}
+    ${starts.length ? `<button type="button" class="btn block" data-pf-starts>${ms.length ? tr(`Add the ${plural(starts.length, 'holding')} without movements`, `Ajouter les ${plural(starts.length, 'ligne')} sans mouvement`) : tr('Start from current positions', 'Partir des positions actuelles')}</button>` : ''}
+    <div class="card flush mv-list">${rows || `<p class="empty" style="padding:14px">${tr('No movements.', 'Aucun mouvement.')}</p>`}</div>
+    ${shown.length > list.length ? `<button type="button" class="more" data-pf-mvall>${tr(`Show all ${shown.length} movements`, `Afficher les ${shown.length} mouvements`)}</button>` : ''}
+    <p class="note">${tr(`${plural(ms.length, 'movement')}. Buys, sales, dividends, deposits, and withdrawals: average cost, position quantities, and performance derive from them.`, `${plural(ms.length, 'mouvement')}. Achats, ventes, dividendes, versements et retraits : le PRU, la quantité des positions et la performance en découlent.`)}</p>`;
 }
 
 function movementSheet() {
   const m = movements()[local.mv];
-  if (!m) return '<p class="empty">Mouvement introuvable.</p>';
+  if (!m) return `<p class="empty">${tr('Movement not found.', 'Mouvement introuvable.')}</p>`;
   const gross = num(m.amount) ?? (num(m.quantity) !== null && num(m.price) !== null ? m.quantity * m.price : null);
-  return `<h3>${esc(MOVEMENT_TYPES[m.type]?.label || m.type)}</h3><div class="sub">${esc([m.label, m.envelope].filter(Boolean).join(' · '))}</div>
+  return `<h3>${esc(labelMovementType(m.type))}</h3><div class="sub">${esc([m.label, m.envelope].filter(Boolean).join(' · '))}</div>
     ${srow('Date', dayText(m.date))}
     ${m.isin ? srow('ISIN', esc(m.isin)) : ''}
-    ${num(m.quantity) !== null ? srow('Quantité', qty(m.quantity)) : ''}
+    ${num(m.quantity) !== null ? srow(tr('Quantity', 'Quantité'), qty(m.quantity)) : ''}
     ${m.type === 'reprise' && num(m.quantity) > 0
-      ? `<label class="srow"><span>PRU de votre courtier (€)</span><input id="pf-pru" name="pf-pru" class="inline-num" type="number" inputmode="decimal" step="any" min="0" data-pf-pru value="${m.price ?? ''}"></label>`
-      : num(m.price) !== null ? srow('Prix unitaire', euro(m.price, 2)) : ''}
-    ${gross !== null ? srow(m.type === 'reprise' ? 'Valeur ce jour-là' : 'Montant', euro(gross, 2)) : ''}
-    ${m.fees ? srow('Frais', euro(m.fees, 2)) : ''}
+      ? `<label class="srow"><span>${tr('Your broker’s avg. cost (€)', 'PRU de votre courtier (€)')}</span><input id="pf-pru" name="pf-pru" class="inline-num" type="number" inputmode="decimal" step="any" min="0" data-pf-pru value="${m.price ?? ''}"></label>`
+      : num(m.price) !== null ? srow(tr('Unit price', 'Prix unitaire'), euro(m.price, 2)) : ''}
+    ${gross !== null ? srow(m.type === 'reprise' ? tr('Value on that day', 'Valeur ce jour-là') : tr('Amount', 'Montant'), euro(gross, 2)) : ''}
+    ${m.fees ? srow(tr('Fees', 'Frais'), euro(m.fees, 2)) : ''}
     ${m.note ? `<p class="note">${esc(m.note)}</p>` : ''}
-    ${m.type === 'reprise' ? '<p class="note">Position de départ : le PRU sert à la plus-value latente et à l’impôt (compte-titres, crypto, SCPI). La performance part de la valeur du jour de départ.</p>' : ''}
-    <button type="button" class="btn block ghost" data-pf-mvdel>Supprimer ce mouvement</button>`;
+    ${m.type === 'reprise' ? `<p class="note">${tr('Opening position: the average cost drives the unrealized gain and the tax (brokerage, crypto, REIT/SCPI). Performance starts from the value on the opening day.', 'Position de départ : le PRU sert à la plus-value latente et à l’impôt (compte-titres, crypto, SCPI). La performance part de la valeur du jour de départ.')}</p>` : ''}
+    <button type="button" class="btn block ghost" data-pf-mvdel>${tr('Delete this movement', 'Supprimer ce mouvement')}</button>`;
 }
 
 function newForm(prefill = {}) {
@@ -500,22 +501,22 @@ function formSheet() {
   const labels = [...new Set([...ps.map((p) => p.label), ...movements().map((m) => m.label)].filter(Boolean))].sort();
   const fld = (k, label, type = 'number', attrs = '') => `<label class="field">${label}<input id="mvf-${k}" name="mvf-${k}" data-mvf="${k}" type="${type}" ${type === 'number' ? 'inputmode="decimal" step="any" min="0"' : ''} value="${esc(f[k])}" ${attrs}></label>`;
   const freeLine = f.line === '';
-  return `<h3>Nouveau mouvement</h3>
-    <label class="field">Type<select id="mvf-type" name="mvf-type" data-mvf="type">${Object.entries(MOVEMENT_TYPES).map(([k, v]) => `<option value="${k}" ${k === f.type ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
-    <p class="note">${esc(MOVEMENT_TYPES[f.type]?.help || '')}</p>
+  return `<h3>${tr('New movement', 'Nouveau mouvement')}</h3>
+    <label class="field">Type<select id="mvf-type" name="mvf-type" data-mvf="type">${Object.keys(MOVEMENT_TYPES).map((k) => `<option value="${k}" ${k === f.type ? 'selected' : ''}>${esc(labelMovementType(k))}</option>`).join('')}</select></label>
+    <p class="note">${esc(labelMovementHelp(f.type, MOVEMENT_TYPES[f.type]?.help))}</p>
     ${fld('date', 'Date', 'date')}
-    <label class="field">Ligne<select id="mvf-line" name="mvf-line" data-mvf="line"><option value="">— Nouveau support (saisie libre) —</option>${ps.map((p, i) => `<option value="${i}" ${String(i) === String(f.line) ? 'selected' : ''}>${esc(p.label)}${p.envelope ? ` · ${esc(p.envelope)}` : ''}</option>`).join('')}</select></label>
-    ${freeLine ? `${fld('envelope', 'Enveloppe', 'text', 'list="mvf-envs"')}<datalist id="mvf-envs">${envs.map((e) => `<option value="${esc(e)}">`).join('')}</datalist>
-      ${fld('label', def.line ? 'Support' : 'Support (facultatif : fonds euros…)', 'text', 'list="mvf-labels"')}<datalist id="mvf-labels">${labels.map((e) => `<option value="${esc(e)}">`).join('')}</datalist>
-      ${fld('isin', 'ISIN (facultatif)', 'text', 'autocapitalize="characters"')}
-      ${OPENS_LINE.includes(f.type) ? `<label class="field">Classe de la nouvelle ligne<select id="mvf-assetClass" name="mvf-assetClass" data-mvf="assetClass">${ASSET_CLASSES.filter((c) => !isValueClass(c)).map((c) => `<option ${c === f.assetClass ? 'selected' : ''}>${c}</option>`).join('')}</select></label>` : ''}` : ''}
-    ${def.quantity ? fld('quantity', 'Quantité') : ''}
-    ${def.price ? fld('price', def.priceLabel || 'Prix unitaire (€)') : ''}
-    ${def.amount ? fld('amount', def.amountLabel || 'Montant (€)') : ''}
-    ${def.fees ? fld('fees', 'Frais (€)') : ''}
-    ${fld('note', 'Note (facultatif)', 'text')}
+    <label class="field">${tr('Holding', 'Ligne')}<select id="mvf-line" name="mvf-line" data-mvf="line"><option value="">${tr('— New asset (free entry) —', '— Nouveau support (saisie libre) —')}</option>${ps.map((p, i) => `<option value="${i}" ${String(i) === String(f.line) ? 'selected' : ''}>${esc(p.label)}${p.envelope ? ` · ${esc(p.envelope)}` : ''}</option>`).join('')}</select></label>
+    ${freeLine ? `${fld('envelope', tr('Account', 'Enveloppe'), 'text', 'list="mvf-envs"')}<datalist id="mvf-envs">${envs.map((e) => `<option value="${esc(e)}">`).join('')}</datalist>
+      ${fld('label', def.line ? tr('Asset', 'Support') : tr('Asset (optional: euro fund…)', 'Support (facultatif : fonds euros…)'), 'text', 'list="mvf-labels"')}<datalist id="mvf-labels">${labels.map((e) => `<option value="${esc(e)}">`).join('')}</datalist>
+      ${fld('isin', tr('ISIN (optional)', 'ISIN (facultatif)'), 'text', 'autocapitalize="characters"')}
+      ${OPENS_LINE.includes(f.type) ? `<label class="field">${tr('Class of the new holding', 'Classe de la nouvelle ligne')}<select id="mvf-assetClass" name="mvf-assetClass" data-mvf="assetClass">${ASSET_CLASSES.filter((c) => !isValueClass(c)).map((c) => `<option value="${esc(c)}" ${c === f.assetClass ? 'selected' : ''}>${esc(labelClass(c))}</option>`).join('')}</select></label>` : ''}` : ''}
+    ${def.quantity ? fld('quantity', tr('Quantity', 'Quantité')) : ''}
+    ${def.price ? fld('price', def.priceLabel || tr('Unit price (€)', 'Prix unitaire (€)')) : ''}
+    ${def.amount ? fld('amount', def.amountLabel || tr('Amount (€)', 'Montant (€)')) : ''}
+    ${def.fees ? fld('fees', tr('Fees (€)', 'Frais (€)')) : ''}
+    ${fld('note', tr('Note (optional)', 'Note (facultatif)'), 'text')}
     ${f.error ? `<p class="errmsg">${esc(f.error)}</p>` : ''}
-    <button type="button" class="btn block primary" data-pf-mvadd>Ajouter le mouvement</button>`;
+    <button type="button" class="btn block primary" data-pf-mvadd>${tr('Add the movement', 'Ajouter le mouvement')}</button>`;
 }
 
 function addMovement() {
@@ -530,19 +531,19 @@ function addMovement() {
     f.error = msg;
     refreshSheet();
   };
-  if (!m.date) return err('Date manquante.');
-  if (!m.envelope) return err('Enveloppe manquante.');
-  if (def.line && !m.label) return err('Choisissez une ligne ou saisissez le nom du support.');
-  if (def.quantity && !(m.quantity > 0)) return err('Quantité positive attendue.');
-  if (def.price && !(m.price > 0) && !(m.amount > 0)) return err(f.type === 'reprise' ? 'PRU attendu.' : 'Prix unitaire attendu.');
-  if ((!def.quantity || f.type === 'frais') && !(m.amount > 0)) return err('Montant positif attendu.');
+  if (!m.date) return err(tr('Date missing.', 'Date manquante.'));
+  if (!m.envelope) return err(tr('Account missing.', 'Enveloppe manquante.'));
+  if (def.line && !m.label) return err(tr('Pick a holding or type the asset name.', 'Choisissez une ligne ou saisissez le nom du support.'));
+  if (def.quantity && !(m.quantity > 0)) return err(tr('A positive quantity is expected.', 'Quantité positive attendue.'));
+  if (def.price && !(m.price > 0) && !(m.amount > 0)) return err(f.type === 'reprise' ? tr('Average cost expected.', 'PRU attendu.') : tr('Unit price expected.', 'Prix unitaire attendu.'));
+  if ((!def.quantity || f.type === 'frais') && !(m.amount > 0)) return err(tr('A positive amount is expected.', 'Montant positif attendu.'));
   const known = state.data.positions.some((p) => positionKey(p) === positionKey(m));
   movements().push(m);
   movements().sort((a, b) => a.date.localeCompare(b.date));
   save('movements', 0);
   const created = !known && OPENS_LINE.includes(f.type) && m.quantity > 0;
   alignQuantities(new Set([positionKey(m)]), created ? { ...m, assetClass: f.assetClass || 'Actions' } : null);
-  toast(`${MOVEMENT_TYPES[f.type].label} ajouté${created ? ' : nouvelle ligne créée' : ''}`);
+  toast(tr(`${labelMovementType(f.type)} added${created ? ': new holding created' : ''}`, `${MOVEMENT_TYPES[f.type].label} ajouté${created ? ' : nouvelle ligne créée' : ''}`));
   history.back();
 }
 

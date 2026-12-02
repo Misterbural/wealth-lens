@@ -9,7 +9,7 @@ import {
   switchPerson, dateTime, dayText, deName, esc, euro, getLang, hooks, labelAccountKind, labelCountry, locale, num,
   onSheetRender, openSheet, pct, plural, refreshSheet, save, seg, setLang, sheetOpen, state, t, toast, tr,
 } from '/mobile-core.js';
-import { labelSector } from '/i18n-client.js';
+import { labelMcpScope, labelSector } from '/i18n-client.js';
 import { drawLensDonuts, lensDonutsHtml, updateLensCompanyCard } from '/lens-donut.js';
 import { projectionSheet } from '/mobile-avenir.js';
 import { profileSheet } from '/mobile-indicators.js';
@@ -625,7 +625,7 @@ function mcpSheet() {
     ${MCP_SCOPES.map((sc) => {
       const ok = s.serverEnabled && s.serverScopes.includes(sc);
       const id = `rg-mcp-${sc.replace(/[^a-z0-9]+/gi, '-')}`;
-      return `<label class="switch-row ${ok ? '' : 'muted'}"><span><b>${esc(sc)}</b><small>${esc(labels[sc] || '')}</small></span><input id="${id}" name="${id}" type="checkbox" class="switch" data-mcp-scope="${sc}" ${s.uiScopes?.[sc] ? 'checked' : ''} ${!ok || local.mcpBusy ? 'disabled' : ''}></label>`;
+      return `<label class="switch-row ${ok ? '' : 'muted'}"><span><b>${esc(sc)}</b><small>${esc(labelMcpScope(sc, labels[sc]))}</small></span><input id="${id}" name="${id}" type="checkbox" class="switch" data-mcp-scope="${sc}" ${s.uiScopes?.[sc] ? 'checked' : ''} ${!ok || local.mcpBusy ? 'disabled' : ''}></label>`;
     }).join('')}
     <h3 class="sub-h">${esc(tr('OAuth 2.1 AI clients', 'Clients IA OAuth 2.1'))}</h3>
     ${(s.oauthGrants || []).length

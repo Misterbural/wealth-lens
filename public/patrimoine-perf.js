@@ -6,7 +6,7 @@ import {
 } from '/patrimoine-ledger.js';
 import { ASSET_CLASSES, isValueClass, isLongTerm, parisDate, positionValue, totals } from '/patrimoine-model.js';
 import { envelopeLogo, INSTITUTION_LIST, logoHtml } from '/brand-logos.js';
-import { labelAccountKind, t, tr } from '/i18n-client.js';
+import { labelAccountKind, labelMovementHelp, labelMovementType, locale, t, tr } from '/i18n-client.js';
 import { askConfirm, confirmDelete } from '/confirm-dialog.js';
 
 /**
@@ -59,6 +59,11 @@ export function setupPerf(ctx) {
   const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
   const perfPct = (v) => (v === null || v === undefined ? '—' : signedPct(v));
   const lineName = (p) => `${p.label}${p.envelope ? ` · ${p.envelope}` : ''}`;
+  // Index names (bond index labels are French in the shared ledger module) and phrasing around them.
+  const BENCH_EN = { 'Obligations € 1-3 ans': 'Euro govt bonds 1-3y', 'Obligations € toutes maturités': 'Euro govt bonds all maturities' };
+  const benchLabel = (label) => tr(BENCH_EN[label] || label, label);
+  const inBench = (label) => tr(`in ${benchLabel(label)}`, benchDans(label));
+  const vsBench = (label) => tr(`vs ${benchLabel(label)}`, `face ${benchAu(label)}`);
   const data = () => state.data;
   const movements = () => (data().movements ||= []);
   const accounts = () => (data().accounts ||= []);
@@ -113,7 +118,8 @@ export function setupPerf(ctx) {
   const kindOf = (key) => (isEquity(key) ? 'equity' : isCrypto(key) ? 'crypto' : isScpi(key) ? 'scpi' : isBond(key) ? 'bond' : null);
   const isChartable = (keys) => keys.length > 0 && keys.every((k) => kindOf(k) === kindOf(keys[0])) && kindOf(keys[0]) !== null;
   /** Nom des lignes sur la courbe (« Vos SCPI », « Vos obligations », « Vos fonds »). */
-  const ownName = (keys) => (keys.length && keys.every(isScpi) ? 'Vos SCPI' : keys.length && keys.every(isBond) ? 'Vos obligations' : 'Vos fonds');
+  const ownName = (keys) => (keys.length && keys.every(isScpi) ? tr('Your REITs', 'Vos SCPI') : keys.length && keys.every(isBond) ? tr('Your bonds', 'Vos obligations') : tr('Your funds', 'Vos fonds'));
+  const ownLower = (keys) => (keys.length && keys.every(isScpi) ? tr('your REITs', 'vos SCPI') : keys.length && keys.every(isBond) ? tr('your bonds', 'vos obligations') : tr('your funds', 'vos fonds'));
   /** Indice obligataire d'un groupe de fonds obligataires : celui de leur poche, aucun si court et long terme se mélangent. */
   const bondBenchOf = (keys) => {
     if (!keys.length || !keys.every(isBond)) return null;
@@ -134,13 +140,18 @@ export function setupPerf(ctx) {
     return null;
   };
 
+  const SHORT_HOLD = () => tr('Held for less than 90 days: annualizing is not meaningful', 'Durée de détention inférieure à 90 jours : annualisation non significative');
+
   function benchCells(r, bench) {
     if (!local.bench) return '';
     const b = bench ? r.bench : null;
-    if (!b) return `<td class="num muted" title="${bench ? `Cours du ${bench.label} pas encore chargés` : 'Comparaison réservée aux fonds actions, aux cryptos et aux fonds obligataires d’une même poche (pas d’indice pour les SCPI)'}">—</td><td class="num muted">—</td>`;
+    if (!b) return `<td class="num muted" title="${esc(bench ? tr(`${benchLabel(bench.label)} prices not loaded yet`, `Cours du ${bench.label} pas encore chargés`) : tr('Comparison only for equity funds, crypto, and bond funds of the same sleeve (no index for REITs/SCPI)', 'Comparaison réservée aux fonds actions, aux cryptos et aux fonds obligataires d’une même poche (pas d’indice pour les SCPI)'))}">—</td><td class="num muted">—</td>`;
     const label = bench.label;
-    const title = `Mêmes montants aux mêmes dates ${benchDans(label)} : plus-value ${signedEuro(b.gain)}, ${r.endValue > 0.005 ? `valeur ${euro(b.endValue)}` : `reste ${euro(b.endValue)}`}, indice ${perfPct(b.twr)} sur la période`;
-    const bIrr = r.irrShort ? '<td class="num muted" title="Durée de détention inférieure à 90 jours : annualisation non significative">n/s</td>' : `<td class="num ${cls(b.irr)}">${perfPct(b.irr)}</td>`;
+    const title = tr(
+      `Same amounts on the same dates ${inBench(label)}: gain ${signedEuro(b.gain)}, ${r.endValue > 0.005 ? `value ${euro(b.endValue)}` : `remaining ${euro(b.endValue)}`}, index ${perfPct(b.twr)} over the period`,
+      `Mêmes montants aux mêmes dates ${benchDans(label)} : plus-value ${signedEuro(b.gain)}, ${r.endValue > 0.005 ? `valeur ${euro(b.endValue)}` : `reste ${euro(b.endValue)}`}, indice ${perfPct(b.twr)} sur la période`,
+    );
+    const bIrr = r.irrShort ? `<td class="num muted" title="${esc(SHORT_HOLD())}">n/s</td>` : `<td class="num ${cls(b.irr)}">${perfPct(b.irr)}</td>`;
     return `<td class="num ${cls(b.diff)}" title="${esc(title)}">${signedEuro(b.diff)}</td>${bIrr}`;
   }
 
@@ -162,7 +173,7 @@ export function setupPerf(ctx) {
         <td class="num ${cls(r.gain)}">${signedEuro(r.gain)}</td>
         <td class="num ${cls(r.twr)}">${perfPct(r.twr)}</td>
         <td class="num ${cls(r.twrYearly)}">${perfPct(r.twrYearly)}</td>
-        ${r.irrShort ? '<td class="num muted" title="Durée de détention inférieure à 90 jours : annualisation non significative">n/s</td>' : `<td class="num ${cls(r.irr)}">${perfPct(r.irr)}</td>`}
+        ${r.irrShort ? `<td class="num muted" title="${esc(SHORT_HOLD())}">n/s</td>` : `<td class="num ${cls(r.irr)}">${perfPct(r.irr)}</td>`}
         ${benchCells(r, bench)}
         <td class="muted small">${frDate(r.start)}</td>
       </tr>`,
@@ -221,21 +232,24 @@ export function setupPerf(ctx) {
       const soldOn = sold.filter(on).length;
       return `<div class="fund-picker-section">
       <div class="fund-picker-head">
-        <span><strong>${title}</strong> <span class="muted small">${n ? `${n} sélectionné${n > 1 ? 's' : ''}` : 'aucun sélectionné'}</span></span>
+        <span><strong>${title}</strong> <span class="muted small">${n ? tr(`${n} selected`, `${n} sélectionné${n > 1 ? 's' : ''}`) : tr('none selected', 'aucun sélectionné')}</span></span>
         <span class="fund-picker-actions"><button type="button" class="pill-btn" data-perf-pick="${kind}">${heldLabel}</button></span>
       </div>
       ${held.length ? `<div class="fund-chips">${held.map(chip).join('')}</div>` : ''}
-      ${sold.length ? `<details class="fund-sold" data-kind="${kind}"${soldOn || local.soldOpen?.[kind] ? ' open' : ''}><summary class="small muted">Vendus (${sold.length})${soldOn ? ` · ${soldOn} sélectionné${soldOn > 1 ? 's' : ''}` : ''}</summary><div class="fund-chips">${sold.map(chip).join('')}</div></details>` : ''}
+      ${sold.length ? `<details class="fund-sold" data-kind="${kind}"${soldOn || local.soldOpen?.[kind] ? ' open' : ''}><summary class="small muted">${tr('Sold', 'Vendus')} (${sold.length})${soldOn ? ` · ${tr(`${soldOn} selected`, `${soldOn} sélectionné${soldOn > 1 ? 's' : ''}`)}` : ''}</summary><div class="fund-chips">${sold.map(chip).join('')}</div></details>` : ''}
       </div>`;
     };
     const any = funds.some(on);
     box.innerHTML = `<div class="fund-picker">
-      <p class="muted small fund-picker-note">Une case par fonds, toutes enveloppes confondues. Fonds actions, cryptos, SCPI et obligations ne se mélangent pas : chacun a son indice (${esc(local.bench ? BENCHMARKS[local.bench].label : 'aucun indice choisi')} / ${CRYPTO_BENCHMARK.label} / aucun pour les SCPI, loyers réinvestis comptés comme un gain / ${esc(BOND_BENCHMARKS['Court terme'].label)} ou ${esc(BOND_BENCHMARKS['Long terme'].label)} selon la poche des obligations).
-        <button type="button" class="pill-btn" data-perf-pick="none" ${any ? '' : 'disabled'}>Tout décocher</button></p>
-      ${section('equity', 'Fonds actions', 'Fonds détenus')}
-      ${section('crypto', 'Cryptos', 'Cryptos détenues')}
-      ${section('scpi', 'SCPI', 'SCPI détenues')}
-      ${section('bond', 'Fonds obligataires', 'Obligations détenues')}
+      <p class="muted small fund-picker-note">${tr(
+    `One box per fund, across all accounts. Equity funds, crypto, REITs/SCPI, and bonds never mix: each has its own index (${esc(local.bench ? BENCHMARKS[local.bench].label : 'no index chosen')} / ${CRYPTO_BENCHMARK.label} / none for REITs/SCPI, reinvested rents counted as a gain / ${esc(benchLabel(BOND_BENCHMARKS['Court terme'].label))} or ${esc(benchLabel(BOND_BENCHMARKS['Long terme'].label))} depending on the bond sleeve).`,
+    `Une case par fonds, toutes enveloppes confondues. Fonds actions, cryptos, SCPI et obligations ne se mélangent pas : chacun a son indice (${esc(local.bench ? BENCHMARKS[local.bench].label : 'aucun indice choisi')} / ${CRYPTO_BENCHMARK.label} / aucun pour les SCPI, loyers réinvestis comptés comme un gain / ${esc(BOND_BENCHMARKS['Court terme'].label)} ou ${esc(BOND_BENCHMARKS['Long terme'].label)} selon la poche des obligations).`,
+  )}
+        <button type="button" class="pill-btn" data-perf-pick="none" ${any ? '' : 'disabled'}>${tr('Untick all', 'Tout décocher')}</button></p>
+      ${section('equity', tr('Equity funds', 'Fonds actions'), tr('Funds held', 'Fonds détenus'))}
+      ${section('crypto', tr('Crypto', 'Cryptos'), tr('Crypto held', 'Cryptos détenues'))}
+      ${section('scpi', tr('REITs / SCPI', 'SCPI'), tr('REITs held', 'SCPI détenues'))}
+      ${section('bond', tr('Bond funds', 'Fonds obligataires'), tr('Bonds held', 'Obligations détenues'))}
     </div>`;
     for (const d of box.querySelectorAll('.fund-sold')) d.addEventListener('toggle', (e) => { local.soldOpen = { ...local.soldOpen, [e.target.dataset.kind]: e.target.open }; });
   }
@@ -245,7 +259,8 @@ export function setupPerf(ctx) {
   function renderPerformance() {
     if (!data()) return;
     const period = $('#perf-period');
-    period.innerHTML = Object.entries(PERIODS).map(([k, v]) => `<option value="${k}" ${k === local.period ? 'selected' : ''}>${v}</option>`).join('');
+    const PERIOD_EN = { all: 'Since inception', ytd: 'Year to date', '1y': '12 months', '3y': '3 years', '5y': '5 years' };
+    period.innerHTML = Object.entries(PERIODS).map(([k, v]) => `<option value="${k}" ${k === local.period ? 'selected' : ''}>${esc(tr(PERIOD_EN[k] || v, v))}</option>`).join('');
     const ncol = local.bench ? 10 : 8;
     local.rowKeys = new Map();
     // Courbes de cours par ligne : construites une fois par rendu, partagées par toutes les lignes du tableau et la courbe.
@@ -261,7 +276,7 @@ export function setupPerf(ctx) {
     if (!ms.some((m) => m.label)) {
       $('#perf-selection').hidden = true;
       $('#perf-sold').hidden = true;
-      table.innerHTML = '<tbody><tr><td class="muted">Aucun mouvement rattaché à une ligne pour l’instant : ajoutez des achats ou une position de départ dans l’onglet Mouvements.</td></tr></tbody>';
+      table.innerHTML = `<tbody><tr><td class="muted">${esc(tr('No transaction linked to a line yet: add buys or an opening position in the Transactions tab.', 'Aucun mouvement rattaché à une ligne pour l’instant : ajoutez des achats ou une position de départ dans l’onglet Mouvements.'))}</td></tr></tbody>`;
       $('#perf-warnings').innerHTML = '';
       return;
     }
@@ -275,19 +290,22 @@ export function setupPerf(ctx) {
     const bondOnly = sel && selKeys.every(isBond);
     const keep = local.bench || Object.keys(BENCHMARKS)[0];
     const bondBench = bondOnly ? bondBenchOf(selKeys) : null;
-    const bondNote = `${BOND_BENCHMARKS['Court terme'].label} (court terme) / ${BOND_BENCHMARKS['Long terme'].label} (long terme)`;
+    const bondNote = tr(
+      `${benchLabel(BOND_BENCHMARKS['Court terme'].label)} (short-term) / ${benchLabel(BOND_BENCHMARKS['Long terme'].label)} (long-term)`,
+      `${BOND_BENCHMARKS['Court terme'].label} (court terme) / ${BOND_BENCHMARKS['Long terme'].label} (long terme)`,
+    );
     // SCPI seules : pas d'indice, le choix de l'indice des fonds actions est gardé pour plus tard.
     $('#perf-bench').innerHTML = scpiOnly
-      ? `<option value="${local.bench}" selected>Aucun indice (SCPI)</option>`
-      : `<option value="" ${local.bench ? '' : 'selected'}>Aucun indice</option>${cryptoOnly
+      ? `<option value="${local.bench}" selected>${tr('No index (REITs/SCPI)', 'Aucun indice (SCPI)')}</option>`
+      : `<option value="" ${local.bench ? '' : 'selected'}>${tr('No index', 'Aucun indice')}</option>${cryptoOnly
       ? `<option value="${keep}" ${local.bench ? 'selected' : ''}>${CRYPTO_BENCHMARK.label}</option>`
       : bondOnly
-        ? `<option value="${keep}" ${local.bench ? 'selected' : ''}>${esc(bondBench ? bondBench.label : 'Indice de chaque poche (court / long terme)')}</option>`
-        : `<optgroup label="Fonds actions">${Object.entries(BENCHMARKS).map(([k, b]) => `<option value="${k}" ${k === local.bench ? 'selected' : ''}>${b.label}</option>`).join('')}</optgroup><optgroup label="Cryptos"><option disabled>${CRYPTO_BENCHMARK.label} (toujours)</option></optgroup><optgroup label="Obligations (selon la poche)"><option disabled>${esc(bondNote)}</option></optgroup>`}`;
+        ? `<option value="${keep}" ${local.bench ? 'selected' : ''}>${esc(bondBench ? benchLabel(bondBench.label) : tr('Index of each sleeve (short / long term)', 'Indice de chaque poche (court / long terme)'))}</option>`
+        : `<optgroup label="${tr('Equity funds', 'Fonds actions')}">${Object.entries(BENCHMARKS).map(([k, b]) => `<option value="${k}" ${k === local.bench ? 'selected' : ''}>${b.label}</option>`).join('')}</optgroup><optgroup label="${tr('Crypto', 'Cryptos')}"><option disabled>${CRYPTO_BENCHMARK.label} (${tr('always', 'toujours')})</option></optgroup><optgroup label="${tr('Bonds (by sleeve)', 'Obligations (selon la poche)')}"><option disabled>${esc(bondNote)}</option></optgroup>`}`;
     const labels = new Map(movements().filter((m) => m.label).map((m) => [positionKey(m), m.label]));
     // Lignes triées par classe (actions, cryptos, SCPI, obligations, puis le reste), puis par valeur.
     const groups = local.by === 'selection'
-      ? (sel ? [{ name: `Sélection (${selectedFunds()} ${scpiOnly ? 'SCPI' : 'fonds'})`, keys: selKeys }] : [])
+      ? (sel ? [{ name: `${tr('Selection', 'Sélection')} (${selectedFunds()} ${scpiOnly ? tr('REITs', 'SCPI') : tr('funds', 'fonds')})`, keys: selKeys }] : [])
       : orderGroups(groupKeys({ positions: data().positions, movements: ms, by: local.by }), data().positions, labels);
     // Deux tableaux : ce qui est encore en portefeuille, puis, en dessous, les lignes entièrement
     // vendues (masquées par défaut ; en sélection, les lignes cochées sont toujours montrées).
@@ -298,7 +316,7 @@ export function setupPerf(ctx) {
     const rowOf = (g, isSold) => {
       const row = { ...perfRow(g.name, g.keys, '', isSold), keys: g.keys, assetClass: g.assetClass };
       const eq = local.by === 'envelope' || local.by === 'pocket' ? g.keys.filter(isEquity) : [];
-      if (row.r && eq.length && eq.length < g.keys.length) row.html += perfRow('dont fonds actions', eq, 'equity-sub', isSold, `${g.name} · fonds actions`).html;
+      if (row.r && eq.length && eq.length < g.keys.length) row.html += perfRow(tr('of which equity funds', 'dont fonds actions'), eq, 'equity-sub', isSold, `${g.name} · ${tr('equity funds', 'fonds actions')}`).html;
       return row;
     };
     const held = groups.filter((g) => !soldGroup(g)).map((g) => rowOf(g, false)).filter((x) => x.r);
@@ -307,7 +325,7 @@ export function setupPerf(ctx) {
     const rows = [...held, ...sold];
     for (const { r } of rows) for (const w of r?.warnings || []) warnings.add(w);
     // Par fonds : un intertitre par classe (Fonds actions, Cryptos, SCPI…).
-    const CLASS_TITLES = { Actions: 'Fonds actions', Crypto: 'Cryptos', SCPI: 'SCPI', Obligations: 'Fonds obligataires', 'Fonds euros': 'Fonds euros', Immobilier: 'Immobilier', Liquidités: 'Liquidités', Autre: 'Autres supports' };
+    const CLASS_TITLES = { Actions: tr('Equity funds', 'Fonds actions'), Crypto: tr('Crypto', 'Cryptos'), SCPI: tr('REITs / SCPI', 'SCPI'), Obligations: tr('Bond funds', 'Fonds obligataires'), 'Fonds euros': tr('Euro funds', 'Fonds euros'), Immobilier: tr('Real estate', 'Immobilier'), Liquidités: tr('Cash', 'Liquidités'), Autre: tr('Other assets', 'Autres supports') };
     const bodyOf = (list) => {
       if (local.by !== 'fund') return list.map((x) => x.html).join('');
       let last = null;
@@ -318,15 +336,21 @@ export function setupPerf(ctx) {
       }).join('');
     };
     const benchName = local.bench ? BENCHMARKS[local.bench].label : '';
-    const benchHead = local.bench ? `<th class="num" title="Votre plus-value moins celle de l’indice avec les mêmes montants aux mêmes dates (positif : vous faites mieux). Indice : ${esc(benchName)} pour les fonds actions, ${CRYPTO_BENCHMARK.label} pour les cryptos, ${esc(bondNote)} pour les obligations.">Écart indice</th><th class="num" title="TRI qu’aurait eu le même argent placé dans l’indice (${esc(benchName)} pour les fonds actions, ${CRYPTO_BENCHMARK.label} pour les cryptos, ${esc(bondNote)} pour les obligations)">TRI indice</th>` : '';
+    const benchHead = local.bench ? `<th class="num" title="${esc(tr(
+      `Your gain minus the index’s with the same amounts on the same dates (positive: you beat it). Index: ${benchName} for equity funds, ${CRYPTO_BENCHMARK.label} for crypto, ${bondNote} for bonds.`,
+      `Votre plus-value moins celle de l’indice avec les mêmes montants aux mêmes dates (positif : vous faites mieux). Indice : ${benchName} pour les fonds actions, ${CRYPTO_BENCHMARK.label} pour les cryptos, ${bondNote} pour les obligations.`,
+    ))}">${tr('Vs index', 'Écart indice')}</th><th class="num" title="${esc(tr(
+      `IRR the same money would have earned in the index (${benchName} for equity funds, ${CRYPTO_BENCHMARK.label} for crypto, ${bondNote} for bonds)`,
+      `TRI qu’aurait eu le même argent placé dans l’indice (${benchName} pour les fonds actions, ${CRYPTO_BENCHMARK.label} pour les cryptos, ${bondNote} pour les obligations)`,
+    ))}">${tr('Index IRR', 'TRI indice')}</th>` : '';
     const head = (first, isSold) => `<thead><tr><th>${first}</th>
-      ${isSold ? '<th class="num" title="Achats, frais compris (valeur de départ comprise)">Investi</th><th class="num" title="Ventes et dividendes">Récupéré</th>' : '<th class="num">Valeur</th><th class="num" title="Achats et versements − ventes, dividendes et retraits (valeur de départ comprise)">Investi net</th>'}
-      <th class="num">Plus-value</th><th class="num" title="Rendement cumulé des supports sur la période">TWR</th><th class="num">TWR / an</th>
-      <th class="num" title="Taux de rendement interne annuel de votre argent">TRI / an</th>
-      ${benchHead}<th>Depuis</th></tr></thead>`;
-    const firstCol = { fund: 'Ligne', envelope: 'Compte', pocket: 'Poche', selection: 'Sélection' }[local.by];
+      ${isSold ? `<th class="num" title="${esc(tr('Buys, fees included (opening value included)', 'Achats, frais compris (valeur de départ comprise)'))}">${tr('Invested', 'Investi')}</th><th class="num" title="${esc(tr('Sales and dividends', 'Ventes et dividendes'))}">${tr('Recovered', 'Récupéré')}</th>` : `<th class="num">${tr('Value', 'Valeur')}</th><th class="num" title="${esc(tr('Buys and deposits − sales, dividends, and withdrawals (opening value included)', 'Achats et versements − ventes, dividendes et retraits (valeur de départ comprise)'))}">${tr('Net invested', 'Investi net')}</th>`}
+      <th class="num">${tr('Gain', 'Plus-value')}</th><th class="num" title="${esc(tr('Cumulative return of the assets over the period', 'Rendement cumulé des supports sur la période'))}">TWR</th><th class="num">${tr('TWR / yr', 'TWR / an')}</th>
+      <th class="num" title="${esc(tr('Annual internal rate of return of your money', 'Taux de rendement interne annuel de votre argent'))}">${tr('IRR / yr', 'TRI / an')}</th>
+      ${benchHead}<th>${tr('Since', 'Depuis')}</th></tr></thead>`;
+    const firstCol = { fund: tr('Line', 'Ligne'), envelope: tr('Account', 'Compte'), pocket: tr('Sleeve', 'Poche'), selection: tr('Selection', 'Sélection') }[local.by];
     const allKeys = fundGroups.flatMap((g) => g.keys);
-    const total = local.by === 'selection' ? null : perfRow('Ensemble des lignes suivies', allKeys, 'total');
+    const total = local.by === 'selection' ? null : perfRow(tr('All tracked lines', 'Ensemble des lignes suivies'), allKeys, 'total');
     for (const w of total?.r?.warnings || []) warnings.add(w);
     // Totaux par famille, dans le même ordre que les lignes : fonds actions et cryptos (avec un
     // indice : le total général mélange tout), SCPI et obligations (pour leur courbe d'un clic).
@@ -335,27 +359,27 @@ export function setupPerf(ctx) {
     const cryptoKeys = allKeys.filter(isCrypto);
     const scpiKeys = allKeys.filter(isScpi);
     const bondKeys = allKeys.filter(isBond);
-    const familyTotals = [familyTotal(equityKeys, 'Fonds actions', true), familyTotal(cryptoKeys, 'Cryptos', true), familyTotal(scpiKeys, 'SCPI', false), familyTotal(bondKeys, 'Fonds obligataires', false)].filter(Boolean);
+    const familyTotals = [familyTotal(equityKeys, tr('Equity funds', 'Fonds actions'), true), familyTotal(cryptoKeys, tr('Crypto', 'Cryptos'), true), familyTotal(scpiKeys, tr('REITs / SCPI', 'SCPI'), false), familyTotal(bondKeys, tr('Bond funds', 'Fonds obligataires'), false)].filter(Boolean);
     const empty = local.by === 'selection' && !rows.length;
     table.innerHTML = `${head(firstCol, false)}
-      <tbody>${empty ? `<tr><td colspan="${ncol}" class="muted">Cochez au moins une ligne.</td></tr>` : held.length ? bodyOf(held) : `<tr><td colspan="${ncol}" class="muted">Plus aucune ligne en portefeuille.</td></tr>`}</tbody>
+      <tbody>${empty ? `<tr><td colspan="${ncol}" class="muted">${tr('Tick at least one line.', 'Cochez au moins une ligne.')}</td></tr>` : held.length ? bodyOf(held) : `<tr><td colspan="${ncol}" class="muted">${tr('No line left in the portfolio.', 'Plus aucune ligne en portefeuille.')}</td></tr>`}</tbody>
       ${total ? `<tfoot>${familyTotals.map((x) => x.html).join('')}${total.html}</tfoot>` : ''}`;
     // Second tableau, sous le premier : lignes entièrement vendues, même tri.
     const soldWrap = $('#perf-sold');
     soldWrap.hidden = !soldGroups.length;
     if (soldGroups.length) {
-      const soldTotal = sold.length > 1 ? perfRow('Total entièrement vendus', sold.flatMap((x) => x.keys), 'total', true).html : '';
-      soldWrap.innerHTML = `<div class="perf-sold-head"><h3>Entièrement vendus <span class="muted small">(${soldGroups.length})</span></h3>
-        <button type="button" class="link-btn" data-perf-sold aria-expanded="${!foldSold}">${foldSold ? 'Afficher' : 'Masquer'}</button></div>
+      const soldTotal = sold.length > 1 ? perfRow(tr('Total fully sold', 'Total entièrement vendus'), sold.flatMap((x) => x.keys), 'total', true).html : '';
+      soldWrap.innerHTML = `<div class="perf-sold-head"><h3>${tr('Fully sold', 'Entièrement vendus')} <span class="muted small">(${soldGroups.length})</span></h3>
+        <button type="button" class="link-btn" data-perf-sold aria-expanded="${!foldSold}">${foldSold ? tr('Show', 'Afficher') : tr('Hide', 'Masquer')}</button></div>
         ${foldSold ? '' : `<div class="table-wrap"><table class="perf-table perf-sold-table">${head(firstCol, true)}<tbody>${bodyOf(sold)}</tbody>${soldTotal ? `<tfoot>${soldTotal}</tfoot>` : ''}</table></div>`}`;
     } else soldWrap.innerHTML = '';
     const untracked = data().positions.filter((p) => positionValue(p) > 0 && !ledgerFor(book(), p) && isLongTerm(p));
     const hints = [...warnings].map((w) => `<li>${esc(w)}</li>`);
-    if (untracked.length) hints.push(`<li>Sans mouvement (hors performance) : ${untracked.map((p) => esc(lineName(p))).join(', ')}.</li>`);
-    if (local.bench && !scpiOnly && !bondOnly && !(local.index.get(benchmarkKey(local.bench)) || []).length) hints.push(`<li>Cours du ${esc(benchName)} pas encore chargés (récupérés une fois par jour) : l’écart s’affichera au prochain chargement.</li>`);
+    if (untracked.length) hints.push(`<li>${tr('No transactions (excluded from performance):', 'Sans mouvement (hors performance) :')} ${untracked.map((p) => esc(lineName(p))).join(', ')}.</li>`);
+    if (local.bench && !scpiOnly && !bondOnly && !(local.index.get(benchmarkKey(local.bench)) || []).length) hints.push(`<li>${esc(tr(`${benchName} prices not loaded yet (fetched once a day): the gap will show on the next load.`, `Cours du ${benchName} pas encore chargés (récupérés une fois par jour) : l’écart s’affichera au prochain chargement.`))}</li>`);
     const bondLoading = local.bench && bondKeys.length && Object.values(BOND_BENCHMARKS).filter((b) => !(local.index.get(benchmarkKey(b.id)) || []).length);
-    if (bondLoading?.length && local.prices) hints.push(`<li>Cours de l’indice ${bondLoading.map((b) => esc(b.label)).join(' et ')} pas encore chargés (récupérés une fois par jour).</li>`);
-    if (local.period !== 'all') hints.push('<li>Sur une période, la valeur de départ vient des cours enregistrés (historique quotidien Yahoo ou justETF, cours de clôture et cours des mouvements, interpolés entre deux dates).</li>');
+    if (bondLoading?.length && local.prices) hints.push(`<li>${esc(tr(`${bondLoading.map((b) => benchLabel(b.label)).join(' and ')} index prices not loaded yet (fetched once a day).`, `Cours de l’indice ${bondLoading.map((b) => b.label).join(' et ')} pas encore chargés (récupérés une fois par jour).`))}</li>`);
+    if (local.period !== 'all') hints.push(`<li>${esc(tr('Over a period, the starting value comes from stored prices (Yahoo or justETF daily history, closing prices and transaction prices, interpolated between two dates).', 'Sur une période, la valeur de départ vient des cours enregistrés (historique quotidien Yahoo ou justETF, cours de clôture et cours des mouvements, interpolés entre deux dates).'))}</li>`);
     renderChart({ rows, equityKeys, cryptoKeys, scpiKeys, bondKeys });
     $('#perf-warnings').innerHTML = hints.length ? `<div class="alert small"><ul>${hints.join('')}</ul></div>` : '';
   }
@@ -381,7 +405,7 @@ export function setupPerf(ctx) {
         return;
       }
       const sel = local.by === 'selection' ? rows[0] : null;
-      const def = sel ? { keys: sel.keys, name: 'Sélection' } : equityKeys.length ? { keys: equityKeys, name: 'Fonds actions' } : cryptoKeys.length ? { keys: cryptoKeys, name: 'Cryptos' } : scpiKeys.length ? { keys: scpiKeys, name: 'SCPI' } : bondKeys.length ? { keys: bondKeys, name: 'Fonds obligataires' } : null;
+      const def = sel ? { keys: sel.keys, name: tr('Selection', 'Sélection') } : equityKeys.length ? { keys: equityKeys, name: tr('Equity funds', 'Fonds actions') } : cryptoKeys.length ? { keys: cryptoKeys, name: tr('Crypto', 'Cryptos') } : scpiKeys.length ? { keys: scpiKeys, name: tr('REITs / SCPI', 'SCPI') } : bondKeys.length ? { keys: bondKeys, name: tr('Bond funds', 'Fonds obligataires') } : null;
       chosen = def ? { id: def.keys.join('\n'), ...def } : null;
     }
     if (!chosen) {
@@ -395,9 +419,9 @@ export function setupPerf(ctx) {
       return;
     }
     wrap.hidden = false;
-    for (const tr of $$('#tab-performance .perf-table tr[data-chart]')) tr.classList.toggle('charted', tr.dataset.chart === chosen.id);
+    for (const row of $$('#tab-performance .perf-table tr[data-chart]')) row.classList.toggle('charted', row.dataset.chart === chosen.id);
     const benchName = chosenBench && r.bench ? chosenBench.label : null;
-    $('#perf-chart-title').textContent = `${chosen.name}${benchName ? ` face ${benchAu(benchName)}` : ''}`;
+    $('#perf-chart-title').textContent = `${chosen.name}${benchName ? ` ${vsBench(benchName)}` : ''}`;
     const pts = r.curve.map((p) => ({ ...p, x: Date.parse(`${p.date}T00:00:00Z`) }));
     // % fonds : rendement cumulé des fonds (TWR, sans l'effet des versements) face à celui de l'indice.
     // % argent : plus-value / sommes investies, pour vos fonds et le même argent dans l'indice.
@@ -412,15 +436,15 @@ export function setupPerf(ctx) {
     const own = ownName(chosen.keys);
     const datasets = (asPct
       ? [
-        { label: unit === 'money' ? `Votre argent dans ${own.replace('Vos', 'vos')}` : `${own} (rendement cumulé)`, data: pts.map((p) => ({ x: p.x, y: yOf(p) })), borderColor: ownColor, backgroundColor: `${ownColor}1f`, fill: 'origin', borderWidth: 2.2 },
-        ...(benchName ? [{ label: unit === 'money' ? `Même argent ${benchDans(benchName)}` : benchName, data: pts.map((p) => ({ x: p.x, y: bOf(p) })), borderColor: other, borderWidth: 2 }] : []),
+        { label: unit === 'money' ? tr(`Your money in ${ownLower(chosen.keys)}`, `Votre argent dans ${ownLower(chosen.keys)}`) : `${own} (${tr('cumulative return', 'rendement cumulé')})`, data: pts.map((p) => ({ x: p.x, y: yOf(p) })), borderColor: ownColor, backgroundColor: `${ownColor}1f`, fill: 'origin', borderWidth: 2.2 },
+        ...(benchName ? [{ label: unit === 'money' ? `${tr('Same money', 'Même argent')} ${inBench(benchName)}` : benchLabel(benchName), data: pts.map((p) => ({ x: p.x, y: bOf(p) })), borderColor: other, borderWidth: 2 }] : []),
       ]
       : [
         { label: own, data: pts.map((p) => ({ x: p.x, y: p.value })), borderColor: ownColor, backgroundColor: `${ownColor}1f`, fill: 'origin', borderWidth: 2.2 },
-        ...(benchName ? [{ label: `Même argent ${benchDans(benchName)}`, data: pts.map((p) => ({ x: p.x, y: p.bench })), borderColor: other, borderWidth: 2 }] : []),
-        { label: 'Investi net', data: pts.map((p) => ({ x: p.x, y: p.net })), borderColor: grey, borderWidth: 1.5, borderDash: [3, 3], stepped: 'before' },
+        ...(benchName ? [{ label: `${tr('Same money', 'Même argent')} ${inBench(benchName)}`, data: pts.map((p) => ({ x: p.x, y: p.bench })), borderColor: other, borderWidth: 2 }] : []),
+        { label: tr('Net invested', 'Investi net'), data: pts.map((p) => ({ x: p.x, y: p.net })), borderColor: grey, borderWidth: 1.5, borderDash: [3, 3], stepped: 'before' },
       ]).map((d) => ({ pointRadius: 0, pointHoverRadius: 3, tension: 0, ...d }));
-    const gapPts = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} pt${Math.abs(v) >= 2 ? 's' : ''}`;
+    const gapPts = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString(locale(), { maximumFractionDigits: 1 })} pt${Math.abs(v) >= 2 ? 's' : ''}`;
     const readout = (i) => {
       const p = pts[i ?? pts.length - 1];
       if (asPct) {
@@ -428,11 +452,11 @@ export function setupPerf(ctx) {
         const b = bOf(p);
         const gap = b === null || y === null ? null : y - b;
         const fmt = (v) => (v === null ? '—' : signedPct(v));
-        $('#perf-readout').innerHTML = `<b>${esc(dayLabel(p.date))}</b> · ${unit === 'money' ? 'votre argent' : own.replace('Vos', 'vos')} <span class="${cls(y)}">${fmt(y)}</span>${b === null ? '' : ` · ${esc(benchName)} <span class="${cls(b)}">${fmt(b)}</span> · écart <span class="${cls(gap)}">${gap === null ? '—' : gapPts(gap)}</span>`}${unit === 'money' ? ` · investi ${euro(p.invested)}` : ''}`;
+        $('#perf-readout').innerHTML = `<b>${esc(dayLabel(p.date))}</b> · ${unit === 'money' ? tr('your money', 'votre argent') : ownLower(chosen.keys)} <span class="${cls(y)}">${fmt(y)}</span>${b === null ? '' : ` · ${esc(benchLabel(benchName))} <span class="${cls(b)}">${fmt(b)}</span> · ${tr('gap', 'écart')} <span class="${cls(gap)}">${gap === null ? '—' : gapPts(gap)}</span>`}${unit === 'money' ? ` · ${tr('invested', 'investi')} ${euro(p.invested)}` : ''}`;
         return;
       }
       const gap = p.bench === null ? null : p.value - p.bench;
-      $('#perf-readout').innerHTML = `<b>${esc(dayLabel(p.date))}</b> · ${own.replace('Vos', 'vos')} ${euro(p.value)}${p.bench === null ? '' : ` · ${esc(benchName)} ${euro(p.bench)} · écart <span class="${cls(gap)}">${signedEuro(gap)}</span>`} · investi net ${euro(p.net)}`;
+      $('#perf-readout').innerHTML = `<b>${esc(dayLabel(p.date))}</b> · ${ownLower(chosen.keys)} ${euro(p.value)}${p.bench === null ? '' : ` · ${esc(benchLabel(benchName))} ${euro(p.bench)} · ${tr('gap', 'écart')} <span class="${cls(gap)}">${signedEuro(gap)}</span>`} · ${tr('net invested', 'investi net')} ${euro(p.net)}`;
     };
     Chart.defaults.color = css('--text-3');
     Chart.defaults.borderColor = css('--grid');
@@ -448,8 +472,8 @@ export function setupPerf(ctx) {
         onHover: (_e, els) => readout(els[0]?.index),
         plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, boxHeight: 2 } }, tooltip: { enabled: false } },
         scales: {
-          x: { type: 'linear', min: pts[0].x, max: pts.at(-1).x, grid: { display: false }, ticks: { maxTicksLimit: 7, maxRotation: 0, callback: (v) => new Date(v).toLocaleDateString('fr-FR', { month: 'short', year: 'numeric', timeZone: 'UTC' }) } },
-          y: { ticks: { callback: (v) => (asPct ? `${v.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %` : maskText(`${(v / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} k€`)) } },
+          x: { type: 'linear', min: pts[0].x, max: pts.at(-1).x, grid: { display: false }, ticks: { maxTicksLimit: 7, maxRotation: 0, callback: (v) => new Date(v).toLocaleDateString(locale(), { month: 'short', year: 'numeric', timeZone: 'UTC' }) } },
+          y: { ticks: { callback: (v) => (asPct ? `${v.toLocaleString(locale(), { maximumFractionDigits: 0 })} %` : maskText(`${(v / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })} k€`)) } },
         },
       },
     });
@@ -460,7 +484,7 @@ export function setupPerf(ctx) {
   // ---------------------------------------------------------------- journal
 
   const MV_FIELDS = {
-    reprise: { quantity: 1, price: 1, amount: 1, priceLabel: 'PRU (€)', amountLabel: 'Valeur ce jour-là (€)', line: true },
+    reprise: { quantity: 1, price: 1, amount: 1, priceLabel: tr('Avg. cost (€)', 'PRU (€)'), amountLabel: tr('Value on that day (€)', 'Valeur ce jour-là (€)'), line: true },
     achat: { quantity: 1, price: 1, fees: 1, sync: 1, line: true },
     vente: { quantity: 1, price: 1, fees: 1, sync: 1, line: true },
     dividende: { amount: 1, line: true },
@@ -468,7 +492,7 @@ export function setupPerf(ctx) {
     impot: { amount: 1, line: true },
     versement: { amount: 1 },
     retrait: { amount: 1 },
-    frais: { quantity: 1, amount: 1, sync: 1, line: true, amountLabel: 'Montant des frais (€)' },
+    frais: { quantity: 1, amount: 1, sync: 1, line: true, amountLabel: tr('Fee amount (€)', 'Montant des frais (€)') },
   };
 
   /** Types de mouvement qui peuvent ouvrir une nouvelle ligne dans Positions. */
@@ -560,7 +584,7 @@ export function setupPerf(ctx) {
     const form = $('#mv-form');
     const type = $('#mv-type');
     if (!type.options.length) {
-      type.innerHTML = Object.entries(MOVEMENT_TYPES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
+      type.innerHTML = Object.keys(MOVEMENT_TYPES).map((k) => `<option value="${k}">${esc(labelMovementType(k))}</option>`).join('');
       type.value = 'achat';
       $('#mv-date').value = parisDate();
       $('#mv-class').innerHTML = ASSET_CLASSES.filter((c) => !isValueClass(c)).map((c) => `<option>${esc(c)}</option>`).join('');
@@ -588,7 +612,7 @@ export function setupPerf(ctx) {
     $('#mv-label').placeholder = f.line ? '' : 'Facultatif : support sans cours (fonds euros…)';
     // Nouveau support (saisie libre) : sa classe, pour la ligne créée dans Positions.
     $('#mv-class-wrap').hidden = !(OPENS_LINE.includes(t) && $('#mv-line').value === '');
-    $('#mv-help').textContent = MOVEMENT_TYPES[t]?.help || '';
+    $('#mv-help').textContent = labelMovementHelp(t, MOVEMENT_TYPES[t]?.help);
   }
 
   function fillFromLine() {
@@ -623,12 +647,12 @@ export function setupPerf(ctx) {
     const err = (msg) => {
       $('#mv-help').innerHTML = `<span class="neg">${esc(msg)}</span>`;
     };
-    if (!m.date) return err('Date manquante.');
-    if (!m.envelope) return err('Enveloppe manquante.');
-    if (f.line && !m.label) return err('Choisissez une ligne ou saisissez le nom du support.');
-    if (f.quantity && !(m.quantity > 0)) return err('Quantité positive attendue.');
-    if (f.price && !(m.price > 0) && !(m.amount > 0)) return err(type === 'reprise' ? 'PRU attendu.' : 'Prix unitaire attendu.');
-    if ((!f.quantity || type === 'frais') && !(m.amount > 0)) return err('Montant positif attendu.');
+    if (!m.date) return err(tr('Date missing.', 'Date manquante.'));
+    if (!m.envelope) return err(tr('Account missing.', 'Enveloppe manquante.'));
+    if (f.line && !m.label) return err(tr('Pick a line or type the asset name.', 'Choisissez une ligne ou saisissez le nom du support.'));
+    if (f.quantity && !(m.quantity > 0)) return err(tr('A positive quantity is expected.', 'Quantité positive attendue.'));
+    if (f.price && !(m.price > 0) && !(m.amount > 0)) return err(type === 'reprise' ? tr('Average cost expected.', 'PRU attendu.') : tr('Unit price expected.', 'Prix unitaire attendu.'));
+    if ((!f.quantity || type === 'frais') && !(m.amount > 0)) return err(tr('A positive amount is expected.', 'Montant positif attendu.'));
     const known = data().positions.some((p) => positionKey(p) === positionKey(m));
     movements().push(m);
     movements().sort((a, b) => a.date.localeCompare(b.date));
@@ -638,34 +662,39 @@ export function setupPerf(ctx) {
     alignQuantities(new Set([positionKey(m)]), created ? { ...m, assetClass: $('#mv-class').value || 'Actions' } : null);
     for (const id of ['mv-quantity', 'mv-price', 'mv-amount', 'mv-fees', 'mv-note']) $(`#${id}`).value = '';
     renderMovements();
-    $('#mv-help').textContent = `${MOVEMENT_TYPES[type].label} du ${frDate(m.date)} ajouté${created ? ' : nouvelle ligne créée dans Positions' : ''}.`;
+    $('#mv-help').textContent = tr(
+      `${labelMovementType(type)} on ${frDate(m.date)} added${created ? ': new line created in Positions' : ''}.`,
+      `${MOVEMENT_TYPES[type].label} du ${frDate(m.date)} ajouté${created ? ' : nouvelle ligne créée dans Positions' : ''}.`,
+    );
   }
 
   function renderJournal() {
     const ms = movements();
     const envs = [...new Set(ms.map((m) => m.envelope).filter(Boolean))].sort();
     if (local.filter && !envs.includes(local.filter)) local.filter = '';
-    $('#mv-filter').innerHTML = `<option value="">Toutes</option>${envs.map((e) => `<option ${e === local.filter ? 'selected' : ''}>${esc(e)}</option>`).join('')}`;
+    $('#mv-filter').innerHTML = `<option value="">${tr('All', 'Toutes')}</option>${envs.map((e) => `<option ${e === local.filter ? 'selected' : ''}>${esc(e)}</option>`).join('')}`;
     const shown = ms.map((m, i) => [m, i]).filter(([m]) => !local.filter || m.envelope === local.filter).reverse();
     $('#mv-count').textContent = ms.length ? `${ms.length}` : '';
     const starts = startingMovements(data().positions, ms);
     $('#mv-start').hidden = !starts.length;
-    $('#mv-start').textContent = ms.length ? `Ajouter les ${starts.length} ligne${starts.length > 1 ? 's' : ''} sans mouvement` : 'Partir des positions actuelles';
+    $('#mv-start').textContent = ms.length
+      ? tr(`Add the ${starts.length} line${starts.length > 1 ? 's' : ''} without transactions`, `Ajouter les ${starts.length} ligne${starts.length > 1 ? 's' : ''} sans mouvement`)
+      : tr('Start from current positions', 'Partir des positions actuelles');
     const reprises = ms.filter((m) => m.type === 'reprise' && m.quantity);
     $('#mv-start-info').innerHTML = reprises.length
-      ? '<p class="muted small">Positions de départ : le PRU vaut le cours du jour de départ tant que vous ne le corrigez pas. Saisissez le PRU de votre courtier dans la colonne Prix (en gras) : il sert à la plus-value latente et à l’impôt du compte-titres, de la crypto et des SCPI. La performance, elle, part de la valeur du jour de départ.</p>'
+      ? `<p class="muted small">${esc(tr('Opening positions: the average cost equals the price on the opening day until you correct it. Enter your broker’s average cost in the Price column (in bold): it drives the unrealized gain and the tax on brokerage, crypto, and REIT/SCPI accounts. Performance starts from the value on the opening day.', 'Positions de départ : le PRU vaut le cours du jour de départ tant que vous ne le corrigez pas. Saisissez le PRU de votre courtier dans la colonne Prix (en gras) : il sert à la plus-value latente et à l’impôt du compte-titres, de la crypto et des SCPI. La performance, elle, part de la valeur du jour de départ.'))}</p>`
       : '';
     const b = book();
-    $('#mv-table').innerHTML = `<thead><tr><th>Date</th><th>Type</th><th>Enveloppe</th><th>Support</th><th class="num">Quantité</th><th class="num">Prix</th><th class="num">Montant</th><th class="num">Frais</th><th>Note</th><th></th></tr></thead>
+    $('#mv-table').innerHTML = `<thead><tr><th>Date</th><th>Type</th><th>${tr('Account', 'Enveloppe')}</th><th>${tr('Asset', 'Support')}</th><th class="num">${tr('Quantity', 'Quantité')}</th><th class="num">${tr('Price', 'Prix')}</th><th class="num">${tr('Amount', 'Montant')}</th><th class="num">${tr('Fees', 'Frais')}</th><th>Note</th><th></th></tr></thead>
       <tbody>${shown
         .map(([m, i]) => {
           const gross = num(m.amount) ?? (num(m.quantity) !== null && num(m.price) !== null ? m.quantity * m.price : null);
-          return `<tr><td>${frDate(m.date)}</td><td>${esc(MOVEMENT_TYPES[m.type]?.label || m.type)}</td><td>${esc(m.envelope || '')}</td><td>${esc(m.label || '—')}</td>
-          <td class="num">${m.quantity ?? ''}</td><td class="num">${m.type === 'reprise' && m.quantity ? `<input type="number" class="money pru-input" step="any" min="0" data-mv-pru="${i}" value="${m.price ?? ''}" aria-label="PRU de ${esc(m.label)}" title="PRU (prix de revient unitaire) affiché par votre courtier">` : m.price !== null && m.price !== undefined ? euro(m.price, 2) : ''}</td><td class="num">${gross !== null ? euro(gross, 2) : ''}</td>
+          return `<tr><td>${frDate(m.date)}</td><td>${esc(labelMovementType(m.type))}</td><td>${esc(m.envelope || '')}</td><td>${esc(m.label || '—')}</td>
+          <td class="num">${m.quantity ?? ''}</td><td class="num">${m.type === 'reprise' && m.quantity ? `<input type="number" class="money pru-input" step="any" min="0" data-mv-pru="${i}" value="${m.price ?? ''}" aria-label="${esc(tr(`Average cost of ${m.label}`, `PRU de ${m.label}`))}" title="${esc(tr('Average cost per unit shown by your broker', 'PRU (prix de revient unitaire) affiché par votre courtier'))}">` : m.price !== null && m.price !== undefined ? euro(m.price, 2) : ''}</td><td class="num">${gross !== null ? euro(gross, 2) : ''}</td>
           <td class="num">${m.fees ? euro(m.fees, 2) : ''}</td><td class="small muted">${esc(m.note || '')}</td>
-          <td><button type="button" class="icon-btn" data-del-mv="${i}" aria-label="Supprimer ce mouvement">✕</button></td></tr>`;
+          <td><button type="button" class="icon-btn" data-del-mv="${i}" aria-label="${esc(tr('Delete this transaction', 'Supprimer ce mouvement'))}">✕</button></td></tr>`;
         })
-        .join('') || '<tr><td colspan="10" class="muted">Aucun mouvement.</td></tr>'}</tbody>`;
+        .join('') || `<tr><td colspan="10" class="muted">${tr('No transactions.', 'Aucun mouvement.')}</td></tr>`}</tbody>`;
     return b;
   }
 
@@ -684,37 +713,38 @@ export function setupPerf(ctx) {
     }));
     const totalValue = totals(d.positions).total;
     const s = saleTaxSummary(results, totalValue);
-    const envSub = `${s.knownCount} enveloppe${s.knownCount > 1 ? 's' : ''} sur ${s.totalCount}`;
+    const envSub = tr(`${s.knownCount} of ${s.totalCount} account${s.totalCount > 1 ? 's' : ''}`, `${s.knownCount} enveloppe${s.knownCount > 1 ? 's' : ''} sur ${s.totalCount}`);
+    const ofWealth = tr('of net worth', 'du patrimoine');
     const kpis = [
-      ['Impôt estimé', euro(s.totalTax), s.taxPct !== null ? `${pct(s.taxPct)} du patrimoine · ${envSub}` : envSub],
-      ['Net après impôt', euro(s.netAfterTax), `sur ${euro(totalValue)} de patrimoine`],
-      ['Plus-values imposables', euro(s.totalGain), s.gainPct !== null ? `${pct(s.gainPct)} du patrimoine` : ''],
-      ['Gain à attendre', euro(s.totalWait), s.totalWait ? 'en attendant que l’avantage fiscal soit acquis' : 'Aucun avantage fiscal en attente'],
+      [tr('Estimated tax', 'Impôt estimé'), euro(s.totalTax), s.taxPct !== null ? `${pct(s.taxPct)} ${ofWealth} · ${envSub}` : envSub],
+      [tr('Net after tax', 'Net après impôt'), euro(s.netAfterTax), tr(`out of ${euro(totalValue)} net worth`, `sur ${euro(totalValue)} de patrimoine`)],
+      [tr('Taxable gains', 'Plus-values imposables'), euro(s.totalGain), s.gainPct !== null ? `${pct(s.gainPct)} ${ofWealth}` : ''],
+      [tr('Gain from waiting', 'Gain à attendre'), euro(s.totalWait), s.totalWait ? tr('by waiting until the tax advantage is acquired', 'en attendant que l’avantage fiscal soit acquis') : tr('No pending tax advantage', 'Aucun avantage fiscal en attente')],
     ];
     $('#sale-tax-kpis').innerHTML = kpis.map(([l, v, s]) => `<div class="kpi"><div class="label">${esc(l)}</div><div class="value">${esc(v)}</div><div class="sub" title="${esc(s)}">${esc(s)}</div></div>`).join('');
 
-    $('#sale-tax-table').innerHTML = `<thead><tr><th>Enveloppe</th><th class="num">Valeur</th><th class="num">Base</th><th class="num">Plus-value</th><th class="num">Impôt estimé</th><th class="num">Net</th><th>Avantage fiscal</th><th class="num">Gain à attendre</th></tr></thead>
+    $('#sale-tax-table').innerHTML = `<thead><tr><th>${tr('Account', 'Enveloppe')}</th><th class="num">${tr('Value', 'Valeur')}</th><th class="num">${tr('Basis', 'Base')}</th><th class="num">${tr('Gain', 'Plus-value')}</th><th class="num">${tr('Estimated tax', 'Impôt estimé')}</th><th class="num">Net</th><th>${tr('Tax advantage', 'Avantage fiscal')}</th><th class="num">${tr('Gain from waiting', 'Gain à attendre')}</th></tr></thead>
       <tbody>${results
         .filter((r) => r.value > 0 || r.basis)
         .map((r) => {
-          const basisNote = { versements: 'versements nets', pru: 'PRU', capital: 'capital' }[r.basisSource] || '';
+          const basisNote = { versements: tr('net deposits', 'versements nets'), pru: tr('avg. cost', 'PRU'), capital: 'capital' }[r.basisSource] || '';
           let advantage = '—';
-          if (r.unlockDate) advantage = r.unlocked === false || r.kind === 'SCPI' ? `<span class="warn-text">à partir du ${frDate(r.unlockDate)}</span>` : `acquis depuis le ${frDate(r.unlockDate)}`;
-          else if (r.missing.includes('date d’ouverture')) advantage = '<span class="muted">date d’ouverture ?</span>';
-          const missing = r.missing.length ? `<div class="small muted">Manque : ${r.missing.map(esc).join(', ')}</div>` : '';
+          if (r.unlockDate) advantage = r.unlocked === false || r.kind === 'SCPI' ? `<span class="warn-text">${tr('from', 'à partir du')} ${frDate(r.unlockDate)}</span>` : `${tr('acquired since', 'acquis depuis le')} ${frDate(r.unlockDate)}`;
+          else if (r.missing.includes('date d’ouverture')) advantage = `<span class="muted">${tr('opening date?', 'date d’ouverture ?')}</span>`;
+          const missing = r.missing.length ? `<div class="small muted">${tr('Missing:', 'Manque :')} ${r.missing.map(esc).join(', ')}</div>` : '';
           const warn = r.warning ? `<tr class="tax-warning"><td colspan="8"><div class="alert small">${esc(maskText(r.warning))}</div></td></tr>` : '';
-          return `<tr><td class="w-m"><strong>${esc(r.name)}</strong><div class="small muted">${esc(ACCOUNT_KINDS[r.kind] || r.kind)}</div></td>
+          return `<tr><td class="w-m"><strong>${esc(r.name)}</strong><div class="small muted">${esc(labelAccountKind(r.kind))}</div></td>
             <td class="num">${euro(r.value)}</td>
             <td class="num">${r.basis === null ? '—' : euro(r.basis)}<div class="small muted">${basisNote}</div></td>
             <td class="num ${cls(r.gain)}">${r.gain === null ? '—' : signedEuro(r.gain)}</td>
-            <td class="num">${r.tax === null ? '—' : euro(r.tax)}${r.rate ? `<div class="small muted">${pct(r.rate)} de la valeur</div>` : ''}${missing}</td>
+            <td class="num">${r.tax === null ? '—' : euro(r.tax)}${r.rate ? `<div class="small muted">${pct(r.rate)} ${tr('of value', 'de la valeur')}</div>` : ''}${missing}</td>
             <td class="num">${r.net === null ? '—' : euro(r.net)}</td>
             <td>${advantage}</td>
             <td class="num ${r.waitSaving > 0 ? 'pos' : ''}">${r.waitSaving > 0 ? euro(r.waitSaving) : '—'}</td></tr>${warn}`;
         })
         .join('')}</tbody>`;
     const notes = [...new Set(results.flatMap((r) => r.notes.map((n) => `${r.name} : ${n}`)))];
-    $('#sale-tax-notes').innerHTML = notes.length ? `<details class="small muted"><summary>Hypothèses et limites (${notes.length})</summary><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></details>` : '';
+    $('#sale-tax-notes').innerHTML = notes.length ? `<details class="small muted"><summary>${tr('Assumptions and limits', 'Hypothèses et limites')} (${notes.length})</summary><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></details>` : '';
 
     const customLogos = local.customLogos || [];
     const logoOptions = (selected) => {
@@ -770,11 +800,11 @@ export function setupPerf(ctx) {
       writeFlag('patrimoine-perf-sold', local.showSold);
       return renderPerformance();
     }
-    const tr = e.target.closest?.('#tab-performance .perf-table tr[data-chart]');
-    if (!tr || !local.rowKeys.has(tr.dataset.chart)) return;
-    const row = local.rowKeys.get(tr.dataset.chart);
+    const rowEl = e.target.closest?.('#tab-performance .perf-table tr[data-chart]');
+    if (!rowEl || !local.rowKeys.has(rowEl.dataset.chart)) return;
+    const row = local.rowKeys.get(rowEl.dataset.chart);
     if (!isChartable(row.keys)) return; // courbe : fonds actions, cryptos, SCPI ou obligations (une seule famille)
-    local.chart = { id: tr.dataset.chart, keys: row.keys, name: row.name };
+    local.chart = { id: rowEl.dataset.chart, keys: row.keys, name: row.name };
     renderPerformance();
     $('#perf-chart-wrap').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
@@ -877,7 +907,7 @@ export function setupPerf(ctx) {
     const el = e.target.closest('[data-del-mv]');
     if (!el) return;
     const m = movements()[el.dataset.delMv];
-    if (!m || !(await confirmDelete(`${MOVEMENT_TYPES[m.type]?.label || m.type} (${frDate(m.date)})`, tr('Position quantity will be recalculated from the ledger.', 'La quantité de la position est recalculée d’après le journal.')))) return;
+    if (!m || !(await confirmDelete(`${labelMovementType(m.type)} (${frDate(m.date)})`, tr('Position quantity will be recalculated from the ledger.', 'La quantité de la position est recalculée d’après le journal.')))) return;
     const p = data().positions.find((x) => positionKey(x) === positionKey(m));
     const wasTracked = p && tracksQuantity(p);
     movements().splice(Number(el.dataset.delMv), 1);

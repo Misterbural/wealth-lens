@@ -686,7 +686,8 @@ export function openBank(store, { config = bankConfigFromEnv(), fetch = globalTh
   }
 
   /** Alertes d'accès bancaire (évaluées avec les autres, voir patrimoine-alerts.js). */
-  function conditions(id, today, now = new Date()) {
+  function conditions(id, today, now = new Date(), lang = null) {
+    const en = lang === 'en'; // langue de l'instance : français sauf 'en'
     const out = [];
     for (const l of links(id)) {
       const until = parisNow(new Date(l.valid_until)).date;
@@ -694,20 +695,24 @@ export function openBank(store, { config = bankConfigFromEnv(), fetch = globalTh
       if (expired(l, now) || left <= 0) {
         out.push({
           key: `bank:expired:${l.id}`, kind: 'state', level: 'alert',
-          title: `Accès ${l.aspsp} expiré`,
-          text: `Les soldes ${l.aspsp} ne sont plus mis à jour${l.ok_at ? ` depuis le ${dateFr(l.ok_at)}` : ''}. Renouveler l’accès dans Réglages → Comptes bancaires (accord à redonner sur le site de la banque).`,
+          title: en ? `${l.aspsp} access expired` : `Accès ${l.aspsp} expiré`,
+          text: en
+            ? `${l.aspsp} balances are no longer updated${l.ok_at ? ` since ${dateFr(l.ok_at)}` : ''}. Renew access in Settings → Bank accounts (consent to give again on the bank's site).`
+            : `Les soldes ${l.aspsp} ne sont plus mis à jour${l.ok_at ? ` depuis le ${dateFr(l.ok_at)}` : ''}. Renouveler l’accès dans Réglages → Comptes bancaires (accord à redonner sur le site de la banque).`,
         });
       } else if (left <= WARN_DAYS) {
         out.push({
           key: `bank:expiring:${l.id}`, kind: 'state', level: 'warn',
-          title: `Accès ${l.aspsp} à renouveler avant le ${dateFr(until)}`,
-          text: `L’accord DSP2 donné à ${l.aspsp} expire dans ${left} jour${left > 1 ? 's' : ''}. Le renouveler dans Réglages → Comptes bancaires : les comptes restent rattachés à leurs lignes.`,
+          title: en ? `Renew ${l.aspsp} access before ${dateFr(until)}` : `Accès ${l.aspsp} à renouveler avant le ${dateFr(until)}`,
+          text: en
+            ? `The PSD2 consent given to ${l.aspsp} expires in ${left} day${left > 1 ? 's' : ''}. Renew it in Settings → Bank accounts: accounts stay linked to their lines.`
+            : `L’accord DSP2 donné à ${l.aspsp} expire dans ${left} jour${left > 1 ? 's' : ''}. Le renouveler dans Réglages → Comptes bancaires : les comptes restent rattachés à leurs lignes.`,
         });
       } else if (l.error && (!l.ok_at || daysBetween(parisNow(new Date(l.ok_at)).date, today) >= ERROR_GRACE_DAYS)) {
         out.push({
           key: `bank:sync:${l.id}`, kind: 'state', level: 'warn',
-          title: `Synchro ${l.aspsp} en échec`,
-          text: `${l.ok_at ? `Dernière lecture complète le ${dateFr(l.ok_at)}. ` : ''}${l.error}`,
+          title: en ? `${l.aspsp} sync failing` : `Synchro ${l.aspsp} en échec`,
+          text: `${l.ok_at ? (en ? `Last full read on ${dateFr(l.ok_at)}. ` : `Dernière lecture complète le ${dateFr(l.ok_at)}. `) : ''}${l.error}`,
         });
       }
     }

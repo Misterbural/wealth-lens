@@ -4,7 +4,7 @@
 // - MCP write audit log.
 
 import { askConfirm } from '/confirm-dialog.js';
-import { locale, t, tr } from '/i18n-client.js';
+import { labelMcpScope, locale, t, tr } from '/i18n-client.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -58,7 +58,7 @@ export function initMcpUi(ctx) {
       const checked = !!s.uiScopes?.[sc];
       return `<label class="mcp-scope-row ${envOk ? '' : 'muted'}">
         <input type="checkbox" data-mcp-scope="${sc}" ${checked ? 'checked' : ''} ${!envOk || busy ? 'disabled' : ''}>
-        <span><code>${esc(sc)}</code> — ${esc(labels[sc] || sc)}${envOk ? '' : ` <small>(${esc(tr('not enabled in MCP_WRITE_SCOPES', 'non ouvert dans MCP_WRITE_SCOPES'))})</small>`}</span>
+        <span><code>${esc(sc)}</code> — ${esc(labelMcpScope(sc, labels[sc]))}${envOk ? '' : ` <small>(${esc(tr('not enabled in MCP_WRITE_SCOPES', 'non ouvert dans MCP_WRITE_SCOPES'))})</small>`}</span>
       </label>`;
     }).join('');
 

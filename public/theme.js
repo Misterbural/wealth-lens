@@ -16,7 +16,8 @@ function render() {
   if (!button) return;
   const dark = currentTheme() === 'dark';
   button.setAttribute('aria-pressed', String(dark));
-  const label = dark ? 'Passer en mode clair' : 'Passer en mode sombre';
+  const fr = document.documentElement.lang === 'fr';
+  const label = dark ? (fr ? 'Passer en mode clair' : 'Switch to light mode') : (fr ? 'Passer en mode sombre' : 'Switch to dark mode');
   button.setAttribute('aria-label', label);
   button.title = label;
 }

@@ -16,7 +16,7 @@
       const t = localStorage.getItem('theme');
       if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
       const l = localStorage.getItem('wealth-lens-lang');
-      if (l === 'fr' || l === 'en') document.documentElement.lang = l;
+      document.documentElement.lang = l === 'fr' || l === 'en' ? l : /^fr\b/i.test((navigator.languages && navigator.languages[0]) || navigator.language || '') ? 'fr' : 'en';
     } catch {}
   </script>
   <style>

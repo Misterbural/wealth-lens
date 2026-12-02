@@ -210,7 +210,15 @@ function kindLines(kind, targets) {
   return { keep: () => true, of: (p) => (isEuro(p) ? 'Obligations' : p.assetClass) };
 }
 /** « du portefeuille », « de la partie actions », « de la poche obligations ». */
-export const kindBase = (kind) => ({ class: 'du portefeuille', pocket: 'de la partie actions', bond: 'de la poche obligations' })[kind] || 'du portefeuille';
+/**
+ * Texte d'interface partagé : anglais dans une page affichée en anglais (<html lang="en">),
+ * français ailleurs (serveur, MCP, rapports, tests).
+ */
+export const ui = (fr, en) => (typeof document !== 'undefined' && document.documentElement?.lang === 'en' ? en : fr);
+
+export const kindBase = (kind) => ui(
+  ({ class: 'du portefeuille', pocket: 'de la partie actions', bond: 'de la poche obligations' })[kind] || 'du portefeuille',
+  ({ class: 'of the portfolio', pocket: 'of equities', bond: 'of the bond sleeve' })[kind] || 'of the portfolio');
 
 /** Lignes long terme d'une ligne de la cible (classe, poche actions ou part de la poche obligations). */
 export function allocLines(positions, kind, name, targets = []) {
@@ -431,12 +439,15 @@ export function rebasedCurve(settings, annualReturn, startTs, startValue, untilT
 }
 
 const VERDICTS = [
-  [5, 'Nettement plus vite'],
-  [0, 'Un peu plus vite'],
-  [-5, 'Un peu moins vite'],
-  [-Infinity, 'Nettement moins vite'],
+  [5, 'Nettement plus vite', 'Much faster'],
+  [0, 'Un peu plus vite', 'Slightly faster'],
+  [-5, 'Un peu moins vite', 'Slightly slower'],
+  [-Infinity, 'Nettement moins vite', 'Much slower'],
 ];
-export const verdict = (gapPct) => VERDICTS.find(([min]) => gapPct >= min)[1];
+export const verdict = (gapPct) => {
+  const v = VERDICTS.find(([min]) => gapPct >= min);
+  return ui(v[1], v[2]);
+};
 
 /**
  * Bilan par année civile : progression réelle contre progression attendue sur
@@ -521,11 +532,15 @@ export const RENTE_DEFAULTS = { incomeMonthly: 2000, withdrawalRate: 3.5, inflat
 /** Verdict de la phase de rente : niveau (ok, warn, bad), titre et phrase. */
 export function renteVerdict(sim) {
   if (!sim?.status) return null;
-  const pctTxt = (v) => `${Math.round(v * 100)} %`;
+  const pctTxt = (v) => ui(`${Math.round(v * 100)} %`, `${Math.round(v * 100)}%`);
   const endAge = sim.table.at(-1).age + 1;
-  if (sim.status === 'echec') return { level: 'bad', title: 'Échec', text: `Capital épuisé à ${sim.depletedAge} ans : la rente ne tient pas jusqu’à ${endAge} ans.` };
-  if (sim.status === 'baisse') return { level: 'warn', title: 'Capital entamé', text: `La rente tient jusqu’à ${endAge} ans, mais le capital baisse : il en reste ${pctTxt(sim.endRatio)} (euros d’aujourd’hui).` };
-  return { level: 'ok', title: 'Rente durable', text: `Le capital se maintient ou grandit : ${pctTxt(sim.endRatio)} du départ à ${endAge} ans (euros d’aujourd’hui).` };
+  if (sim.status === 'echec') {
+    return { level: 'bad', title: ui('Échec', 'Fails'), text: ui(`Capital épuisé à ${sim.depletedAge} ans : la rente ne tient pas jusqu’à ${endAge} ans.`, `Capital runs out at age ${sim.depletedAge}: the income does not last until ${endAge}.`) };
+  }
+  if (sim.status === 'baisse') {
+    return { level: 'warn', title: ui('Capital entamé', 'Capital drawn down'), text: ui(`La rente tient jusqu’à ${endAge} ans, mais le capital baisse : il en reste ${pctTxt(sim.endRatio)} (euros d’aujourd’hui).`, `The income lasts until ${endAge}, but the capital shrinks: ${pctTxt(sim.endRatio)} remains (today's euros).`) };
+  }
+  return { level: 'ok', title: ui('Rente durable', 'Sustainable income'), text: ui(`Le capital se maintient ou grandit : ${pctTxt(sim.endRatio)} du départ à ${endAge} ans (euros d’aujourd’hui).`, `Capital holds or grows: ${pctTxt(sim.endRatio)} of the start at age ${endAge} (today's euros).`) };
 }
 
 /** Capital final ≥ cette part du capital de départ (euros d'aujourd'hui) : rente durable. */
@@ -679,15 +694,21 @@ export function simulateRente(rente, options) {
 
 // ------------------------------------------------------------------ conseils
 
-const fmt = (v) => `${Math.round(v).toLocaleString('fr-FR')} €`;
+const fmtIn = (v, lang) => (lang === 'en' ? `€${Math.round(v).toLocaleString('en-GB')}` : `${Math.round(v).toLocaleString('fr-FR')} €`);
+const fmt = (v) => fmtIn(v, ui('fr', 'en'));
 /** Comment revenir à la cible : dans l'enveloppe si la poche n'est que dans une (sans impôt pour un PEA). */
-export function rebalanceHow(a) {
+export function rebalanceHow(a, lang = ui('fr', 'en')) {
   const env = a.envelopes?.length === 1 ? a.envelopes[0] : '';
-  const action = a.gap > 0 ? `acheter pour environ ${fmt(a.gap)}` : `vendre pour environ ${fmt(-a.gap)}`;
+  if (lang === 'en') {
+    const action = a.gap > 0 ? `buy about ${fmtIn(a.gap, 'en')}` : `sell about ${fmtIn(-a.gap, 'en')}`;
+    if (!env) return `${action} (switch)`;
+    return `${action} in the ${env}${/^PEA/i.test(env) ? ', tax-free' : ''}`;
+  }
+  const action = a.gap > 0 ? `acheter pour environ ${fmtIn(a.gap, 'fr')}` : `vendre pour environ ${fmtIn(-a.gap, 'fr')}`;
   if (!env) return `${action} (arbitrage)`;
   return `${action} dans le ${env}${/^PEA/i.test(env) ? ', sans impôt' : ''}`;
 }
-const pctFr = (v) => `${Number(v).toFixed(1).replace('.', ',').replace(/,0$/, '')} %`;
+const pctFr = (v) => ui(`${Number(v).toFixed(1).replace('.', ',').replace(/,0$/, '')} %`, `${Number(v).toFixed(1).replace(/\.0$/, '')}%`);
 
 /**
  * Règles d'allocation non respectées : part actuelle hors des seuils bas/haut
@@ -719,20 +740,24 @@ export function ruleAlerts(positions, targets) {
 export function adviceFor({ positions, targets, history, todos, settings, today = currentMonth() }) {
   const out = ruleAlerts(positions, targets).map((a) => ({
     level: 'alert',
-    title: `${a.name} : ${a.side === 'max' ? `au-dessus de ${pctFr(a.max)}` : `sous ${pctFr(a.min)}`}`,
-    text: `Règle non respectée : ${pctFr(a.pct)} ${kindBase(a.kind)} (seuils ${a.min === null ? '–' : pctFr(a.min)} / ${a.max === null ? '–' : pctFr(a.max)}). Ramener à ${pctFr(a.targetPct)} maintenant : ${rebalanceHow(a)}.`,
+    title: ui(`${a.name} : ${a.side === 'max' ? `au-dessus de ${pctFr(a.max)}` : `sous ${pctFr(a.min)}`}`, `${a.name}: ${a.side === 'max' ? `above ${pctFr(a.max)}` : `below ${pctFr(a.min)}`}`),
+    text: ui(
+      `Règle non respectée : ${pctFr(a.pct)} ${kindBase(a.kind)} (seuils ${a.min === null ? '–' : pctFr(a.min)} / ${a.max === null ? '–' : pctFr(a.max)}). Ramener à ${pctFr(a.targetPct)} maintenant : ${rebalanceHow(a)}.`,
+      `Rule broken: ${pctFr(a.pct)} ${kindBase(a.kind)} (bands ${a.min === null ? '–' : pctFr(a.min)} / ${a.max === null ? '–' : pctFr(a.max)}). Bring back to ${pctFr(a.targetPct)} now: ${rebalanceHow(a)}.`),
   }));
   const threshold = num(settings?.driftThreshold) || 5;
   for (const kind of ALLOC_KINDS) {
     const alloc = allocation(positions, targets, kind);
-    const what = { class: 'classe d’actifs', pocket: 'poche actions', bond: 'poche obligations' }[kind];
+    const what = ui({ class: 'classe d’actifs', pocket: 'poche actions', bond: 'poche obligations' }[kind], { class: 'asset class', pocket: 'equity sleeve', bond: 'bond sleeve' }[kind]);
     for (const r of alloc.rows) {
       if (r.targetPct === null || r.cash || r.min !== null || r.max !== null || Math.abs(r.gapPts) < threshold) continue;
       const over = r.gapPts < 0;
       out.push({
         level: 'warn',
-        title: `${r.name} : ${over ? 'au-dessus' : 'en dessous'} de la cible`,
-        text: `${r.pct.toFixed(1).replace('.', ',')} % contre ${r.targetPct.toFixed(1).replace('.', ',')} % visés (${what}). ${over ? `Alléger d’environ ${fmt(-r.gap)} ou orienter les prochains apports ailleurs.` : `Renforcer d’environ ${fmt(r.gap)}, en priorité avec les apports.`}`,
+        title: ui(`${r.name} : ${over ? 'au-dessus' : 'en dessous'} de la cible`, `${r.name}: ${over ? 'above' : 'below'} target`),
+        text: ui(
+          `${r.pct.toFixed(1).replace('.', ',')} % contre ${r.targetPct.toFixed(1).replace('.', ',')} % visés (${what}). ${over ? `Alléger d’environ ${fmt(-r.gap)} ou orienter les prochains apports ailleurs.` : `Renforcer d’environ ${fmt(r.gap)}, en priorité avec les apports.`}`,
+          `${r.pct.toFixed(1)}% vs ${r.targetPct.toFixed(1)}% target (${what}). ${over ? `Trim by about ${fmt(-r.gap)} or direct new contributions elsewhere.` : `Top up by about ${fmt(r.gap)}, preferably with new contributions.`}`),
       });
     }
     if (kind === 'pocket') {
@@ -745,22 +770,34 @@ export function adviceFor({ positions, targets, history, todos, settings, today 
         if (first) {
           out.push({
             level: 'info',
-            title: 'Prochain apport actions',
-            text: `${c.envelope ? `Ligne du ${c.envelope} la plus en retard` : 'Poche la plus en retard'} : ${first.name}${first.lines.length ? ` (${first.lines.join(', ')})` : ''}${row && row.gap > 0 ? `, ${fmt(row.gap)} sous la cible` : ''}. ${c.mode === 'single' ? `Le prochain versement${monthly ? ` de ${fmt(monthly)}` : ''} va entièrement sur cette ligne.` : 'Le prochain versement va d’abord sur cette ligne.'}`,
+            title: ui('Prochain apport actions', 'Next equity contribution'),
+            text: ui(
+              `${c.envelope ? `Ligne du ${c.envelope} la plus en retard` : 'Poche la plus en retard'} : ${first.name}${first.lines.length ? ` (${first.lines.join(', ')})` : ''}${row && row.gap > 0 ? `, ${fmt(row.gap)} sous la cible` : ''}. ${c.mode === 'single' ? `Le prochain versement${monthly ? ` de ${fmt(monthly)}` : ''} va entièrement sur cette ligne.` : 'Le prochain versement va d’abord sur cette ligne.'}`,
+              `${c.envelope ? `Most underweight ${c.envelope} line` : 'Most underweight sleeve'}: ${first.name}${first.lines.length ? ` (${first.lines.join(', ')})` : ''}${row && row.gap > 0 ? `, ${fmt(row.gap)} below target` : ''}. ${c.mode === 'single' ? `The next contribution${monthly ? ` of ${fmt(monthly)}` : ''} goes entirely to this line.` : 'The next contribution goes to this line first.'}`),
           });
         }
       } else {
         const behind = alloc.rows.filter((r) => r.gap > 0).sort((a, b) => b.gap - a.gap)[0];
-        if (behind) out.push({ level: 'info', title: 'Prochain apport actions', text: `La poche la plus en retard est ${behind.name} (${fmt(behind.gap)} sous la cible) : c’est là que va le prochain versement.` });
+        if (behind) {
+          out.push({
+            level: 'info',
+            title: ui('Prochain apport actions', 'Next equity contribution'),
+            text: ui(`La poche la plus en retard est ${behind.name} (${fmt(behind.gap)} sous la cible) : c’est là que va le prochain versement.`, `The most underweight sleeve is ${behind.name} (${fmt(behind.gap)} below target): the next contribution goes there.`),
+          });
+        }
       }
     }
   }
   const open = (todos || []).filter((t) => !t.done);
-  if (open.length) out.push({ level: 'info', title: `${open.length} tâche${open.length > 1 ? 's' : ''} en cours`, text: `Prochaine : ${open[0].text}` });
+  if (open.length) {
+    const s = open.length > 1 ? 's' : '';
+    out.push({ level: 'info', title: ui(`${open.length} tâche${s} en cours`, `${open.length} open task${s}`), text: ui(`Prochaine : ${open[0].text}`, `Next: ${open[0].text}`) });
+  }
   const t = totals(positions);
   const cash = positions.filter((p) => isLongTerm(p) && p.assetClass === 'Liquidités' && !p.pending).reduce((s, p) => s + positionValue(p), 0);
   if (t.invested > 0 && cash / t.invested > 0.03) {
-    out.push({ level: 'info', title: 'Liquidités à investir', text: `${fmt(cash)} de liquidités dans le portefeuille long terme (${((cash / t.invested) * 100).toFixed(1).replace('.', ',')} %).` });
+    const share = ((cash / t.invested) * 100).toFixed(1);
+    out.push({ level: 'info', title: ui('Liquidités à investir', 'Cash to invest'), text: ui(`${fmt(cash)} de liquidités dans le portefeuille long terme (${share.replace('.', ',')} %).`, `${fmt(cash)} of cash in the long-term portfolio (${share}%).`) });
   }
   return out;
 }
@@ -1153,12 +1190,12 @@ export function taxGroup(p) {
 }
 
 export const TAX_RULES = {
-  PEA: { label: 'PEA (plus de 5 ans)', rule: 'Prélèvements sociaux de 18,6 % sur la part de gains' },
-  PEE: { label: 'Épargne salariale', rule: 'Prélèvements sociaux de 18,6 % sur la part de gains' },
-  AV: { label: 'Assurance-vie (plus de 8 ans)', rule: '17,2 % de prélèvements sociaux sur les gains, et 7,5 % d’impôt au-delà de l’abattement annuel' },
-  CTO: { label: 'Compte-titres et crypto', rule: 'Flat tax de 31,4 % sur la part de gains' },
-  SCPI: { label: 'SCPI en direct', rule: 'Taux forfaitaire sur le revenu retiré (selon votre tranche)' },
-  Liquidités: { label: 'Liquidités', rule: 'Pas d’impôt (capital déjà fiscalisé)' },
+  PEA: { label: ui('PEA (plus de 5 ans)', 'PEA (over 5 years)'), rule: ui('Prélèvements sociaux de 18,6 % sur la part de gains', '18.6% social charges on the gains portion') },
+  PEE: { label: ui('Épargne salariale', 'Employee savings'), rule: ui('Prélèvements sociaux de 18,6 % sur la part de gains', '18.6% social charges on the gains portion') },
+  AV: { label: ui('Assurance-vie (plus de 8 ans)', 'Life insurance (over 8 years)'), rule: ui('17,2 % de prélèvements sociaux sur les gains, et 7,5 % d’impôt au-delà de l’abattement annuel', '17.2% social charges on gains, plus 7.5% tax above the yearly allowance') },
+  CTO: { label: ui('Compte-titres et crypto', 'Brokerage and crypto'), rule: ui('Flat tax de 31,4 % sur la part de gains', '31.4% flat tax on the gains portion') },
+  SCPI: { label: ui('SCPI en direct', 'Direct SCPI'), rule: ui('Taux forfaitaire sur le revenu retiré (selon votre tranche)', 'Flat rate on the income withdrawn (depends on your bracket)') },
+  Liquidités: { label: ui('Liquidités', 'Cash'), rule: ui('Pas d’impôt (capital déjà fiscalisé)', 'No tax (capital already taxed)') },
 };
 
 /**

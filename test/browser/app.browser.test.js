@@ -63,6 +63,8 @@ before(async () => {
   await post('/api/patrimoine-import', demo.data);
   await post('/api/patrimoine/alice/refresh-prices', {});
   await seedDemoBudget(server);
+  // Langue de l'instance fixée en anglais : un navigateur en fr-FR l'adopte comme sur un nouvel appareil.
+  await post('/api/patrimoine/preferences', { lang: 'en' });
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 });
@@ -1652,6 +1654,17 @@ test('Wealth Lens : Desktop Backtest (equity sleeve capital default), Rebalances
     const frNav = await page.locator('#tabs').innerText();
     assert.match(frNav, /Synthèse/);
     assert.match(frNav, /Avenir/);
+    // Choice saved on the server: a new browser in English (first visit) opens in French.
+    assert.equal((await (await fetch(`${base}/api/patrimoine`)).json()).lang, 'fr');
+    const other = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'dark', locale: 'en-US' });
+    try {
+      const p2 = await other.newPage();
+      await p2.goto(`${base}/patrimoine`);
+      await p2.waitForFunction(() => document.documentElement.lang === 'fr' && /Synthèse/.test(document.querySelector('#tabs')?.innerText || ''));
+      assert.equal(await p2.evaluate(() => localStorage.getItem('wealth-lens-lang')), 'fr');
+    } finally {
+      await other.close();
+    }
 
     // Switch back to EN
     await Promise.all([

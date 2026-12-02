@@ -5,7 +5,7 @@
 // Un mouvement est rattaché à une position par sa clé « enveloppe | ISIN (ou nom) » :
 // les positions sont réenregistrées en bloc (leur identifiant change), la clé reste.
 
-import { bondSleeve, parisDate, positionValue } from './patrimoine-model.js';
+import { bondSleeve, parisDate, positionValue, ui } from './patrimoine-model.js';
 
 export const MOVEMENT_TYPES = {
   reprise: { label: 'Position de départ', help: 'Quantité et PRU déjà détenus à une date (reprise de l’existant). Montant = valeur de marché ce jour-là, facultatif.' },
@@ -1015,7 +1015,7 @@ export function saleTax({ account, positions, movements, avAllowance = 4600, dat
   out.gain = basis === null ? null : value - basis;
   if (basis === null) {
     out.missing.push(['PEA', 'PEA-PME', 'AV', 'PEE', 'PER'].includes(kind) ? 'versements cumulés' : 'PRU des lignes');
-    for (const l of perLine) if (l.cost === null && l.value) notes.push(`PRU inconnu : ${l.p.label}`);
+    for (const l of perLine) if (l.cost === null && l.value) notes.push(ui(`PRU inconnu : ${l.p.label}`, `Unknown average cost: ${l.p.label}`));
   }
   const gain = Math.max(0, out.gain ?? 0);
   const opened = account.opened;
@@ -1039,9 +1039,11 @@ export function saleTax({ account, positions, movements, avAllowance = 4600, dat
       tax = ok === false ? before : after;
       if (ok === false) {
         out.waitSaving = before - after;
-        out.warning = `Moins de 5 ans : gains soumis à la flat tax (${fmtPct(RATES.ir + RATES.ps)}) et retrait = clôture du plan. Après le ${frDate(out.unlockDate)}, seuls les prélèvements sociaux (${fmtPct(RATES.ps)}) restent dus.`;
+        out.warning = ui(
+          `Moins de 5 ans : gains soumis à la flat tax (${fmtPct(RATES.ir + RATES.ps)}) et retrait = clôture du plan. Après le ${frDate(out.unlockDate)}, seuls les prélèvements sociaux (${fmtPct(RATES.ps)}) restent dus.`,
+          `Under 5 years: gains subject to the flat tax (${fmtPct(RATES.ir + RATES.ps)}) and a withdrawal closes the plan. After ${frDate(out.unlockDate)}, only social charges (${fmtPct(RATES.ps)}) are due.`);
       }
-      if (ok === null) notes.push('Sans date d’ouverture, estimation faite comme si le plan avait plus de 5 ans.');
+      if (ok === null) notes.push(ui('Sans date d’ouverture, estimation faite comme si le plan avait plus de 5 ans.', 'No opening date: estimated as if the plan were over 5 years old.'));
       break;
     }
     case 'AV': {
@@ -1052,27 +1054,31 @@ export function saleTax({ account, positions, movements, avAllowance = 4600, dat
       tax = ok === false ? before : after;
       if (ok === false) {
         out.waitSaving = before - after;
-        out.warning = `Moins de 8 ans : ${fmtPct(RATES.ir)} d’impôt sur les gains en plus des prélèvements sociaux. Après le ${frDate(out.unlockDate)}, abattement de ${euro(avAllowance)} par an puis ${fmtPct(RATES.irAv8)}.`;
+        out.warning = ui(
+          `Moins de 8 ans : ${fmtPct(RATES.ir)} d’impôt sur les gains en plus des prélèvements sociaux. Après le ${frDate(out.unlockDate)}, abattement de ${euro(avAllowance)} par an puis ${fmtPct(RATES.irAv8)}.`,
+          `Under 8 years: ${fmtPct(RATES.ir)} income tax on gains on top of social charges. After ${frDate(out.unlockDate)}, a ${euro(avAllowance)} yearly allowance, then ${fmtPct(RATES.irAv8)}.`);
       }
-      if (ok === null) notes.push('Sans date d’ouverture, estimation faite comme si le contrat avait plus de 8 ans.');
-      notes.push('Prélèvements sociaux du fonds euros déjà prélevés chaque année : ils sont comptés ici sur tout le gain (estimation prudente). Versements au-delà de 150 000 € non gérés.');
+      if (ok === null) notes.push(ui('Sans date d’ouverture, estimation faite comme si le contrat avait plus de 8 ans.', 'No opening date: estimated as if the contract were over 8 years old.'));
+      notes.push(ui('Prélèvements sociaux du fonds euros déjà prélevés chaque année : ils sont comptés ici sur tout le gain (estimation prudente). Versements au-delà de 150 000 € non gérés.', 'Social charges on the euro fund are already taken every year: they are counted here on the whole gain (cautious estimate). Contributions above €150,000 are not handled.'));
       break;
     }
     case 'PEE': {
       const ok = holding(5);
       tax = (gain * RATES.ps) / 100;
-      if (ok === false) out.warning = `Avoirs bloqués 5 ans par versement (jusqu’au ${frDate(out.unlockDate)} pour les premiers), sauf cas de déblocage anticipé. Gains exonérés d’impôt, seuls les prélèvements sociaux s’appliquent.`;
+      if (ok === false) out.warning = ui(
+        `Avoirs bloqués 5 ans par versement (jusqu’au ${frDate(out.unlockDate)} pour les premiers), sauf cas de déblocage anticipé. Gains exonérés d’impôt, seuls les prélèvements sociaux s’appliquent.`,
+        `Holdings locked 5 years per contribution (until ${frDate(out.unlockDate)} for the first ones), except for early release cases. Gains are income-tax free, only social charges apply.`);
       break;
     }
     case 'PER':
       tax = null;
-      notes.push('PER : sortie imposée au barème sur les versements déduits et à la flat tax sur les gains, bloqué jusqu’à la retraite. Non estimé.');
+      notes.push(ui('PER : sortie imposée au barème sur les versements déduits et à la flat tax sur les gains, bloqué jusqu’à la retraite. Non estimé.', 'PER: withdrawals taxed at the income scale on deducted contributions and at the flat tax on gains, locked until retirement. Not estimated.'));
       break;
     case 'CTO':
     case 'Crypto':
       tax = ((out.gain ?? 0) > 0 ? out.gain : 0) * ((RATES.ir + RATES.ps) / 100);
-      if (kind === 'Crypto') notes.push('Crypto : imposé seulement à la conversion en euros, calcul simplifié par le PRU (la formule officielle porte sur l’ensemble du portefeuille crypto). Exonéré si les cessions de l’année ne dépassent pas 305 €.');
-      else notes.push('Moins-values imputables sur les plus-values des 10 années suivantes.');
+      if (kind === 'Crypto') notes.push(ui('Crypto : imposé seulement à la conversion en euros, calcul simplifié par le PRU (la formule officielle porte sur l’ensemble du portefeuille crypto). Exonéré si les cessions de l’année ne dépassent pas 305 €.', 'Crypto: taxed only on conversion to euros, simplified calculation from the average cost (the official formula covers the whole crypto portfolio). Exempt if the year’s disposals do not exceed €305.'));
+      else notes.push(ui('Moins-values imputables sur les plus-values des 10 années suivantes.', 'Losses can be offset against gains over the next 10 years.'));
       break;
     case 'SCPI': {
       // Plus-value immobilière : abattements selon la durée de détention de chaque lot.
@@ -1113,9 +1119,11 @@ export function saleTax({ account, positions, movements, avAllowance = 4600, dat
       if (soonest && tax - (irNextYear + psNextYear) > 1) {
         out.waitSaving = tax - (irNextYear + psNextYear);
         out.unlockDate = soonest;
-        out.warning = `Abattement pour durée de détention : un an de plus (à partir du ${frDate(soonest)}) réduit l’impôt. Exonération d’impôt à 22 ans, de prélèvements sociaux à 30 ans.`;
+        out.warning = ui(
+          `Abattement pour durée de détention : un an de plus (à partir du ${frDate(soonest)}) réduit l’impôt. Exonération d’impôt à 22 ans, de prélèvements sociaux à 30 ans.`,
+          `Holding-period allowance: one more year (from ${frDate(soonest)}) lowers the tax. Income-tax exempt after 22 years, social charges after 30 years.`);
       }
-      notes.push('Plus-value immobilière : 19 % d’impôt + 17,2 % de prélèvements sociaux, avec abattements à partir de la 6e année. Surtaxe au-delà de 50 000 € de plus-value non gérée.');
+      notes.push(ui('Plus-value immobilière : 19 % d’impôt + 17,2 % de prélèvements sociaux, avec abattements à partir de la 6e année. Surtaxe au-delà de 50 000 € de plus-value non gérée.', 'Real-estate capital gain: 19% income tax + 17.2% social charges, with allowances from the 6th year. Surtax above a €50,000 gain is not handled.'));
       break;
     }
     case 'Livret':
@@ -1159,8 +1167,8 @@ export function saleTaxSummary(results, totalValue) {
   };
 }
 
-const fmtPct = (v) => `${v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
-const euro = (v) => `${Math.round(v).toLocaleString('fr-FR')} €`;
+const fmtPct = (v) => ui(`${v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`, `${v.toLocaleString('en-GB', { maximumFractionDigits: 1 })}%`);
+const euro = (v) => ui(`${Math.round(v).toLocaleString('fr-FR')} €`, `€${Math.round(v).toLocaleString('en-GB')}`);
 export const frDate = (d) => (d ? d.split('-').reverse().join('/') : '—');
 
 /**
@@ -1203,7 +1211,7 @@ const daysInMonth = (month) => new Date(Date.UTC(Number(month.slice(0, 4)), Numb
 export const monthEnd = (month) => `${month}-${String(daysInMonth(month)).padStart(2, '0')}`;
 
 /** Rythme de prélèvement des frais de gestion : mois (défaut) ou trimestre. */
-export const FEE_PERIODS = { mois: 'par mois', trimestre: 'par trimestre' };
+export const FEE_PERIODS = { mois: ui('par mois', 'monthly'), trimestre: ui('par trimestre', 'quarterly') };
 
 const addMonths = (month, n) => {
   const d = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + n, 1));
