@@ -45,6 +45,16 @@ CREATE TABLE IF NOT EXISTS index_list (
 );
 `;
 
+// Holdings of each index as downloaded by the daily refresh (refreshAll): the look-through
+// (/api/compute) reads them here instead of calling the providers again.
+const INDEX_HOLDINGS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS index_holdings (
+  index_key TEXT PRIMARY KEY,
+  fund TEXT NOT NULL,
+  synced_at TEXT NOT NULL
+);
+`;
+
 const MAX_CUSTOM_INDICES = 50;
 
 function customKey(label, existing) {
@@ -114,9 +124,6 @@ function safeDescribeSource(spec, opts = {}) {
 // prioritaire, noms harmonisés…). Une composition calculée avec une version
 // antérieure est ignorée et recalculée.
 export const COMPOSITION_RULES_VERSION = 2;
-/** An index page older than this is downloaded again when opened (stored copy kept on failure). */
-export const INDEX_REFRESH_MS = 24 * 3_600_000;
-const STALE_RETRY_MS = 3_600_000;
 
 const referenceMaps = new WeakMap();
 
@@ -230,6 +237,7 @@ export function openIndicesData(
   const { db } = store;
   db.exec(INDEX_CACHE_SCHEMA);
   db.exec(INDEX_LIST_SCHEMA);
+  db.exec(INDEX_HOLDINGS_SCHEMA);
 
   const listRows = () => db.prepare('SELECT key, kind, shown, label, etfs, sources, created_at FROM index_list ORDER BY created_at ASC').all();
   const customEntries = () =>
@@ -248,8 +256,6 @@ export function openIndicesData(
     return row ? Boolean(row.shown) : e.isDefault !== false;
   };
   const fetchOpts = dataDir ? { dataDir } : {};
-  // Last refresh attempt of a stale index page: a provider that fails is retried at most hourly.
-  const staleRetryAt = new Map();
 
   const readCacheRow = (key) => {
     const row = db
@@ -384,7 +390,34 @@ export function openIndicesData(
       });
     }
 
-    return { entries, reb, cadence: watchesPayload.cadence || 'bimonthly', hidden };
+    return { entries, reb, cadence: watchesPayload.cadence || 'daily', hidden };
+  }
+
+  /** Stores downloaded holdings (same shape as sources.js fetchHoldings) for the look-through. */
+  function saveFund(key, live) {
+    if (!live?.holdings?.length) return;
+    const fund = {
+      holdings: live.holdings,
+      stats: live.stats || null,
+      sourceLabel: live.sourceLabel || null,
+      sourceType: live.sourceKind === 'msci' ? 'msci' : live.sourceKind === 'report' ? 'report' : 'http',
+      sourceUrl: live.sourceUrl || null,
+      exact: live.exact !== false,
+      estimated: Boolean(live.estimated),
+      errors: live.errors || [],
+      fetchedAt: live.syncedAt || new Date().toISOString(),
+    };
+    db.prepare('INSERT OR REPLACE INTO index_holdings (index_key, fund, synced_at) VALUES (?, ?, ?)').run(key, JSON.stringify(fund), fund.fetchedAt);
+  }
+
+  function storedFund(key) {
+    const row = db.prepare('SELECT fund FROM index_holdings WHERE index_key = ?').get(String(key || ''));
+    if (!row) return null;
+    try {
+      return JSON.parse(row.fund);
+    } catch {
+      return null;
+    }
   }
 
   /** Live download + record of which source answered (in-app alert when an ETF provider failed). */
@@ -392,6 +425,7 @@ export function openIndicesData(
     try {
       const live = await fetchLiveRaw(entry, opts);
       recordSourceStatus(db, { key: entry.key, label: entry.label, usedSource: live.sourceLabel, errors: live.errors });
+      saveFund(entry.key, live);
       return live;
     } catch (e) {
       recordSourceStatus(db, { key: entry.key, label: entry.label, errors: e.sourceErrors || [e.message] });
@@ -725,7 +759,13 @@ export function openIndicesData(
         err.status = 404;
         throw err;
       }
-      if (entry.watch) throw new Error('Disable rebalance tracking for this index before removing it.');
+      if (entry.kind === 'custom' && !entry.userDefined) {
+        throw new Error('This index comes from rebalance tracking: remove it from Rebalances.');
+      }
+      // Removed from the list: no more daily download, so no more rebalance tracking either.
+      const { reb } = await buildEntriesMap();
+      if (entry.watch) reb.removeWatch(k, { optOut: false });
+      db.prepare('DELETE FROM index_holdings WHERE index_key = ?').run(k);
       if (entry.userDefined) {
         db.prepare('DELETE FROM index_list WHERE key = ?').run(k);
         db.prepare('DELETE FROM index_composition_cache WHERE index_key = ?').run(k);
@@ -760,13 +800,9 @@ export function openIndicesData(
         writeCacheRow(entry.key, state, state.composition);
       }
 
-      // Stale copy (SQLite cache or rebalance snapshot older than a day): download again, at
-      // most once a day per index, and keep the stored copy if every source fails.
-      const stale = state && (state.origin === 'cache' || state.origin === 'snapshot')
-        && !(Date.now() - Date.parse(state.syncedAt || '') < INDEX_REFRESH_MS)
-        && !(Date.now() - (staleRetryAt.get(entry.key) || 0) < STALE_RETRY_MS);
-      if ((!state || stale) && fetchIfMissing) {
-        if (stale) staleRetryAt.set(entry.key, Date.now());
+      // Never downloaded yet (index just added): download now. Otherwise the daily refresh
+      // (refreshAll) keeps the stored copy up to date.
+      if (!state && fetchIfMissing) {
         try {
           const live = await fetchLiveForEntry(entry, { force: false });
           const composition = buildComposition(entry.key, entry.label, live.holdings, {
@@ -778,11 +814,55 @@ export function openIndicesData(
           state = { ...live, count: composition?.count ?? live.holdings.length, composition };
           writeCacheRow(entry.key, state, composition);
         } catch (e) {
-          if (!state) syncError = e.message;
+          syncError = e.message;
         }
       }
 
       return formatDetail(entry, state, { cadence, syncError });
+    },
+
+    /** Holdings stored by the last download of an index (null if never downloaded). */
+    storedFund,
+    /** Stores holdings downloaded by the look-through (index never downloaded before). */
+    saveFetchedFund(key, fund) {
+      if (!fund?.holdings?.length) return;
+      const fetchedAt = fund.fetchedAt || new Date().toISOString();
+      db.prepare('INSERT OR REPLACE INTO index_holdings (index_key, fund, synced_at) VALUES (?, ?, ?)').run(key, JSON.stringify({ ...fund, fetchedAt }), fetchedAt);
+    },
+
+    /**
+     * Daily refresh: downloads every index of the list once (default, user-added and tracked
+     * indices), stores holdings and composition in SQLite, then compares each one with its last
+     * rebalance snapshot. The look-through and index pages read these stored copies all day.
+     * Indices are downloaded one after the other, with a pause, to stay gentle with providers.
+     */
+    async refreshAll({ now = new Date(), pauseMs = 2_000 } = {}) {
+      const { entries, reb } = await buildEntriesMap();
+      const results = [];
+      let first = true;
+      for (const entry of entries.values()) {
+        if (!entry.sources.length) continue;
+        if (!first && pauseMs > 0) await new Promise((r) => setTimeout(r, pauseMs));
+        first = false;
+        try {
+          const live = await fetchLiveForEntry(entry, { force: true });
+          const composition = buildComposition(entry.key, entry.label, live.holdings, {
+            exact: live.exact,
+            estimated: live.estimated,
+            rawRows: live.stats?.rowsKept ?? live.holdings.length,
+            dataDir,
+          });
+          writeCacheRow(entry.key, { ...live, count: composition?.count ?? live.holdings.length }, composition);
+          // Active funds come from monthly reports: their changes are the manager's moves, shown on
+          // their own page, not index rebalances.
+          const check = entry.kind === 'active' || live.estimated ? null : reb.checkFetched(entry, live, { now });
+          results.push(check || { index: entry.key, label: entry.label, status: 'stored', count: live.holdings.length, sourceLabel: live.sourceLabel });
+        } catch (e) {
+          results.push({ index: entry.key, label: entry.label, status: 'error', error: e.message });
+        }
+      }
+      const changes = results.filter((r) => r.status === 'changed');
+      return { results, changes };
     },
 
     /** Force-refresh a single index live (updates SQLite composition cache + runs rebalance check if watched). */

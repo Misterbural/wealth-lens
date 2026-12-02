@@ -280,10 +280,10 @@ test('SQLite openRebalances & API : full catalog indices, custom physical ETF UR
     // Standalone /rebalancements page is removed (managed inside Allocation > Rebalances).
     assert.equal((await fetch(`${base}/rebalancements`)).status, 404);
 
-    // Default seeded with MSCI World + exposes bimonthly cadence and ALL non-active catalog indices.
+    // Default seeded with MSCI World + exposes daily cadence and ALL non-active catalog indices.
     const initial = await (await fetch(`${base}/api/rebalances`)).json();
     assert.deepEqual(initial.indices.map((x) => x.key), ['msci_world']);
-    assert.equal(initial.cadence, 'bimonthly');
+    assert.equal(initial.cadence, 'daily');
     assert.equal(initial.indices[0].sourceKind, 'etf');
     const availKeys = new Set(initial.availableCatalog.map((c) => c.key));
     for (const expectedKey of ['sp500', 'nasdaq100', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'euro_stoxx_50', 'stoxx_europe_600']) {
@@ -395,10 +395,11 @@ test('SQLite openRebalances & API : full catalog indices, custom physical ETF UR
 });
 
 test('rebalanceSlotKey & resolveRebalanceCadence support bimonthly (1st & 15th), monthly, and daily', () => {
-  assert.equal(resolveRebalanceCadence({}), 'bimonthly');
+  assert.equal(resolveRebalanceCadence({}), 'daily');
   assert.equal(resolveRebalanceCadence({ WEALTH_LENS_REBALANCE_CADENCE: 'monthly' }), 'monthly');
   assert.equal(resolveRebalanceCadence({ WEALTH_LENS_REBALANCE_CADENCE: 'daily' }), 'daily');
-  assert.equal(resolveRebalanceCadence({ WEALTH_LENS_REBALANCE_CADENCE: 'invalid' }), 'bimonthly');
+  assert.equal(resolveRebalanceCadence({ WEALTH_LENS_REBALANCE_CADENCE: 'invalid' }), 'daily');
+  assert.equal(resolveRebalanceCadence({ WEALTH_LENS_REBALANCE_CADENCE: 'bimonthly' }), 'bimonthly');
 
   assert.equal(rebalanceSlotKey('2026-12-01', 'bimonthly'), '2026-12-H1');
   assert.equal(rebalanceSlotKey('2026-12-14', 'bimonthly'), '2026-12-H1');

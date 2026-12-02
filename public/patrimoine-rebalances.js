@@ -11,7 +11,7 @@ export function setupRebalances({ api, esc }) {
     loaded: false,
     loading: false,
     checking: false,
-    cadence: 'bimonthly',
+    cadence: 'daily',
     indices: [],
     availableCatalog: [],
     selected: null,
@@ -54,7 +54,7 @@ export function setupRebalances({ api, esc }) {
     render();
     try {
       const r = await api('/api/rebalances');
-      local.cadence = r.cadence || 'bimonthly';
+      local.cadence = r.cadence || 'daily';
       local.indices = r.indices || [];
       local.availableCatalog = r.availableCatalog || [];
       local.loaded = true;

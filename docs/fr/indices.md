@@ -85,13 +85,24 @@ juridique finale et reprend celui de la référence quand il existe : une socié
 
 ## Caches et suivi des rebalancements
 
-Les fournisseurs ne sont pas appelés à chaque affichage :
+Les fournisseurs sont appelés une fois par jour et par indice, pas à chaque affichage :
 
-- Les positions téléchargées restent 13 heures en mémoire. La composition du patrimoine (look-through) est
-  recalculée à 7 h et 19 h (heure de Paris) et gardée sur disque à côté de la base.
-- La composition de chaque fiche d'indice est enregistrée en base SQLite (`index_composition_cache`). Ouvrir la
-  fiche la réutilise, et ne retélécharge que si la copie a plus d'un jour (`INDEX_REFRESH_MS`). Un échec garde la
-  copie enregistrée et n'est retenté qu'une fois par heure au plus. **Synchroniser** force le téléchargement.
+- **Téléchargement quotidien** (6 h, heure de Paris, `refreshAll` dans
+  [`src/indices-data.js`](../../src/indices-data.js), planifié par `runPeriodicJobs`) : chaque indice de la liste
+  est téléchargé une fois, l'un après l'autre. Les positions vont en base (`index_holdings`), la composition
+  calculée dans `index_composition_cache`. Si toutes les sources d'un indice échouent, la copie précédente reste.
+- **Look-through** : `/api/compute` lit `index_holdings`. Un indice jamais téléchargé (ajouté à l'instant) est
+  téléchargé une fois puis enregistré. La composition du patrimoine est recalculée après le téléchargement
+  quotidien, et en arrière-plan après chaque changement des lignes, des mouvements ou de la cible
+  (`src/lens-cache.js`).
+- **Fiches d'indice** : elles lisent `index_composition_cache`. **Synchroniser** force le téléchargement de l'indice.
+- **Rebalancements** : chaque téléchargement quotidien est comparé au relevé précédent du même indice
+  (`checkFetched` dans [`src/rebalances.js`](../../src/rebalances.js)), sans second téléchargement. Tous les indices
+  de la liste sont suivis automatiquement (sauf les fonds actifs) ; désactiver le suivi d'un indice est mémorisé.
+  Un changement est enregistré quand des sociétés entrent ou sortent de l'indice. Les variations de poids dues
+  aux cours ne sont pas un rebalancement : entre deux téléchargements consécutifs, la rotation doit dépasser 5 %
+  pour compter, et une ou deux toutes petites lignes (moins de 0,08 % au total) qui apparaissent ou disparaissent
+  d'un fichier d'ETF sont ignorées comme bruit d'échantillonnage.
 - Les lignes de liquidités, futures, changes à terme et autres lignes hors actions d'un fichier d'ETF sont
   écartées ([`src/normalize.js`](../../src/normalize.js)) ; les poids sont ramenés à 100 % des sociétés gardées.
 - Les compositions en cache portent la version des règles (`COMPOSITION_RULES_VERSION`) : une composition

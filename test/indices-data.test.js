@@ -33,7 +33,7 @@ test('HTTP API /api/indices: zero-network list, per-index detail with source/syn
     assert.equal(listRes.status, 200);
     const list = await listRes.json();
     assert.equal(fetchCalls, 0, 'listing indices must not perform network fetches');
-    assert.equal(list.cadence, 'bimonthly');
+    assert.equal(list.cadence, 'daily');
     const keys = new Set(list.indices.map((x) => x.key));
     // Default list: the 9 core indices + Indépendance AM funds (catalog.yaml holds nothing else).
     assert.deepEqual([...keys].sort(), [

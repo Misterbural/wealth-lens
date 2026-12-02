@@ -15,7 +15,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
   const local = {
     listLoaded: false,
     listLoading: false,
-    cadence: 'bimonthly',
+    cadence: 'daily',
     indices: [],
     listError: '',
     activeKey: null,
@@ -157,7 +157,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     renderListHtml();
     try {
       const r = await api('/api/indices');
-      local.cadence = r.cadence || 'bimonthly';
+      local.cadence = r.cadence || 'daily';
       local.indices = r.indices || [];
       local.available = r.available || [];
       local.listLoaded = true;

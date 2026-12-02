@@ -77,13 +77,22 @@ when there is one, so a company reads the same in every index.
 
 ## Caches and rebalance tracking
 
-Providers are not called on every view:
+Providers are called once a day per index, not on every view:
 
-- Downloaded holdings stay in memory for 13 hours. The portfolio composition (look-through) is recomputed at
-  7:00 and 19:00 Paris time and kept on disk next to the database.
-- Each index page's composition is stored in SQLite (`index_composition_cache`). Opening the page reuses it,
-  and downloads again only when the stored copy is more than a day old (`INDEX_REFRESH_MS`). A failed refresh
-  keeps the stored copy and is retried at most once an hour. **Sync** forces a download.
+- **Daily download** (06:00 Paris, `refreshAll` in [`src/indices-data.js`](../src/indices-data.js), scheduled by
+  `runPeriodicJobs`): every index of the list is downloaded once, one after the other. Holdings go to SQLite
+  (`index_holdings`), the computed composition to `index_composition_cache`. If every source of an index
+  fails, the previous copy stays.
+- **Look-through**: `/api/compute` reads `index_holdings`. An index never downloaded (just added) is downloaded
+  once, then stored. The portfolio composition is recomputed after the daily download, and in the background
+  after each change to positions, movements or targets (`src/lens-cache.js`).
+- **Index pages** read `index_composition_cache`. **Sync** forces a download of that index.
+- **Rebalances**: each daily download is compared with the previous snapshot of the same index
+  (`checkFetched` in [`src/rebalances.js`](../src/rebalances.js)), with no second download. Every index of the
+  list is tracked automatically (active funds excepted); turning tracking off for one index is remembered.
+  A change is recorded when companies enter or leave the index. Weight moves caused by market prices are
+  not a rebalance: between two consecutive downloads, turnover must exceed 5 % to count, and one or two
+  tiny lines (< 0.08 % in total) appearing or disappearing in an ETF file are ignored as sampling noise.
 - Cash, futures, FX forwards and other non-equity lines of an ETF file are dropped
   ([`src/normalize.js`](../src/normalize.js)); weights are rescaled to 100 % of the companies kept.
 - Cached compositions record the rules version (`COMPOSITION_RULES_VERSION`); one computed with older rules is

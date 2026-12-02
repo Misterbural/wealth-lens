@@ -198,8 +198,13 @@ test('HTTP API : ajouter / retirer un indice du catalogue ou personnalisé (avec
     assert.ok(addEm.body.list.indices.some((x) => x.key === 'msci_em'));
     // Clé inconnue du catalogue : refusée (un nouvel indice se crée avec un nom et une source).
     assert.equal((await post({ op: 'add', key: 'cac40' })).status, 404);
-    // Indice suivi (rebalancements) : on désactive d'abord le suivi.
-    assert.equal((await post({ op: 'remove', key: 'msci_world' })).status, 400);
+    // Indice suivi (rebalancements) : le retirer de la liste arrête aussi son suivi.
+    const rmWorld = await post({ op: 'remove', key: 'msci_world' });
+    assert.equal(rmWorld.status, 200);
+    assert.ok(!rmWorld.body.indices.some((x) => x.key === 'msci_world'));
+    const watches = await (await fetch(`${base}/api/rebalances`)).json();
+    assert.ok(!watches.indices.some((w) => w.key === 'msci_world'));
+    assert.equal((await post({ op: 'add', key: 'msci_world' })).status, 200);
 
     // Indice personnalisé : page produit Xtrackers convertie, code MSCI de secours.
     const added = await post({
@@ -299,37 +304,102 @@ test('alerte de source : visible dans les alertes de l’app après une synchro 
   }
 });
 
-test('fiche d’indice : copie en base réutilisée, retéléchargée une fois par jour au plus', async () => {
-  const { DatabaseSync } = await import('node:sqlite');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'idx-refresh-'));
-  const dbFile = path.join(dir, 'p.db');
+test('téléchargement quotidien : un appel par indice, stocké en base, rebalancements analysés', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'idx-daily-'));
   let calls = 0;
+  let day = 1;
+  const base = [
+    { name: 'NVIDIA', ticker: 'NVDA', weight: 30, country: 'United States', sector: 'Information Technology' },
+    { name: 'APPLE', ticker: 'AAPL', weight: 25, country: 'United States', sector: 'Information Technology' },
+    { name: 'MICROSOFT', ticker: 'MSFT', weight: 20, country: 'United States', sector: 'Information Technology' },
+    { name: 'ASML HOLDING', ticker: 'ASML', weight: 14, country: 'Netherlands', sector: 'Information Technology' },
+    { name: 'NESTLE', ticker: 'NESN', weight: 10, country: 'Switzerland', sector: 'Consumer Staples' },
+    { name: 'CASH USD', ticker: 'USD', weight: 1, assetClass: 'Cash' },
+  ];
   const fetchRawFn = async () => {
     calls++;
-    return [
-      { name: 'NVIDIA', ticker: 'NVDA', weight: 60, country: 'United States', sector: 'Information Technology' },
-      { name: 'CASH USD', ticker: 'USD', weight: 1, assetClass: 'Cash' },
-      { name: 'APPLE', ticker: 'AAPL', weight: 39, country: 'United States', sector: 'Information Technology' },
-    ];
+    if (day === 2) {
+      // Séance suivante : les cours bougent un peu, mêmes sociétés.
+      return base.map((h) => (h.ticker === 'NVDA' ? { ...h, weight: 30.6 } : h.ticker === 'AAPL' ? { ...h, weight: 24.4 } : h));
+    }
+    if (day === 3) {
+      // Vrai rebalancement : 4 sorties remplacées par 4 entrées.
+      return [
+        base[0],
+        { name: 'META PLATFORMS', ticker: 'META', weight: 25, country: 'United States', sector: 'Communication Services' },
+        { name: 'AMAZON', ticker: 'AMZN', weight: 20, country: 'United States', sector: 'Consumer Discretionary' },
+        { name: 'SAP', ticker: 'SAP', weight: 14, country: 'Germany', sector: 'Information Technology' },
+        { name: 'NOVO NORDISK', ticker: 'NOVO', weight: 10, country: 'Denmark', sector: 'Health Care' },
+      ];
+    }
+    return base;
   };
-  const server = createAppServer({ patrimoineDb: dbFile, rebalanceFetchRaw: fetchRawFn });
+  const server = createAppServer({ patrimoineDb: path.join(dir, 'p.db'), rebalanceFetchRaw: fetchRawFn });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const get = () => fetch(`http://127.0.0.1:${server.address().port}/api/indices/msci_acwi`).then((r) => r.json());
+  const url = `http://127.0.0.1:${server.address().port}`;
   try {
-    const first = await get();
-    assert.equal(calls, 1);
-    assert.equal(first.composition?.count ?? first.count, 2, 'la ligne de cash est exclue');
-    const companies = first.composition?.companies || [];
-    assert.ok(Math.abs(companies.reduce((t, c) => t + c.pct, 0) - 100) < 1e-6, 'poids ramenés à 100 %');
-    assert.ok(companies.every((c) => c.country && c.sector));
-    await get();
-    assert.equal(calls, 1, 'copie en base de moins d’un jour : pas de nouveau téléchargement');
-    const db = new DatabaseSync(dbFile);
-    db.prepare("UPDATE index_composition_cache SET synced_at = '2020-01-01T00:00:00.000Z' WHERE index_key = 'msci_acwi'").run();
-    db.close();
-    await get();
-    assert.equal(calls, 2, 'copie de plus d’un jour : retéléchargée');
+    const data = await server.patrimoineIndicesData();
+    const n = (await data.listIndices()).indices.length;
+    const r1 = await data.refreshAll({ now: new Date('2026-12-01T05:00:00Z'), pauseMs: 0 });
+    // Un téléchargement par indice de la liste, rien d'autre.
+    assert.equal(calls, n);
+    assert.equal(r1.changes.length, 0);
+    assert.ok(r1.results.every((r) => r.status !== 'error'), JSON.stringify(r1.results.filter((r) => r.status === 'error')));
+
+    // La fiche et le look-through lisent la base : aucun nouvel appel.
+    const page = await (await fetch(`${url}/api/indices/msci_acwi`)).json();
+    assert.equal(page.composition.count, 5, 'ligne de cash exclue');
+    assert.ok(Math.abs(page.composition.companies.reduce((t, c) => t + c.pct, 0) - 100) < 1e-6, 'poids ramenés à 100 %');
+    assert.ok(page.composition.companies.every((c) => c.country && c.sector));
+    const lens = await fetch(`${url}/api/compute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ positions: [{ kind: 'catalog', key: 'msci_acwi', value: 1000 }, { kind: 'catalog', key: 'sp500', value: 500 }] }),
+    });
+    assert.equal(lens.status, 200);
+    assert.equal(calls, n, 'look-through calculé depuis la base');
+
+    // Séance suivante : pondérations un peu différentes, pas de rebalancement.
+    day = 2;
+    const r2 = await data.refreshAll({ now: new Date('2026-12-02T05:00:00Z'), pauseMs: 0 });
+    assert.equal(r2.changes.length, 0);
+    assert.ok(r2.results.some((r) => r.index === 'msci_acwi' && r.status === 'unchanged'));
+
+    // Entrées / sorties : rebalancement détecté, pour chaque indice (suivi automatique).
+    day = 3;
+    const r3 = await data.refreshAll({ now: new Date('2026-12-03T05:00:00Z'), pauseMs: 0 });
+    const acwi = r3.changes.find((c) => c.index === 'msci_acwi');
+    assert.ok(acwi, 'rebalancement attendu sur MSCI ACWI');
+    assert.equal(acwi.entries, 4);
+    assert.equal(acwi.exits, 4);
+    assert.equal(acwi.kind, 'rebalancement');
+    assert.ok(!r3.results.some((r) => r.index.startsWith('independance') && r.status === 'changed'), 'fonds actifs hors rebalancements');
+
+    // Suivi désactivé par l'utilisateur : plus analysé, même s'il est encore téléchargé.
+    const reb = await server.patrimoineRebalances();
+    reb.removeWatch('msci_acwi');
+    day = 1;
+    const r4 = await data.refreshAll({ now: new Date('2026-12-04T05:00:00Z'), pauseMs: 0 });
+    assert.equal(r4.results.find((r) => r.index === 'msci_acwi').status, 'stored');
   } finally {
     await new Promise((r) => server.close(r));
   }
+});
+
+test('planificateur : téléchargement des indices une fois par jour à partir de 6 h, puis recalcul du look-through', async () => {
+  const { runPeriodicJobs } = await import('../src/patrimoine-sync.js');
+  const store = { defaultPerson: () => null, read: () => ({}) };
+  let refreshed = 0;
+  let lens = 0;
+  const getIndicesData = async () => ({ refreshAll: async () => { refreshed++; return { results: [{ status: 'stored' }], changes: [] }; } });
+  const state = {};
+  const opts = (iso) => ({ now: new Date(iso), getIndicesData, afterIndicesRefresh: async () => { lens++; }, state });
+  await runPeriodicJobs(store, opts('2026-12-02T04:30:00Z')); // 5 h 30 à Paris
+  assert.equal(refreshed, 0);
+  await runPeriodicJobs(store, opts('2026-12-02T05:05:00Z')); // 6 h 05
+  await runPeriodicJobs(store, opts('2026-12-02T17:00:00Z'));
+  assert.equal(refreshed, 1);
+  assert.equal(lens, 1);
+  await runPeriodicJobs(store, opts('2026-12-03T05:10:00Z'));
+  assert.equal(refreshed, 2);
 });

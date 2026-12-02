@@ -21,14 +21,14 @@ import { openBudgetStore } from './budget-store.js';
 import { openBudgetEngine } from './budget-engine.js';
 import { recurringSummary } from './budget-model.js';
 import { computeIndicators } from './patrimoine-indicators.js';
-import { dueLensSlot, openLens } from './lens-cache.js';
+import { openLens } from './lens-cache.js';
 import { alertSettings, openAlerts, ruleAlertEmail } from './patrimoine-alerts.js';
 import { openPush } from './patrimoine-push.js';
 import { missingDayQuotes, openToday } from './patrimoine-today.js';
 import { isMobileAgent, mailConfigFromEnv, OPEN_PARAM, openReports } from './patrimoine-report.js';
 import { bankConfigFromEnv, openBank, psuHeaders } from './patrimoine-bank.js';
 import { backfillPrices, parisNow, refreshPrices, startScheduler } from './patrimoine-sync.js';
-import { clearCache as clearHoldingsCache, PROJECT_ROOT } from './sources.js';
+import { PROJECT_ROOT } from './sources.js';
 import { LOGO_FILES } from './brand-logos.js';
 import { COMPANY_LOGO_FILES } from './company-logos.js';
 import { LOGO_ALIASES } from './logo-aliases.js';
@@ -302,7 +302,7 @@ function resolveEntry(indices, p) {
   return entry;
 }
 
-async function apiCompute(body, { snapshotFile = null, dataDir = null, customEntries = null } = {}) {
+async function apiCompute(body, { snapshotFile = null, dataDir = null, customEntries = null, storedHoldings = null } = {}) {
   const catalog = loadCatalog();
   const { reference } = catalog;
   // Indices personnalisés : résolus comme ceux du catalogue (clé « custom_… »).
@@ -337,7 +337,14 @@ async function apiCompute(body, { snapshotFile = null, dataDir = null, customEnt
     if (!(values[entry.key] > 0)) candidates.push(entry);
   }
   const snapshot = snapshotFile ? (loadSnapshot(snapshotFile) || loadSnapshot()) : loadSnapshot();
-  return { ...(await analyze(entries, amounts, reference, { benchmark, candidates, snapshot, ...(dataDir && { dataDir }) })), warning };
+  // Holdings stored by the daily index download: only for indices of the list (not one-off
+  // MSCI codes or uploaded files).
+  const store = storedHoldings ? await storedHoldings().catch(() => null) : null;
+  const stored = store && {
+    get: (key) => (indices[key] ? store.storedFund(key) : null),
+    save: (key, fund) => (indices[key] ? store.saveFetchedFund(key, fund) : null),
+  };
+  return { ...(await analyze(entries, amounts, reference, { benchmark, candidates, snapshot, stored, ...(dataDir && { dataDir }) })), warning };
 }
 
 async function apiPatrimoine(req, url, getStore, options) {
@@ -783,6 +790,7 @@ export function createAppServer({
     snapshotFile: runtimeSnapshotPath,
     dataDir: runtimeDir,
     customEntries: async () => (await getIndicesData()).customEntries(),
+    storedHoldings: getIndicesData,
   });
   const serverBootId = updatesOptions?.bootId || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const serverVersion = String(updatesOptions?.currentVersion || process.env.WEALTH_LENS_VERSION || readPackageVersion()).trim().replace(/^v/i, '');
@@ -1336,6 +1344,7 @@ export function createAppServer({
   server.patrimoineUpdates = getUpdates;
   server.patrimoinePush = getPush;
   server.patrimoineRebalances = getRebalances;
+  server.patrimoineIndicesData = getIndicesData;
   server.patrimoineAlerts = getAlerts;
   server.notify = notify;
   server.patrimoineReports = getReports;
@@ -1349,26 +1358,21 @@ export function createAppServer({
   return server;
 }
 
+/**
+ * Composition cache at startup. It is then recomputed after the daily index download
+ * (startScheduler, afterIndicesRefresh) and in the background after every change to positions,
+ * movements or targets (lens-cache.js). It reads the holdings stored in SQLite: no download.
+ */
 export function startLensSchedule(getLens, { log = console.log } = {}) {
-  let last = null;
-  let busy = false;
-  const tick = async () => {
-    const slot = dueLensSlot(parisNow(), last);
-    if (busy || (!slot && last)) return;
-    busy = true;
+  const run = async () => {
     try {
-      clearHoldingsCache();
       const done = await (await getLens()).refreshAll();
-      last = slot || dueLensSlot(parisNow(), null) || 'startup';
       if (done.length) log(`wealth-lens: composition cache refreshed (${done.join(', ')})`);
     } catch (e) {
       log(`wealth-lens: composition cache failed (${e.message})`);
-    } finally {
-      busy = false;
     }
   };
-  setTimeout(tick, 5_000).unref();
-  return setInterval(tick, 5 * 60_000).unref();
+  return setTimeout(run, 5_000).unref();
 }
 
 function main() {
@@ -1398,6 +1402,11 @@ function main() {
       getBank: server.patrimoineBank,
       getToday: server.patrimoineToday,
       getRebalances: server.patrimoineRebalances,
+      getIndicesData: server.patrimoineIndicesData,
+      afterIndicesRefresh: async () => {
+        const done = await (await server.patrimoineLens()).refreshAll();
+        if (done.length) console.log(`wealth-lens: composition cache refreshed (${done.join(', ')})`);
+      },
       getUpdates: server.patrimoineUpdates,
       getPush: server.patrimoinePush,
       refreshBacktest: async () => (await server.hydrator.hydrateBacktest({ force: true }))?.added || 0,

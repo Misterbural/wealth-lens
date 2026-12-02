@@ -49,11 +49,15 @@ const round = (v) => Math.round(v * 1e6) / 1e6;
 const day = (d) => d.toISOString().slice(0, 10);
 const daysBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
 
-/** Cadence automatique des relevés : bimonthly (1er & 15, défaut), monthly (1er), ou daily. */
+/**
+ * Cadence automatique des relevés : daily (défaut : le serveur télécharge les indices chaque
+ * jour, voir indices-data.js refreshAll), bimonthly (1er & 15) ou monthly (1er) pour le
+ * planificateur autonome sans base d'indices.
+ */
 export function resolveRebalanceCadence(env = process.env) {
-  const raw = String(env?.WEALTH_LENS_REBALANCE_CADENCE || 'bimonthly').trim().toLowerCase();
+  const raw = String(env?.WEALTH_LENS_REBALANCE_CADENCE || 'daily').trim().toLowerCase();
   if (raw === 'daily' || raw === 'monthly' || raw === 'bimonthly') return raw;
-  return 'bimonthly';
+  return 'daily';
 }
 
 /** Identifiant idempotent du créneau planifié pour une date ISO (YYYY-MM-DD). */
@@ -695,8 +699,12 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
       if (!dryRun) recordSourceStatus(db, { key: w.key, label: w.label, errors: e.sourceErrors || [e.message], now });
       throw e;
     }
-    const { holdings, spec, sourceLabel, sourceKind } = fetched;
-    if (!dryRun) recordSourceStatus(db, { key: w.key, label: w.label, usedSource: sourceLabel, errors: fetched.errors, now });
+    if (!dryRun) recordSourceStatus(db, { key: w.key, label: w.label, usedSource: fetched.sourceLabel, errors: fetched.errors, now });
+    return compareWith(w, fetched, { dryRun, now });
+  }
+
+  /** Compares freshly downloaded holdings with the last snapshot of the index (no download). */
+  function compareWith(w, { holdings, spec, sourceLabel, sourceKind }, { dryRun = false, now = new Date() } = {}) {
     const current = {
       index: w.key,
       label: w.label,
@@ -766,8 +774,32 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
     return { ...base, status: 'changed', previous: previous.date, previousRole: previous === cached ? 'before' : previous.role, ...diff };
   }
 
+  // Rebalance tracking is automatic for every index downloaded by the daily refresh
+  // (indices-data.js, refreshAll). Turning tracking off for an index is remembered here.
+  const optOutKey = (key) => `rebalances:off:${key}`;
+  const isOptedOut = (key) => Boolean(db.prepare('SELECT 1 FROM meta WHERE key = ?').get(optOutKey(key)));
+
   return {
     catalogWatchOptions,
+    isOptedOut,
+    /**
+     * Rebalance check of holdings the daily refresh just downloaded (no second download).
+     * The index is tracked automatically unless tracking was turned off for it.
+     * entry: { key, label, indexCode, etfs }; fetched: { holdings, sourceLabel, sourceKind }.
+     */
+    checkFetched(entry, fetched, { dryRun = false, now = new Date() } = {}) {
+      if (!entry?.key || !fetched?.holdings?.length || isOptedOut(entry.key)) return null;
+      let w = db.prepare('SELECT key, label, index_code, etfs, source_url, source_label, sort, created_at FROM rebalance_watches WHERE key = ?').get(entry.key);
+      if (!w && !dryRun) {
+        const sort = (db.prepare('SELECT MAX(sort) AS m FROM rebalance_watches').get()?.m ?? -1) + 1;
+        db.prepare('INSERT INTO rebalance_watches (key, label, index_code, etfs, source_url, source_label, sort, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?, ?)')
+          .run(entry.key, entry.label || entry.key, String(entry.indexCode || ''), entry.etfs || null, fetched.sourceLabel || null, sort, now.toISOString());
+        w = db.prepare('SELECT key, label, index_code, etfs, source_url, source_label, sort, created_at FROM rebalance_watches WHERE key = ?').get(entry.key);
+      }
+      if (!w) return null;
+      const spec = { type: fetched.sourceKind === 'msci' ? 'msci' : 'http' };
+      return compareWith(w, { holdings: fetched.holdings, spec, sourceLabel: fetched.sourceLabel, sourceKind: fetched.sourceKind }, { dryRun, now });
+    },
     catalogMsciOptions: catalogWatchOptions,
     listWatches() {
       const watches = getWatches();
@@ -850,6 +882,7 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
         ? (String(etfs || '').trim().slice(0, 200) || `Physical ETF (${new URL(cleanUrl).hostname.replace(/^www\./, '')})`)
         : entry.primarySourceLabel || null;
 
+      db.prepare('DELETE FROM meta WHERE key = ?').run(optOutKey(entry.key));
       const existing = db.prepare('SELECT sort FROM rebalance_watches WHERE key = ?').get(entry.key);
       const sort = existing ? existing.sort : (db.prepare('SELECT MAX(sort) AS m FROM rebalance_watches').get()?.m ?? -1) + 1;
       db.prepare(
@@ -866,9 +899,10 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
       );
       return this.listWatches();
     },
-    removeWatch(key) {
+    removeWatch(key, { optOut = true } = {}) {
       const k = String(key || '').trim();
       if (!k) throw new Error('Missing index key.');
+      if (optOut) db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(optOutKey(k), new Date().toISOString());
       db.prepare('DELETE FROM rebalance_watches WHERE key = ?').run(k);
       db.prepare('DELETE FROM rebalance_snapshots WHERE index_key = ?').run(k);
       db.prepare('DELETE FROM rebalance_daily_cache WHERE index_key = ?').run(k);
