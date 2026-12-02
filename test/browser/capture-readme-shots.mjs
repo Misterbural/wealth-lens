@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { createAppServer } from '../../src/server.js';
 import { demoCompute, demoData, demoQuotes, seedDemoRebalances } from './demo-data.js';
@@ -229,6 +230,22 @@ try {
   const store = await server.patrimoineStore();
   store.renamePerson('alex', 'Alex');
 
+  // Synthetic MSCI World benchmark series (~11 %/yr with noise) so the Performance tab
+  // can show the "vs index" columns and curve without any network call.
+  {
+    const pts = [];
+    const start = new Date(Date.UTC(new Date().getUTCFullYear() - 4, 0, 1));
+    let v = 70;
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5;
+    for (let d = new Date(start); d <= new Date(); d.setUTCDate(d.getUTCDate() + 1)) {
+      if ([0, 6].includes(d.getUTCDay())) continue;
+      v *= 1 + 0.11 / 252 + rnd() * 0.018;
+      pts.push({ key: 'indice|msci-world', date: d.toISOString().slice(0, 10), price: Math.round(v * 100) / 100, source: 'indice' });
+    }
+    store.addPrices('alex', pts);
+  }
+
   await seedEnglishBudget(server);
   await seedDemoRebalances(server);
 
@@ -273,6 +290,27 @@ try {
     console.log('✓ desktop-rebalances.png');
     await page.setViewportSize({ width: 1440, height: 900 });
 
+    // Performance (TWR vs benchmark, curve of the first fund)
+    await page.setViewportSize({ width: 1440, height: 1500 });
+    await page.click('#tabs [data-group="performance"]');
+    await page.waitForSelector('#perf-table tr[data-chart]', { state: 'visible', timeout: 20000 });
+    await page.click('#perf-table tr[data-chart]');
+    await page.waitForSelector('#perf-chart-wrap', { state: 'visible', timeout: 10000 }).catch(() => {});
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page, 700);
+    await page.screenshot({ path: path.join(OUT_DIR, 'desktop-performance.png') });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    console.log('✓ desktop-performance.png');
+
+    // Portfolio > Transactions (ledger of buys, sells, contributions, dividends)
+    await page.click('#tabs [data-group="portefeuille"]');
+    await page.waitForSelector('#subtabs [data-tab="mouvements"]', { state: 'visible' });
+    await page.click('#subtabs [data-tab="mouvements"]');
+    await page.waitForSelector('#mv-table tr', { state: 'visible', timeout: 10000 });
+    await settle(page, 500);
+    await page.screenshot({ path: path.join(OUT_DIR, 'desktop-movements.png') });
+    console.log('✓ desktop-movements.png');
+
     // Budget > Cashflow & Spending (Sankey SVG)
     await page.click('#tabs [data-group="budget"]');
     await page.waitForSelector('#subtabs [data-tab="budget-flux"]', { state: 'visible' });
@@ -304,6 +342,79 @@ try {
     console.log('✓ desktop-index-compare.png');
 
     await ctx.close();
+  }
+
+  // ------------------------------------------------------------------ Animated demo (docs/screenshots/demo.gif)
+  // Records a short desktop tour with Playwright, then converts it with ffmpeg (skipped if
+  // ffmpeg is missing or WEALTH_LENS_DEMO_GIF=false).
+  if (process.env.WEALTH_LENS_DEMO_GIF !== 'false' && spawnSync('ffmpeg', ['-version']).status === 0) {
+    const videoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wealth-lens-video-'));
+    const size = { width: 1280, height: 800 };
+    const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: 1, colorScheme: 'dark', locale: 'en-US', timezoneId: 'Europe/Paris', recordVideo: { dir: videoDir, size } });
+    await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    await ctx.route('**/api/compute', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(demoCompute(route.request().postDataJSON())) }));
+    const page = await ctx.newPage();
+    const scroll = async (dy, steps = 12) => {
+      for (let i = 0; i < steps; i++) {
+        await page.mouse.wheel(0, dy / steps);
+        await page.waitForTimeout(40);
+      }
+    };
+    const top = () => page.evaluate(() => window.scrollTo(0, 0));
+
+    await page.goto(`${base}/`);
+    await page.waitForSelector('#hero-total', { state: 'visible', timeout: 15000 });
+    await page.mouse.move(640, 400);
+    await settle(page, 2200);
+    await scroll(520);
+    await settle(page, 1400);
+
+    await top();
+    await page.click('#tabs [data-group="allocation"]');
+    await page.waitForSelector('#site-alloc-class', { state: 'visible' });
+    await settle(page, 2000);
+
+    await page.click('#subtabs [data-tab="analyse"]');
+    await page.waitForSelector('#lens-donuts canvas', { state: 'visible', timeout: 15000 });
+    await settle(page, 2200);
+
+    await page.click('#tabs [data-group="performance"]');
+    await page.waitForSelector('#perf-table tr[data-chart]', { state: 'visible', timeout: 20000 });
+    await page.click('#perf-table tr[data-chart]');
+    await settle(page, 1500);
+    await scroll(560);
+    await settle(page, 1800);
+
+    await top();
+    await page.click('#tabs [data-group="portefeuille"]');
+    await page.click('#subtabs [data-tab="mouvements"]');
+    await page.waitForSelector('#mv-table tr', { state: 'visible', timeout: 10000 });
+    await settle(page, 1200);
+    await scroll(420);
+    await settle(page, 1200);
+
+    await top();
+    await page.click('#tabs [data-group="budget"]');
+    await page.click('#subtabs [data-tab="budget-flux"]');
+    await page.waitForSelector('#tab-budget .sankey-svg', { state: 'visible', timeout: 10000 });
+    await settle(page, 2200);
+
+    await page.click('#tabs [data-group="avenir"]');
+    await page.click('#subtabs [data-tab="backtest"]');
+    await page.waitForSelector('#bt-chart-value', { state: 'visible', timeout: 20000 });
+    await settle(page, 2400);
+
+    const video = page.video();
+    await ctx.close();
+    const webm = await video.path();
+    const gif = path.join(OUT_DIR, 'demo.gif');
+    // Skip the blank first frames, 6 fps, 880 px wide, shared palette for a small file.
+    const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', '0.6', '-i', webm,
+      '-vf', 'fps=6,scale=880:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle',
+      '-loop', '0', gif], { stdio: 'inherit' });
+    if (r.status === 0) console.log('✓ demo.gif');
+    else console.error('demo.gif: ffmpeg failed');
+    fs.rmSync(videoDir, { recursive: true, force: true });
   }
 
   // ------------------------------------------------------------------ Mobile screenshots (390x844)
