@@ -525,7 +525,16 @@ test('Lot 2 (moteur & HTTP) : report du salaire de fin de mois (salaryCarryoverD
 
     const getJson = async (p) => (await fetch(`${base}${p}`)).json();
 
-    // 1. Par défaut (salaryCarryoverDay = 0) : comportement inchangé.
+    // 0. Par défaut, le report est actif dès le 25.
+    assert.equal(engine.overview('moi', { mode: 'cycle', anchor: '2026-11-10', today: '2026-11-29' }).salaryCarryoverDay, 25);
+    const offRes = await fetch(`${base}/api/patrimoine/moi/settings-patch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ value: { budget: { salaryCarryoverDay: 0 } } }),
+    });
+    assert.equal(offRes.status, 200);
+
+    // 1. Report désactivé (salaryCarryoverDay = 0) : comportement inchangé.
     const ovNovOff = engine.overview('moi', { mode: 'cycle', anchor: '2026-11-10', today: '2026-11-29' });
     assert.equal(ovNovOff.salaryCarryoverDay, 0);
     assert.equal(ovNovOff.kpis.income, 3600); // 400 + 3200 (pas le 3100 du 28/10)
