@@ -59,7 +59,9 @@ test('default watched index is MSCI World with physical ETF prioritized and MSCI
   const watched = watchedIndices();
   assert.deepEqual(watched.map((e) => e.key), ['msci_world']);
   assert.equal(watched[0].sources[0].type, 'http');
-  assert.match(watched[0].sources[0].label, /SWDA|URTH/i);
+  assert.match(watched[0].sources[0].label, /Xtrackers MSCI World/i);
+  // iShares stays in the chain as a fallback (it still answers from a home connection).
+  assert.ok(watched[0].sources.some((s) => /ishares\.com/.test(s.url || '')));
   assert.deepEqual(watched.map((e) => e.msci.index_code), ['990100']);
   assert.equal(entry.msci.index_code, '703755');
 

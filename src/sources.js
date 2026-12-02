@@ -147,6 +147,15 @@ export async function fetchRaw(spec, opts = {}) {
   }
 }
 
+/**
+ * Marque les lignes dont le pays / secteur sont ceux de MSCI (`classification: msci`
+ * dans catalog.yaml) : en cas de désaccord entre sources, ils l'emportent.
+ */
+export function tagClassification(holdings, spec) {
+  if (spec?.classification !== 'msci') return holdings;
+  return holdings.map((h) => ({ ...h, classification: 'msci' }));
+}
+
 /** Essaie les sources dans l'ordre ; renvoie la première exploitable et les erreurs rencontrées. */
 export async function fetchHoldings(sources, opts = {}) {
   const errors = [];
@@ -156,7 +165,7 @@ export async function fetchHoldings(sources, opts = {}) {
       label = describeSource(spec, opts);
       const { holdings, stats } = cleanHoldings(await fetchRaw(spec, opts));
       return {
-        holdings,
+        holdings: tagClassification(holdings, spec),
         stats,
         sourceLabel: label,
         sourceType: spec.type,

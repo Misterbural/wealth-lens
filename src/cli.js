@@ -7,7 +7,8 @@
 //   node src/cli.js compute file:export_msci.xlsx=5000 --csv detail.csv --all
 //   node src/cli.js compute msci_world=6000 sp500=4000 --benchmark msci_acwi
 //   node src/cli.js check [indice…]
-//   node src/cli.js reference [fichier.csv…]   (régénère la copie pays / secteurs intégrée)
+//   node src/cli.js reference [[msci:]fichier.csv…]   (régénère la copie pays / secteurs ;
+//                                                    msci: = fichier d'un ETF MSCI, prioritaire)
 //   node src/cli.js update-funds [--dry-run]    (nouveaux rapports mensuels des fonds actifs)
 //   node src/cli.js update-funds --pdf FONDS=rapport.pdf [--url ADRESSE] [--date AAAA-MM-JJ]
 //   node src/cli.js rebalances [--dry-run] [--cache DOSSIER] [--summary f.json] [--alert f.md]

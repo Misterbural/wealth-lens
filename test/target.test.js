@@ -110,7 +110,7 @@ test('checkRules et suggestFixes : émergents ≥ 15 %, 30 % maximum par sociét
   const checks = checkRules(now, now, rules);
   assert.equal(checks[0].okBefore, false);
   assert.equal(checks[1].okBefore, false); // NVIDIA 48 %
-  assert.equal(checks[1].beforeLabel, 'Nvidia Corp');
+  assert.equal(checks[1].beforeLabel, 'Nvidia');
   assert.equal(checks[1].overBefore.length, 1);
 
   // Émergents : seule la ligne Émergents (w = 100 %) aide ; x = 0,15·10 000 / 0,85.

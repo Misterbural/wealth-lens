@@ -1,42 +1,66 @@
 # Built-in index and fund catalog for Wealth Lens look-through & index rebalance tracking.
 #
-# For each index, sources are tried in order: the first one that responds is used.
-# Physical ETF daily holdings are prioritized ahead of MSCI's public constituents tool
-# (which can lag actual index rebalances by several months) so both Composition and
-# Rebalances reflect changes promptly, with MSCI kept as an automatic fallback.
+# Rules (see also docs/indices.md):
+#
+# 1. Sources are tried in order: the first one that responds is used.
+#    Physical ETF daily holdings come first (they carry country + sector and follow
+#    index rebalances on the day), the MSCI public constituents tool comes last
+#    (name + weight only, and it can lag live rebalances by months).
+# 2. iShares refuses requests coming from most servers/VPS (HTTP 403, datacenter IP
+#    ranges are blocked). Each index therefore lists a non-iShares physical ETF first
+#    (Xtrackers by DWS, SPDR by State Street), which answer from servers, and keeps
+#    iShares as a fallback (it still answers from a home connection).
+# 3. `classification: msci` marks a source whose country / sector are MSCI's (an ETF
+#    replicating an MSCI index). When two sources disagree on a company's country or
+#    sector, the MSCI one wins everywhere (see src/classification.js).
+# 4. `default: false` keeps an index out of the default list: it stays available in
+#    "Add an index" (and keeps working for positions already linked to it).
+#    Users can also add their own index with its own data source (stored in SQLite).
 #
 #   type: http    Public file: physical ETF daily holdings (CSV / XLSX / JSON) or official PDF (Euronext).
-#   type: msci    Public MSCI constituents tool (fallback; may lag live rebalances).
+#   type: msci    Public MSCI constituents tool (last-resort fallback; may lag live rebalances).
 #   type: nasdaq  Official weights published by Nasdaq Global Indexes.
 #   type: report  Active fund reconstructed from monthly manager reports (YAML files in `dir`).
 #                 Always flagged as an estimate.
 #
 # watch_rebalances: true marks the default index watched on initial setup (MSCI World).
-# Users can add or remove any catalog index or custom physical ETF URL directly in the desktop UI.
 
 indices:
   msci_world:
     label: MSCI World
-    etfs: iShares Core MSCI World (SWDA / IWDA), Amundi MSCI World (CW8), iShares URTH
+    etfs: Xtrackers MSCI World (XDWD), SPDR MSCI World (SPPW), iShares Core MSCI World (SWDA / IWDA), Amundi MSCI World (CW8)
     watch_rebalances: true
     sources:
       - type: http
         exact: false
-        label: iShares Core MSCI World UCITS ETF (SWDA / IWDA, daily holdings)
-        url: https://www.ishares.com/uk/individual/en/products/251882/ishares-msci-world-ucits-etf-acc-fund/1506575576011.ajax?fileType=csv&fileName=SWDA_holdings&dataType=fund
+        classification: msci
+        label: Xtrackers MSCI World UCITS ETF 1C (XDWD, daily holdings)
+        url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/IE00BJ0KDQ92/
       - type: http
         exact: false
-        label: iShares MSCI World ETF (URTH, daily holdings)
-        url: https://www.ishares.com/us/products/239696/ishares-msci-world-etf/1467271812596.ajax?fileType=csv&fileName=URTH_holdings&dataType=fund
+        classification: msci
+        label: SPDR MSCI World UCITS ETF (SPPW, daily holdings)
+        url: https://www.ssga.com/library-content/products/fund-data/etfs/emea/holdings-daily-emea-en-sppw-gy.xlsx
+      - type: http
+        exact: false
+        classification: msci
+        label: iShares Core MSCI World UCITS ETF (SWDA / IWDA, daily holdings)
+        url: https://www.ishares.com/uk/individual/en/products/251882/ishares-msci-world-ucits-etf-acc-fund/1506575576011.ajax?fileType=csv&fileName=SWDA_holdings&dataType=fund
       - type: msci
         index_code: "990100"
 
   msci_acwi:
     label: MSCI ACWI
-    etfs: iShares MSCI ACWI (ACWI / SSAC), Amundi MSCI All Country World, SPDR MSCI ACWI
+    etfs: SPDR MSCI ACWI (SPYY), iShares MSCI ACWI (SSAC / ACWI), Amundi MSCI All Country World
     sources:
       - type: http
         exact: false
+        classification: msci
+        label: SPDR MSCI All Country World UCITS ETF (SPYY, daily holdings)
+        url: https://www.ssga.com/library-content/products/fund-data/etfs/emea/holdings-daily-emea-en-spyy-gy.xlsx
+      - type: http
+        exact: false
+        classification: msci
         label: iShares MSCI ACWI ETF (ACWI, daily holdings)
         url: https://www.ishares.com/us/products/239600/ishares-msci-acwi-etf/1467271812596.ajax?fileType=csv&fileName=ACWI_holdings&dataType=fund
       - type: msci
@@ -44,10 +68,21 @@ indices:
 
   msci_em:
     label: MSCI Emerging Markets
-    etfs: iShares MSCI EM (EEM / IEMA), Amundi PEA Emerging Markets, Amundi MSCI EM
+    etfs: SPDR MSCI EM (SPYM), Xtrackers MSCI EM (XMME), iShares MSCI EM (EEM / IEMA), Amundi PEA Emerging Markets
     sources:
       - type: http
         exact: false
+        classification: msci
+        label: SPDR MSCI Emerging Markets UCITS ETF (SPYM, daily holdings)
+        url: https://www.ssga.com/library-content/products/fund-data/etfs/emea/holdings-daily-emea-en-spym-gy.xlsx
+      - type: http
+        exact: false
+        classification: msci
+        label: Xtrackers MSCI Emerging Markets UCITS ETF 1C (XMME, daily holdings)
+        url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/IE00BTJRMP35/
+      - type: http
+        exact: false
+        classification: msci
         label: iShares MSCI Emerging Markets ETF (EEM, daily holdings)
         url: https://www.ishares.com/us/products/239637/ishares-msci-emerging-markets-etf/1467271812596.ajax?fileType=csv&fileName=EEM_holdings&dataType=fund
       - type: msci
@@ -55,57 +90,28 @@ indices:
 
   msci_world_momentum:
     label: MSCI World Momentum
-    etfs: iShares MSCI World Momentum Factor (IWMO), Xtrackers MSCI World Momentum (XDEM)
+    etfs: Xtrackers MSCI World Momentum (XDEM), iShares MSCI World Momentum Factor (IWMO)
     sources:
       - type: http
         exact: false
+        classification: msci
+        label: Xtrackers MSCI World Momentum UCITS ETF 1C (XDEM, daily holdings)
+        url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/IE00BL25JP72/
+      - type: http
+        exact: false
+        classification: msci
         label: iShares MSCI World Momentum Factor UCITS ETF (IWMO, daily holdings)
         url: https://www.ishares.com/uk/individual/en/products/270051/ishares-msci-world-momentum-factor-ucits-etf/1506575576011.ajax?fileType=csv&fileName=IWMO_holdings&dataType=fund
       - type: msci
         index_code: "703755"
 
-  msci_world_quality:
-    label: MSCI World Quality
-    etfs: iShares Edge MSCI World Quality Factor (IWQU), Xtrackers MSCI World Quality (XDEQ)
-    sources:
-      - type: http
-        exact: false
-        label: iShares Edge MSCI World Quality Factor UCITS ETF (IWQU, daily holdings)
-        url: https://www.ishares.com/uk/individual/en/products/270054/ishares-msci-world-quality-factor-ucits-etf/1506575576011.ajax?fileType=csv&fileName=IWQU_holdings&dataType=fund
-      - type: msci
-        index_code: "702787"
-
-  msci_usa:
-    label: MSCI USA
-    etfs: iShares MSCI USA UCITS (CSUS / CU1), Amundi MSCI USA Daily 2x (CL2), Amundi MSCI USA
-    sources:
-      - type: http
-        exact: false
-        label: iShares MSCI USA UCITS ETF (CSUS / CU1, daily holdings)
-        url: https://www.ishares.com/uk/individual/en/products/253740/ishares-msci-usa-b-ucits-etf/1506575576011.ajax?fileType=csv&fileName=CSUS_holdings&dataType=fund
-      - type: msci
-        index_code: "984000"
-
-  msci_usa_quality:
-    label: MSCI USA Quality
-    etfs: iShares MSCI USA Quality Factor ETF (QUAL)
-    sources:
-      - type: http
-        exact: false
-        label: iShares MSCI USA Quality Factor ETF (QUAL, daily holdings)
-        url: https://www.ishares.com/us/products/256101/ishares-msci-usa-quality-factor-etf/1467271812596.ajax?fileType=csv&fileName=QUAL_holdings&dataType=fund
-
-  msci_usa_quality_ats:
-    label: MSCI USA Quality Advanced Target Select
-    etfs: UBS Factor MSCI USA Quality Screened (IE00BX7RRJ27)
-    sources:
-      - type: msci
-        index_code: "752969"
-
   sp500:
     label: S&P 500
-    etfs: Amundi PEA S&P 500, iShares Core S&P 500 (CSPX), SPDR S&P 500 (SPY)
+    etfs: SPDR S&P 500 (SPY5 / SPY), iShares Core S&P 500 (CSPX / IVV), Amundi PEA S&P 500
     sources:
+      - type: http
+        label: SPDR S&P 500 UCITS ETF (SPY5, daily holdings)
+        url: https://www.ssga.com/library-content/products/fund-data/etfs/emea/holdings-daily-emea-en-spy5-gy.xlsx
       - type: http
         label: iShares Core S&P 500 ETF (IVV, daily holdings)
         url: https://www.ishares.com/us/products/239726/ishares-core-sp-500-etf/1467271812596.ajax?fileType=csv&fileName=IVV_holdings&dataType=fund
@@ -118,7 +124,7 @@ indices:
 
   nasdaq100:
     label: Nasdaq-100
-    etfs: Amundi PEA Nasdaq-100, Invesco EQQQ, iShares Nasdaq 100 (CNDX)
+    etfs: Invesco QQQ / EQQQ, iShares Nasdaq 100 (CNDX), Amundi PEA Nasdaq-100
     sources:
       - type: http
         label: Invesco QQQ Trust (daily holdings)
@@ -135,8 +141,11 @@ indices:
 
   euro_stoxx_50:
     label: EURO STOXX 50
-    etfs: Amundi EURO STOXX 50, iShares Core EURO STOXX 50 (EUE / CSX5), Xtrackers EURO STOXX 50
+    etfs: Xtrackers EURO STOXX 50 (XESC), iShares Core EURO STOXX 50 (EUE / CSX5), Amundi EURO STOXX 50
     sources:
+      - type: http
+        label: Xtrackers EURO STOXX 50 UCITS ETF 1C (XESC, daily holdings)
+        url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/LU0380865021/
       - type: http
         label: iShares Core EURO STOXX 50 UCITS ETF EUR (Dist) (EUE, daily holdings)
         url: https://www.ishares.com/uk/individual/en/products/251781/ishares-euro-stoxx-50-ucits-etf-inc-fund/1506575576011.ajax?fileType=csv&fileName=EUE_holdings&dataType=fund
@@ -146,22 +155,17 @@ indices:
 
   stoxx_europe_600:
     label: STOXX Europe 600
-    etfs: Amundi STOXX Europe 600, iShares STOXX Europe 600 (EXSA), Xtrackers STOXX Europe 600
+    etfs: Xtrackers STOXX Europe 600 (XSX6), iShares STOXX Europe 600 (EXSA), Amundi STOXX Europe 600
     sources:
+      - type: http
+        label: Xtrackers STOXX Europe 600 UCITS ETF 1C (XSX6, daily holdings)
+        url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/LU0328475792/
       - type: http
         label: iShares STOXX Europe 600 UCITS ETF (DE) (EXSA, daily holdings)
         url: https://www.ishares.com/uk/individual/en/products/251931/ishares-stoxx-europe-600-ucits-etf-de-fund/1506575576011.ajax?fileType=csv&fileName=EXSA_holdings&dataType=fund
       - type: http
         label: iShares STOXX Europe 600 UCITS ETF (STT6, daily holdings)
         url: https://www.ishares.com/uk/individual/en/products/349435/ishares-stoxx-europe-600-ucits-etf/1506575576011.ajax?fileType=csv&fileName=STT6_holdings&dataType=fund
-
-  cac40:
-    label: CAC 40
-    etfs: Amundi CAC 40 (CAC / C40), BNP Paribas Easy CAC 40
-    sources:
-      - type: http
-        label: Euronext – official CAC 40 composition (quarterly PDF)
-        url: https://live.euronext.com/sites/default/files/documentation/index-composition/CAC_40_Index_Composition.pdf
 
   # ---------------------------------------------------------------- active funds
   independance_europe_small:
@@ -186,19 +190,109 @@ indices:
           site: https://www.independance-am.com
           slug: reporting-europe-mid-i-eur-c3-fr
 
-# Reference ETFs used only to enrich country and sector for sources that omit them
-# (MSCI, Nasdaq, Invesco, Slickcharts, Euronext). Hydrated locally on first boot into
-# WEALTH_LENS_DATA_DIR/reference-snapshot.json.gz (or manually via `node src/cli.js reference`).
+  # ------------------------------------------------- optional (not shown by default)
+  # Available from "Add an index"; positions or targets already linked to them keep working.
+
+  msci_world_quality:
+    label: MSCI World Quality
+    default: false
+    etfs: iShares Edge MSCI World Quality Factor (IWQU), Xtrackers MSCI World Quality (XDEQ)
+    sources:
+      - type: http
+        exact: false
+        classification: msci
+        label: Xtrackers MSCI World Quality UCITS ETF 1C (XDEQ, daily holdings)
+        url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/IE00BL25JL35/
+      - type: http
+        exact: false
+        classification: msci
+        label: iShares Edge MSCI World Quality Factor UCITS ETF (IWQU, daily holdings)
+        url: https://www.ishares.com/uk/individual/en/products/270054/ishares-msci-world-quality-factor-ucits-etf/1506575576011.ajax?fileType=csv&fileName=IWQU_holdings&dataType=fund
+      - type: msci
+        index_code: "702787"
+
+  msci_usa:
+    label: MSCI USA
+    default: false
+    etfs: Xtrackers MSCI USA (XD9U), iShares MSCI USA UCITS (CSUS / CU1), Amundi MSCI USA Daily 2x (CL2)
+    sources:
+      - type: http
+        exact: false
+        classification: msci
+        label: Xtrackers MSCI USA UCITS ETF 1C (XD9U, daily holdings)
+        url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/IE00BJ0KDR00/
+      - type: http
+        exact: false
+        classification: msci
+        label: iShares MSCI USA UCITS ETF (CSUS / CU1, daily holdings)
+        url: https://www.ishares.com/uk/individual/en/products/253740/ishares-msci-usa-b-ucits-etf/1506575576011.ajax?fileType=csv&fileName=CSUS_holdings&dataType=fund
+      - type: msci
+        index_code: "984000"
+
+  msci_usa_quality:
+    label: MSCI USA Quality
+    default: false
+    etfs: iShares MSCI USA Quality Factor ETF (QUAL)
+    sources:
+      - type: http
+        exact: false
+        classification: msci
+        label: iShares MSCI USA Quality Factor ETF (QUAL, daily holdings)
+        url: https://www.ishares.com/us/products/256101/ishares-msci-usa-quality-factor-etf/1467271812596.ajax?fileType=csv&fileName=QUAL_holdings&dataType=fund
+
+  msci_usa_quality_ats:
+    label: MSCI USA Quality Advanced Target Select
+    default: false
+    etfs: UBS Factor MSCI USA Quality Screened (IE00BX7RRJ27)
+    sources:
+      - type: msci
+        index_code: "752969"
+
+  cac40:
+    label: CAC 40
+    default: false
+    etfs: Amundi CAC 40 (CAC / C40), BNP Paribas Easy CAC 40
+    sources:
+      - type: http
+        label: Euronext – official CAC 40 composition (quarterly PDF)
+        url: https://live.euronext.com/sites/default/files/documentation/index-composition/CAC_40_Index_Composition.pdf
+
+# Country / sector reference, used to fill companies a source leaves blank (MSCI, Nasdaq,
+# Invesco, Slickcharts, Euronext) and to enforce one classification per company across
+# all indices (MSCI first). Hydrated into WEALTH_LENS_DATA_DIR/reference-snapshot.json.gz
+# on boot, or manually via `node src/cli.js reference` (also accepts downloaded files).
+# Order matters: `classification: msci` sources first, then the others (US small caps,
+# European small caps) that only fill what MSCI does not cover.
 reference:
   - type: http
-    label: iShares Core S&P Total U.S. Stock Market ETF (ITOT, daily holdings)
-    url: https://www.ishares.com/us/products/239724/ishares-core-sp-total-us-stock-market-etf/1467271812596.ajax?fileType=csv&fileName=ITOT_holdings&dataType=fund
+    classification: msci
+    label: SPDR MSCI All Country World UCITS ETF (SPYY, daily holdings)
+    url: https://www.ssga.com/library-content/products/fund-data/etfs/emea/holdings-daily-emea-en-spyy-gy.xlsx
   - type: http
+    classification: msci
+    label: Xtrackers MSCI World UCITS ETF 1C (XDWD, daily holdings)
+    url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/IE00BJ0KDQ92/
+  - type: http
+    classification: msci
+    label: Xtrackers MSCI Emerging Markets UCITS ETF 1C (XMME, daily holdings)
+    url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/IE00BTJRMP35/
+  - type: http
+    classification: msci
+    label: iShares MSCI ACWI ETF (ACWI, daily holdings)
+    url: https://www.ishares.com/us/products/239600/ishares-msci-acwi-etf/1467271812596.ajax?fileType=csv&fileName=ACWI_holdings&dataType=fund
+  - type: http
+    classification: msci
     label: iShares Core MSCI Total International Stock ETF (IXUS, daily holdings)
     url: https://www.ishares.com/us/products/244048/ishares-core-msci-total-international-stock-etf/1467271812596.ajax?fileType=csv&fileName=IXUS_holdings&dataType=fund
   - type: http
-    label: iShares MSCI ACWI ETF (daily holdings)
-    url: https://www.ishares.com/us/products/239600/ishares-msci-acwi-etf/1467271812596.ajax?fileType=csv&fileName=ACWI_holdings&dataType=fund
+    label: SPDR S&P 500 UCITS ETF (SPY5, daily holdings)
+    url: https://www.ssga.com/library-content/products/fund-data/etfs/emea/holdings-daily-emea-en-spy5-gy.xlsx
+  - type: http
+    label: Xtrackers STOXX Europe 600 UCITS ETF 1C (XSX6, daily holdings)
+    url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/LU0328475792/
+  - type: http
+    label: iShares Core S&P Total U.S. Stock Market ETF (ITOT, daily holdings)
+    url: https://www.ishares.com/us/products/239724/ishares-core-sp-total-us-stock-market-etf/1467271812596.ajax?fileType=csv&fileName=ITOT_holdings&dataType=fund
   - type: http
     label: iShares STOXX Europe 600 UCITS ETF (DE) (EXSA, daily holdings)
     url: https://www.ishares.com/uk/individual/en/products/251931/ishares-stoxx-europe-600-ucits-etf-de-fund/1506575576011.ajax?fileType=csv&fileName=EXSA_holdings&dataType=fund

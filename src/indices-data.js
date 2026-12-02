@@ -12,7 +12,7 @@ import { buildReference, computeBreakdown, groupBy, needsEnrichment } from './po
 import { prioritizeRebalanceSources } from './rebalances.js';
 import { loadSnapshot } from './reference.js';
 import { describeReport, holdingsFromReport, loadReport } from './report.js';
-import { describeSource, evictHoldingsCache, fetchHoldings, fetchHoldingsCached, peekHoldingsCache } from './sources.js';
+import { describeSource, evictHoldingsCache, fetchHoldings, fetchHoldingsCached, peekHoldingsCache, tagClassification } from './sources.js';
 
 const INDEX_CACHE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS index_composition_cache (
@@ -288,7 +288,7 @@ export function openIndicesData(
           const { holdings, stats } = cleanHoldings(await fetchRawFn(spec, fetchOpts));
           if (!holdings.length) throw new Error('empty holdings');
           return {
-            holdings,
+            holdings: tagClassification(holdings, spec),
             stats,
             sourceLabel: label,
             sourceKind: classifySourceKind(spec),

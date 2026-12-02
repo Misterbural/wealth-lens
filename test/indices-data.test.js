@@ -48,8 +48,9 @@ test('HTTP API /api/indices: zero-network list, per-index detail with source/syn
     assert.equal(fetchCalls, 1);
     assert.equal(detail1.key, 'msci_world');
     assert.equal(detail1.source.usedKind, 'etf');
-    assert.match(detail1.source.usedLabel, /SWDA|URTH/i);
-    assert.match(detail1.source.usedUrl, /^https:\/\/www\.ishares\.com\//);
+    // Non-iShares physical ETF first: iShares answers HTTP 403 to most servers / VPS.
+    assert.match(detail1.source.usedLabel, /Xtrackers MSCI World/i);
+    assert.match(detail1.source.usedUrl, /^https:\/\/etf\.deutsche-am\.com\//);
     assert.ok(detail1.source.syncedAt);
     assert.ok(detail1.source.configuredSources.length >= 2);
     assert.equal(detail1.source.configuredSources[0].active, true);
