@@ -10,7 +10,7 @@ const UNKNOWN = 'Non renseigné';
 const DONUT_GROUP = 'idx-detail';
 const DONUT_PREFIX = 'idx-lens';
 
-export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = () => {} }) {
+export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = () => {}, onIndicesChanged = () => {} }) {
   const local = {
     listLoaded: false,
     listLoading: false,
@@ -47,6 +47,12 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     cmpTab: 'companies',
     cmpSort: 'diff',
     cmpQuery: '',
+    available: [],
+    addOpen: false,
+    addBusy: false,
+    addError: '',
+    addDraft: { key: '', label: '', url: '', code: '', etfs: '' },
+    removeBusy: false,
   };
 
   const nf = (v, d = 2) => Number(v || 0).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -152,6 +158,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
       const r = await api('/api/indices');
       local.cadence = r.cadence || 'bimonthly';
       local.indices = r.indices || [];
+      local.available = r.available || [];
       local.listLoaded = true;
     } catch (e) {
       local.listError = e.message;
@@ -216,11 +223,25 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
           <span class="reb-cadence-pill">${esc(cadenceLabel(local.cadence))}</span>
         </div>
         <div class="idx-page-actions">
+          <button type="button" class="btn-secondary" id="idx-add-toggle" aria-expanded="${local.addOpen}">＋ ${esc(tr('Add an index', 'Ajouter un indice'))}</button>
           <button type="button" class="btn-secondary" id="idx-open-compare">⇄ ${esc(tr('Compare two indices', 'Comparer deux indices'))}</button>
           <button type="button" class="btn-secondary" id="idx-list-refresh">${esc(t('refresh'))}</button>
         </div>
       </div>
+      ${local.addOpen ? renderAddFormHtml() : ''}
       <div class="idx-grid">${cards || `<p class="muted small">${esc(t('none'))}</p>`}</div>`;
+
+    box.querySelector('#idx-add-toggle')?.addEventListener('click', () => {
+      local.addOpen = !local.addOpen;
+      local.addError = '';
+      renderListHtml();
+    });
+    box.querySelector('#idx-add-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = (id) => box.querySelector(id)?.value.trim() || '';
+      local.addDraft = { key: val('#idx-add-key'), label: val('#idx-add-label'), url: val('#idx-add-url'), code: val('#idx-add-code'), etfs: val('#idx-add-etfs') };
+      addIndex();
+    });
 
     box.querySelector('#idx-open-compare')?.addEventListener('click', () => {
       const defA = items.some((x) => x.key === 'msci_world') ? 'msci_world' : items[0]?.key || '';
@@ -234,6 +255,94 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
         e.preventDefault();
         openIndex(a.dataset.idxOpen);
       });
+    }
+  }
+
+  // ------------------------------------------------------------------ Add / remove indices
+
+  function renderAddFormHtml() {
+    const d = local.addDraft;
+    const catOpts = (local.available || [])
+      .map((c) => `<option value="${esc(c.key)}"${d.key === c.key ? ' selected' : ''}>${esc(c.label)}${c.etfs ? ` — ${esc(c.etfs)}` : ''}</option>`)
+      .join('');
+    const busy = local.addBusy ? 'disabled' : '';
+    return `<div class="idx-add-panel">
+        ${local.addError ? `<div class="alert error">${esc(local.addError)}</div>` : ''}
+        <form class="reb-add-form" id="idx-add-form">
+          ${catOpts ? `<label class="reb-field-cat">${esc(tr('Suggested index', 'Indice proposé'))}
+            <select id="idx-add-key" ${busy}><option value="">— ${esc(tr('Or create your own below…', 'Ou créez le vôtre ci-dessous…'))}</option>${catOpts}</select>
+          </label>` : ''}
+          <label class="reb-field-label">${esc(tr('Name', 'Nom'))}
+            <input id="idx-add-label" value="${esc(d.label)}" maxlength="120" placeholder="${esc(tr('e.g. MSCI Europe Small Cap', 'ex. MSCI Europe Small Cap'))}" ${busy}>
+          </label>
+          <label class="reb-field-url">${esc(tr('Data source: physical ETF holdings link', 'Source des données : lien des positions d’un ETF physique'))}
+            <input id="idx-add-url" type="url" value="${esc(d.url)}" placeholder="https://etf.dws.com/… · https://www.ishares.com/… · CSV / XLSX" ${busy}>
+          </label>
+          <label class="reb-field-code">${esc(tr('Fallback MSCI code', 'Code MSCI de secours'))}
+            <input id="idx-add-code" value="${esc(d.code)}" inputmode="numeric" placeholder="${esc(tr('e.g. 990100', 'ex. 990100'))}" ${busy}>
+          </label>
+          <label class="reb-field-label">${esc(tr('Replicating ETFs (optional)', 'ETF qui le répliquent (facultatif)'))}
+            <input id="idx-add-etfs" value="${esc(d.etfs)}" maxlength="200" ${busy}>
+          </label>
+          <button type="submit" class="btn-primary reb-field-submit" ${busy}>${esc(local.addBusy ? tr('Adding…', 'Ajout…') : tr('Add', 'Ajouter'))}</button>
+        </form>
+        <p class="muted small reb-form-hint">${esc(tr(
+          'Pick a suggested index, or name your own and give its data source: the daily holdings of a physical ETF replicating it (CSV, XLSX or JSON link, or an Xtrackers / iShares product page, converted automatically), and optionally an MSCI index code used as a fallback. Prefer Xtrackers or SPDR files: iShares often refuses requests coming from a server.',
+          'Choisissez un indice proposé, ou nommez le vôtre et indiquez sa source : les positions du jour d’un ETF physique qui le réplique (lien CSV, XLSX ou JSON, ou page produit Xtrackers / iShares, convertie automatiquement), et éventuellement un code d’indice MSCI utilisé en secours. Préférez les fichiers Xtrackers ou SPDR : iShares refuse souvent les requêtes venant d’un serveur.',
+        ))}</p>
+      </div>`;
+  }
+
+  async function addIndex() {
+    if (local.addBusy) return;
+    const d = local.addDraft;
+    local.addBusy = true;
+    local.addError = '';
+    renderListHtml();
+    try {
+      const body = d.key ? { op: 'add', key: d.key } : { op: 'add', label: d.label, url: d.url, code: d.code, etfs: d.etfs };
+      const r = await api('/api/indices', body);
+      local.addDraft = { key: '', label: '', url: '', code: '', etfs: '' };
+      local.addOpen = false;
+      local.indices = r.list?.indices || local.indices;
+      local.available = r.list?.available || local.available;
+      onIndicesChanged();
+      if (r.key) {
+        local.addBusy = false;
+        openIndex(r.key);
+        return;
+      }
+    } catch (e) {
+      local.addError = e.message;
+    } finally {
+      local.addBusy = false;
+      if (!local.activeKey) renderListHtml();
+    }
+  }
+
+  async function removeCurrentIndex() {
+    const d = local.detail;
+    if (!d || local.removeBusy) return;
+    const ok = await askConfirm({
+      title: tr('Remove from the list', 'Retirer de la liste'),
+      message: d.userDefined
+        ? tr(`Delete the custom index “${d.label}” and its cached composition?`, `Supprimer l’indice personnalisé « ${d.label} » et sa composition en cache ?`)
+        : tr(`Hide “${d.label}” from the list? You can add it back at any time from “Add an index”.`, `Masquer « ${d.label} » de la liste ? Vous pourrez le rajouter à tout moment via « Ajouter un indice ».`),
+      confirmLabel: d.userDefined ? t('delete') : tr('Remove', 'Retirer'),
+      danger: Boolean(d.userDefined),
+    });
+    if (!ok) return;
+    local.removeBusy = true;
+    renderDetail();
+    try {
+      await api('/api/indices', { op: 'remove', key: d.key });
+      onIndicesChanged();
+      local.removeBusy = false;
+      closeIndex();
+    } catch (e) {
+      local.removeBusy = false;
+      local.detailError = e.message;
+      renderDetail();
     }
   }
 
@@ -802,6 +911,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
           <div class="idx-page-actions">
             <button type="button" class="btn-secondary" id="idx-compare-from">⇄ ${esc(tr('Compare', 'Comparer'))}</button>
             ${reb.canWatch ? `<button type="button" class="btn-secondary" id="idx-watch-toggle" ${local.watchBusy ? 'disabled' : ''}>${esc(reb.watched ? t('rebalancesRemove') : t('rebalancesAddBtn'))}</button>` : ''}
+            ${d.removable && !reb.watched ? `<button type="button" class="btn-secondary" id="idx-remove-btn" ${local.removeBusy ? 'disabled' : ''}>${esc(tr('Remove from the list', 'Retirer de la liste'))}</button>` : ''}
             <button type="button" class="btn-primary" id="idx-sync-btn" ${local.syncing ? 'disabled' : ''}>${esc(local.syncing ? tr('Synchronizing…', 'Synchronisation…') : tr('↻ Synchronize now', '↻ Synchroniser'))}</button>
           </div>
         </div>
@@ -860,6 +970,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     box.querySelector('#idx-compare-from')?.addEventListener('click', () => openCompare(d.key, defaultCompareOther(d.key)));
     box.querySelector('#idx-sync-btn')?.addEventListener('click', () => syncCurrentIndex());
     box.querySelector('#idx-watch-toggle')?.addEventListener('click', () => toggleWatch());
+    box.querySelector('#idx-remove-btn')?.addEventListener('click', () => removeCurrentIndex());
     box.querySelector('#idx-goto-rebalances')?.addEventListener('click', () => {
       closeIndex({ push: false });
       showTab('rebalances');

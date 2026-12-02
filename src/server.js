@@ -257,9 +257,28 @@ async function readFormOrJson(req) {
   return { params, obj };
 }
 
-function apiCatalog() {
+/**
+ * Indices proposés pour relier une position ou une cible : tout le catalogue (ceux
+ * qui ne sont pas dans la liste affichée portent `hidden: true`, pour qu'une position
+ * déjà liée garde son libellé) puis les indices personnalisés.
+ */
+async function apiCatalog(getIndicesData = null) {
   const { indices } = loadCatalog();
-  return { indices: Object.values(indices).map(({ key, label, kind, etfs }) => ({ key, label, kind, etfs })) };
+  const out = Object.values(indices).map(({ key, label, kind, etfs, isDefault }) => ({ key, label, kind, etfs, ...(isDefault === false && { hidden: true }) }));
+  if (!getIndicesData) return { indices: out };
+  try {
+    const data = await getIndicesData();
+    const { indices: shown } = await data.listIndices();
+    const shownKeys = new Set(shown.map((x) => x.key));
+    for (const row of out) {
+      if (shownKeys.has(row.key)) delete row.hidden;
+      else row.hidden = true;
+    }
+    for (const c of data.customEntries()) out.push({ key: c.key, label: c.label, kind: 'custom', etfs: c.etfs || '' });
+  } catch {
+    // Base indisponible (contrôle de santé) : le catalogue seul suffit.
+  }
+  return { indices: out };
 }
 
 function resolveEntry(indices, p) {
@@ -271,8 +290,12 @@ function resolveEntry(indices, p) {
   return entry;
 }
 
-async function apiCompute(body, { snapshotFile = null, dataDir = null } = {}) {
-  const { indices, reference } = loadCatalog();
+async function apiCompute(body, { snapshotFile = null, dataDir = null, customEntries = null } = {}) {
+  const catalog = loadCatalog();
+  const { reference } = catalog;
+  // Indices personnalisés : résolus comme ceux du catalogue (clé « custom_… »).
+  const custom = customEntries ? await customEntries().catch(() => []) : [];
+  const indices = { ...Object.fromEntries(custom.map((c) => [c.key, c])), ...catalog.indices };
   const entries = [];
   const values = {};
   for (const p of body.positions || []) {
@@ -739,7 +762,11 @@ export function createAppServer({
     snapshotPath: runtimeSnapshotPath,
     ...(hydrateOptions || {}),
   });
-  const computeForServer = (body) => apiCompute(body, { snapshotFile: runtimeSnapshotPath, dataDir: runtimeDir });
+  const computeForServer = (body) => apiCompute(body, {
+    snapshotFile: runtimeSnapshotPath,
+    dataDir: runtimeDir,
+    customEntries: async () => (await getIndicesData()).customEntries(),
+  });
   const serverBootId = updatesOptions?.bootId || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const serverVersion = String(updatesOptions?.currentVersion || process.env.WEALTH_LENS_VERSION || readPackageVersion()).trim().replace(/^v/i, '');
 
@@ -1192,8 +1219,17 @@ export function createAppServer({
           ...(fromApp(req) && { 'Set-Cookie': 'patrimoine_retour=; Path=/; Max-Age=0; Secure; SameSite=Lax' }),
         });
       }
-      if (req.method === 'GET' && url.pathname === '/api/catalog') return send(res, 200, apiCatalog());
+      if (req.method === 'GET' && url.pathname === '/api/catalog') return send(res, 200, await apiCatalog(getIndicesData));
       if (req.method === 'GET' && url.pathname === '/api/indices') return send(res, 200, await (await getIndicesData()).listIndices());
+      if (req.method === 'POST' && url.pathname === '/api/indices') {
+        const body = await readJson(req);
+        const data = await getIndicesData();
+        if (body.op === 'add') {
+          return send(res, 200, await data.addIndex({ key: body.key, label: body.label, url: body.url, code: body.code, etfs: body.etfs }));
+        }
+        if (body.op === 'remove') return send(res, 200, await data.removeIndex(body.key));
+        throw new Error('Unknown indices operation.');
+      }
       if (req.method === 'GET' && url.pathname === '/api/indices/compare') {
         return send(res, 200, await (await getIndicesData()).compareIndices(url.searchParams.get('a'), url.searchParams.get('b')));
       }

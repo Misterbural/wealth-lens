@@ -90,15 +90,20 @@ export async function analyze(
   let reference = null;
   let referenceInfo = null;
   const allHoldings = [...funds.map((f) => f.fund.holdings), ...(benchmarkFund ? [benchmarkFund.holdings] : [])];
-  if ((references.length || snapshot) && needsEnrichment(allHoldings)) {
-    onProgress('Téléchargement des références pays / secteurs');
-    // Toutes les références sont combinées (la première citée l'emporte) : l'une
-    // couvre le monde entier, une autre les petites valeurs américaines, etc.
-    // La copie intégrée passe en dernier : elle complète ce que les références
-    // téléchargées n'ont pas (ou tout, quand iShares refuse la connexion).
-    const results = await Promise.all(
-      references.map((spec) => fetchHoldingsCached([spec]).then((r) => ({ r }), (e) => ({ e }))),
-    );
+  // La référence sert aussi quand toutes les sources donnent pays et secteur : c'est
+  // elle qui garantit une seule classification par société (MSCI d'abord, voir
+  // buildReference). Les références en ligne ne sont téléchargées que s'il manque
+  // des pays ou des secteurs ; la copie locale suffit sinon.
+  const missing = needsEnrichment(allHoldings);
+  if ((references.length && missing) || snapshot?.rows?.length) {
+    if (missing) onProgress('Téléchargement des références pays / secteurs');
+    // Toutes les références sont combinées (MSCI d'abord, puis la première citée) :
+    // l'une couvre le monde entier, une autre les petites valeurs américaines, etc.
+    // La copie locale complète ce que les références téléchargées n'ont pas (ou
+    // tout, quand une source refuse la connexion).
+    const results = missing
+      ? await Promise.all(references.map((spec) => fetchHoldingsCached([spec]).then((r) => ({ r }), (e) => ({ e }))))
+      : [];
     const ok = results.filter((x) => x.r).map((x) => x.r);
     const rows = ok.flatMap((r) => r.holdings);
     const used = ok.map((r) => `${r.sourceLabel} (${r.holdings.length} lignes)`);

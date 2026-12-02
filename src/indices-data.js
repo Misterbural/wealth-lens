@@ -8,8 +8,8 @@ import { compare, groupDiff, topDifferences, UNKNOWN } from './compare-model.js'
 import { economicZoneOfCountry } from './countries.js';
 import { fundDetail, summarizeFundHistory } from './fund-history.js';
 import { cleanHoldings, companyKey } from './normalize.js';
-import { buildReference, computeBreakdown, groupBy, needsEnrichment } from './portfolio.js';
-import { prioritizeRebalanceSources } from './rebalances.js';
+import { buildReference, computeBreakdown, groupBy } from './portfolio.js';
+import { normalizeEtfHoldingsUrl, prioritizeRebalanceSources } from './rebalances.js';
 import { loadSnapshot } from './reference.js';
 import { describeReport, holdingsFromReport, loadReport } from './report.js';
 import { describeSource, evictHoldingsCache, fetchHoldings, fetchHoldingsCached, peekHoldingsCache, tagClassification } from './sources.js';
@@ -27,6 +27,60 @@ CREATE TABLE IF NOT EXISTS index_composition_cache (
   payload TEXT NOT NULL
 );
 `;
+
+// Indices affichés : ceux du catalogue marqués par défaut, plus ceux que
+// l'utilisateur ajoute (indice du catalogue non affiché par défaut, ou indice
+// personnalisé avec sa propre source). Un indice du catalogue retiré de la liste
+// reste résolu par sa clé (positions et cibles qui y sont liées).
+const INDEX_LIST_SCHEMA = `
+CREATE TABLE IF NOT EXISTS index_list (
+  key TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  shown INTEGER NOT NULL DEFAULT 1,
+  label TEXT,
+  etfs TEXT,
+  sources TEXT,
+  created_at TEXT NOT NULL
+);
+`;
+
+const MAX_CUSTOM_INDICES = 50;
+
+function customKey(label, existing) {
+  const base = String(label || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40) || 'index';
+  let key = `custom_${base}`;
+  for (let i = 2; existing.has(key); i++) key = `custom_${base}_${i}`;
+  return key;
+}
+
+/**
+ * Sources d'un indice personnalisé : URL d'un ETF physique (CSV / XLSX / JSON, pages
+ * produit iShares et Xtrackers converties), puis code MSCI de secours. Un indice
+ * MSCI (code fourni ou « MSCI » dans le nom) est marqué `classification: msci`.
+ */
+export function customIndexSources({ label = '', url = '', code = '', allowInsecure = false } = {}) {
+  const cleanCode = String(code || '').trim();
+  if (cleanCode && !/^\d{3,10}$/.test(cleanCode)) throw new Error('Invalid MSCI index code (digits only, e.g. 990100).');
+  const cleanUrl = String(url || '').trim() ? normalizeEtfHoldingsUrl(url, { allowInsecure }) : '';
+  if (!cleanUrl && !cleanCode) throw new Error('Provide a physical ETF holdings URL or an MSCI index code.');
+  const msci = Boolean(cleanCode) || /\bMSCI\b/i.test(label);
+  const sources = [];
+  if (cleanUrl) {
+    let host = cleanUrl;
+    try {
+      host = new URL(cleanUrl).hostname.replace(/^www\./, '');
+    } catch {}
+    sources.push({ type: 'http', url: cleanUrl, label: `Physical ETF (${host})`, ...(msci && { classification: 'msci' }) });
+  }
+  if (cleanCode) sources.push({ type: 'msci', index_code: cleanCode });
+  return sources;
+}
 
 export function classifySourceKind(spec) {
   if (!spec) return 'etf';
@@ -55,9 +109,18 @@ function safeDescribeSource(spec, opts = {}) {
   }
 }
 
+// Version des règles appliquées aux compositions mises en cache (classification MSCI
+// prioritaire, noms harmonisés…). Une composition calculée avec une version
+// antérieure est ignorée et recalculée.
+export const COMPOSITION_RULES_VERSION = 2;
+
+const referenceMaps = new WeakMap();
+
 function loadReferenceMap(dataDir) {
   const snap = (dataDir ? loadSnapshot(path.join(dataDir, 'reference-snapshot.json.gz')) : null) || loadSnapshot();
-  return snap?.rows?.length ? buildReference(snap.rows) : null;
+  if (!snap?.rows?.length) return null;
+  if (!referenceMaps.has(snap)) referenceMaps.set(snap, buildReference(snap.rows));
+  return referenceMaps.get(snap);
 }
 
 function toTickersList(v) {
@@ -68,9 +131,12 @@ function toTickersList(v) {
 
 function buildComposition(key, label, holdings, { exact = true, estimated = false, rawRows = null, dataDir = null } = {}) {
   if (!holdings?.length) return null;
-  const reference = needsEnrichment([holdings]) ? loadReferenceMap(dataDir) : null;
+  // La référence sert toujours, même quand la source donne pays et secteur : c'est
+  // elle qui garantit qu'une société a la même classification dans tous les indices.
+  const reference = loadReferenceMap(dataDir);
   const breakdown = computeBreakdown([{ key, label, amount: 100 }], { [key]: holdings }, reference);
   return {
+    rulesVersion: COMPOSITION_RULES_VERSION,
     count: breakdown.rows.length,
     rawRows: rawRows ?? holdings.length,
     exact: Boolean(exact),
@@ -159,6 +225,24 @@ export function openIndicesData(
 ) {
   const { db } = store;
   db.exec(INDEX_CACHE_SCHEMA);
+  db.exec(INDEX_LIST_SCHEMA);
+
+  const listRows = () => db.prepare('SELECT key, kind, shown, label, etfs, sources, created_at FROM index_list ORDER BY created_at ASC').all();
+  const customEntries = () =>
+    listRows()
+      .filter((r) => r.kind === 'custom')
+      .map((r) => {
+        let sources = [];
+        try {
+          sources = JSON.parse(r.sources || '[]');
+        } catch {}
+        return { key: r.key, label: r.label || r.key, kind: 'custom', etfs: r.etfs || '', sources, userDefined: true };
+      });
+  /** Indice du catalogue affiché : choix de l'utilisateur, sinon `default` du catalogue. */
+  const catalogShown = (e, rows) => {
+    const row = rows.find((r) => r.key === e.key && r.kind === 'catalog');
+    return row ? Boolean(row.shown) : e.isDefault !== false;
+  };
   const fetchOpts = dataDir ? { dataDir } : {};
 
   const readCacheRow = (key) => {
@@ -207,9 +291,16 @@ export function openIndicesData(
     const watchesPayload = reb.listWatches();
     const watchByKey = new Map((watchesPayload.indices || []).map((w) => [w.key, w]));
     const entries = new Map();
+    const rows = listRows();
+    const hidden = [];
 
     for (const e of Object.values(catalog.indices || {})) {
       const watch = watchByKey.get(e.key) || null;
+      // Un indice suivi (rebalancements) reste affiché tant que le suivi est actif.
+      if (!watch && !catalogShown(e, rows)) {
+        hidden.push({ key: e.key, label: e.label, kind: e.kind === 'active' ? 'active' : 'index', etfs: e.etfs || '' });
+        continue;
+      }
       const isActive = e.kind === 'active';
       const sources = [];
       if (watch?.sourceUrl) {
@@ -245,6 +336,18 @@ export function openIndicesData(
       });
     }
 
+    // Indices personnalisés (source choisie par l'utilisateur, enregistrés en base).
+    for (const c of customEntries()) {
+      const watch = watchByKey.get(c.key) || null;
+      entries.set(c.key, {
+        ...c,
+        indexCode: c.sources.find((s) => s.type === 'msci')?.index_code || '',
+        sources: prioritizeRebalanceSources(c.sources),
+        watch,
+        canWatch: c.sources.length > 0,
+      });
+    }
+
     // Include custom watched indices added by the user (custom physical ETF URL or MSCI code).
     for (const w of watchesPayload.indices || []) {
       if (entries.has(w.key)) continue;
@@ -275,7 +378,7 @@ export function openIndicesData(
       });
     }
 
-    return { entries, reb, cadence: watchesPayload.cadence || 'bimonthly' };
+    return { entries, reb, cadence: watchesPayload.cadence || 'bimonthly', hidden };
   }
 
   async function fetchLiveForEntry(entry, { force = false } = {}) {
@@ -354,9 +457,9 @@ export function openIndicesData(
       });
     }
 
-    // 2. Persistent SQLite composition cache.
+    // 2. Persistent SQLite composition cache (only if computed with the current rules).
     const dbHit = readCacheRow(entry.key);
-    if (dbHit?.composition) {
+    if (dbHit?.composition && dbHit.composition.rulesVersion === COMPOSITION_RULES_VERSION) {
       candidates.push({
         syncedAt: dbHit.syncedAt || '',
         sourceLabel: dbHit.sourceLabel,
@@ -477,6 +580,8 @@ export function openIndicesData(
       kind: entry.kind,
       etfs: entry.etfs,
       indexCode: entry.indexCode,
+      userDefined: Boolean(entry.userDefined),
+      removable: entry.kind !== 'custom' || Boolean(entry.userDefined),
       source: {
         usedLabel,
         usedKind,
@@ -507,7 +612,7 @@ export function openIndicesData(
   return {
     /** Fast, zero-network summary of all catalog & custom indices for Settings -> Index Data. */
     async listIndices() {
-      const { entries, reb, cadence } = await buildEntriesMap();
+      const { entries, reb, cadence, hidden } = await buildEntriesMap();
       const list = [];
       for (const entry of entries.values()) {
         const local = resolveLocalState(entry, reb, { withComposition: false });
@@ -534,6 +639,8 @@ export function openIndicesData(
           count: local?.count ?? entry.watch?.latest?.count ?? null,
           estimated: local ? local.estimated : entry.kind === 'active',
           configuredSourcesCount: entry.sources.length,
+          removable: entry.kind !== 'custom' || Boolean(entry.userDefined),
+          userDefined: Boolean(entry.userDefined),
           ...(entry.kind === 'active' ? { reportsCount } : {}),
           rebalance: {
             watched: Boolean(entry.watch),
@@ -545,7 +652,72 @@ export function openIndicesData(
           },
         });
       }
-      return { cadence, indices: list };
+      return { cadence, indices: list, available: hidden };
+    },
+
+    /** Indices personnalisés (pour la transparence des positions et le calcul d'exposition). */
+    customEntries,
+
+    /**
+     * Ajoute un indice à la liste : un indice du catalogue (`key`) ou un indice
+     * personnalisé (`label` + `url` d'ETF physique et/ou `code` MSCI). Persistant (SQLite).
+     */
+    async addIndex({ key = null, label = '', url = '', code = '', etfs = '', allowInsecure = false } = {}) {
+      const catalog = loadCatalogFn();
+      const k = String(key || '').trim();
+      if (k) {
+        if (!catalog.indices?.[k]) {
+          const err = new Error(`Unknown index: ${k}`);
+          err.status = 404;
+          throw err;
+        }
+        db.prepare(
+          `INSERT INTO index_list (key, kind, shown, created_at) VALUES (?, 'catalog', 1, ?)
+           ON CONFLICT(key) DO UPDATE SET shown = 1`,
+        ).run(k, new Date().toISOString());
+        return { key: k, list: await this.listIndices() };
+      }
+      const cleanLabel = String(label || '').trim().slice(0, 120);
+      if (!cleanLabel) throw new Error('Index name is required.');
+      const customs = customEntries();
+      if (customs.length >= MAX_CUSTOM_INDICES) throw new Error(`At most ${MAX_CUSTOM_INDICES} custom indices.`);
+      const sources = customIndexSources({ label: cleanLabel, url, code, allowInsecure });
+      const taken = new Set([...Object.keys(catalog.indices || {}), ...listRows().map((r) => r.key)]);
+      const newKey = customKey(cleanLabel, taken);
+      db.prepare('INSERT INTO index_list (key, kind, shown, label, etfs, sources, created_at) VALUES (?, ?, 1, ?, ?, ?, ?)').run(
+        newKey,
+        'custom',
+        cleanLabel,
+        String(etfs || '').trim().slice(0, 200) || null,
+        JSON.stringify(sources),
+        new Date().toISOString(),
+      );
+      return { key: newKey, list: await this.listIndices() };
+    },
+
+    /** Retire un indice de la liste (catalogue : masqué ; personnalisé : supprimé avec son cache). */
+    async removeIndex(key) {
+      const k = String(key || '').trim();
+      const { entries } = await buildEntriesMap();
+      const entry = entries.get(k);
+      if (!entry) {
+        const err = new Error(`Unknown index: ${k || '(empty)'}`);
+        err.status = 404;
+        throw err;
+      }
+      if (entry.watch) throw new Error('Disable rebalance tracking for this index before removing it.');
+      if (entry.userDefined) {
+        db.prepare('DELETE FROM index_list WHERE key = ?').run(k);
+        db.prepare('DELETE FROM index_composition_cache WHERE index_key = ?').run(k);
+      } else if (entry.kind !== 'custom') {
+        db.prepare(
+          `INSERT INTO index_list (key, kind, shown, created_at) VALUES (?, 'catalog', 0, ?)
+           ON CONFLICT(key) DO UPDATE SET shown = 0`,
+        ).run(k, new Date().toISOString());
+      } else {
+        throw new Error('This index comes from rebalance tracking: remove it from Rebalances.');
+      }
+      return this.listIndices();
     },
 
     /** Full detail for a single index page (source, sync date, composition donuts, rebalance info). */

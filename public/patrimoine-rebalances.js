@@ -97,7 +97,7 @@ export function setupRebalances({ api, esc }) {
       local.availableCatalog = r.watches?.availableCatalog || local.availableCatalog;
       const errs = (r.results || []).filter((x) => x.status === 'error');
       const changed = (r.results || []).filter((x) => x.status === 'changed');
-      const baselines = (r.results || []).filter((x) => x.status === 'baseline');
+      const baselines = (r.results || []).filter((x) => x.status === 'baseline' || x.status === 'rebaselined');
       if (changed.length) {
         local.message = tr(
           `${changed.length} index change(s) detected and saved.`,
@@ -340,8 +340,8 @@ export function setupRebalances({ api, esc }) {
           <button type="submit" class="btn-secondary reb-field-submit">${esc(t('rebalancesAddBtn'))}</button>
         </form>
         <p class="muted small reb-form-hint">${esc(tr(
-          'Catalog indices already include a physical ETF source (iShares / Invesco / Euronext). For a custom index, paste a physical ETF holdings link (iShares product pages auto-convert to CSV) or an optional fallback MSCI code.',
-          'Les indices du catalogue intègrent déjà un ETF physique (iShares / Invesco / Euronext). Pour un nouvel indice, collez le lien d’un ETF physique (les pages produit iShares sont converties automatiquement en CSV) ou un code MSCI de repli.',
+          'Catalog indices already include a physical ETF source (Xtrackers / SPDR / iShares / Invesco / Euronext). For a custom index, paste a physical ETF holdings link (iShares and Xtrackers product pages are converted automatically) or an optional fallback MSCI code.',
+          'Les indices du catalogue intègrent déjà un ETF physique (Xtrackers / SPDR / iShares / Invesco / Euronext). Pour un nouvel indice, collez le lien d’un ETF physique (les pages produit iShares et Xtrackers sont converties automatiquement) ou un code MSCI de repli.',
         ))}</p>
       </div>
       <div class="reb-watch-grid">${cards || `<div class="card"><p class="muted small">${esc(tr('No indices watched yet. Pick a catalog index or paste a physical ETF URL above.', 'Aucun indice suivi pour l’instant. Sélectionnez un indice du catalogue ou collez l’URL d’un ETF physique ci-dessus.'))}</p></div>`}</div>

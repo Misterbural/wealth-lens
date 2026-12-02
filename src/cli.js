@@ -265,6 +265,7 @@ async function cmdRebalances(args) {
   for (const r of results) {
     if (r.status === 'error') console.error(`${r.label} : ERREUR ${r.error}`);
     else if (r.status === 'baseline') console.error(`${r.label} : premier relevé (${r.count} sociétés), point de départ du suivi`);
+    else if (r.status === 'rebaselined') console.error(`${r.label} : source changée (${r.previousSource} → ${r.sourceLabel}), nouveau point de départ`);
     else if (r.status === 'unchanged') console.error(`${r.label} : inchangé depuis le ${r.previous}${r.turnoverPct != null ? ` (rotation ${fmtPct(r.turnoverPct, 2)})` : ''}`);
     else {
       console.error(`${r.label} : ${r.kind.toUpperCase()} — ${r.entries} entrée(s), ${r.exits} sortie(s), rotation ${fmtPct(r.turnoverPct, 1)} (depuis le ${r.previous})`);

@@ -114,6 +114,12 @@ export function normalizeEtfHoldingsUrl(rawUrl, { allowInsecure = false } = {}) 
       return `https://www.ishares.com/uk/individual/en/products/${euMatch[1]}/${slug}/1506575576011.ajax?fileType=csv&fileName=holdings&dataType=fund`;
     }
   }
+  // Pages produit Xtrackers (etf.dws.com / etf.deutsche-am.com, ex. /en-gb/IE00BJ0KDQ92-msci-world-ucits-etf-1c/)
+  // → export Excel des positions du jour.
+  if (/(^|\.)(dws\.com|deutsche-am\.com)$/i.test(parsed.hostname) && !/\/etfdata\/export\//i.test(parsed.pathname)) {
+    const isin = /\b([A-Z]{2}[A-Z0-9]{9}\d)\b/.exec(parsed.pathname.toUpperCase())?.[1];
+    if (isin) return `https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/${isin}/`;
+  }
   return parsed.toString();
 }
 
@@ -218,6 +224,17 @@ export function hasChanged(diff, consecutive, { isEtf = false } = {}) {
   if (moves <= 0) return false;
   if (isEtf && moves <= ETF_DUST_MAX_MOVES && (diff.entriesPct + diff.exitsPct) < ETF_DUST_MAX_PCT) return false;
   return true;
+}
+
+/**
+ * Deux relevés venant de sources différentes ne se comparent pas : chaque émetteur
+ * écrit les noms à sa façon (« NVIDIA » / « NVIDIA CORP ») et n'a pas la même liste
+ * de lignes (échantillonnage). Relevés anciens sans source connue : comparables.
+ */
+export function sourceChanged(previous, current) {
+  const a = String(previous?.source_label || '').trim();
+  const b = String(current?.source_label || '').trim();
+  return Boolean(a && b && a !== b);
 }
 
 /** Changements enregistrés : chaque relevé « after » et celui qui le précède. */
@@ -374,6 +391,12 @@ export async function checkIndex(entry, { dir = HISTORY_DIR, cacheDir = null, no
   }
   // Déjà enregistré aujourd'hui (relance manuelle) : rien de plus à faire.
   if (last.date >= current.date) return { ...base, status: 'unchanged', previous: last.date };
+  // Source changée : nouveau point de départ (voir sourceChanged).
+  if (sourceChanged(previous, current)) {
+    const file = dryRun ? null : writeJson(path.join(dir, entry.key, `${current.date}.json`), { ...current, role: 'baseline' });
+    saveCache();
+    return { ...base, status: 'rebaselined', previous: previous.date, previousSource: previous.source_label, file };
+  }
 
   // Garde-fou : une liste soudain réduite de moitié est plus probablement une réponse partielle.
   if (current.count < previous.constituents.length / 2) {
@@ -702,6 +725,16 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
       previous = cached;
     }
     if (last.date >= current.date) return { ...base, status: 'unchanged', previous: last.date };
+    // Source changée (ex. MSCI → ETF physique, ou bascule sur la source de secours) :
+    // les noms des sociétés diffèrent d'une source à l'autre, la comparaison verrait
+    // de fausses entrées / sorties. Nouveau point de départ, sans événement.
+    if (sourceChanged(previous, current)) {
+      if (!dryRun) {
+        saveSnap({ ...current, role: 'baseline' });
+        saveDailyCache(current);
+      }
+      return { ...base, status: 'rebaselined', previous: previous.date, previousSource: previous.source_label };
+    }
     if (current.count < previous.constituents.length / 2) {
       throw new Error(`${w.label}: ${current.count} constituents instead of ${previous.constituents.length}, snapshot ignored`);
     }

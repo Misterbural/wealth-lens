@@ -248,12 +248,15 @@ test('physical ETF priority, ETF micro-noise filtering, country/sector preservat
     assert.ok(det.byCountry.some((c) => c.label === 'Danemark' && c.diffPct < 0));
     assert.ok(det.bySector.length >= 2);
 
-    // 4. Automatic MSCI fallback when all physical ETF CSV endpoints fail.
+    // 4. Automatic MSCI fallback when all physical ETF CSV endpoints fail. A different
+    //    source writes names differently: new baseline, never a false rebalance event.
     calls.length = 0;
     failEtf = true;
+    const eventsBefore = reb.listWatches().indices.find((w) => w.key === 'msci_world').events.length;
     const { results: [r4] } = await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-11-15') });
-    assert.equal(r4.status, 'unchanged');
+    assert.equal(r4.status, 'rebaselined');
     assert.equal(r4.sourceKind, 'msci');
+    assert.equal(reb.listWatches().indices.find((w) => w.key === 'msci_world').events.length, eventsBefore);
     assert.equal(calls.at(-1), 'msci');
     assert.ok(calls.includes('http'));
   } finally {
