@@ -123,6 +123,7 @@ test('catalogue : indices demandés présents avec les bons codes MSCI', () => {
   assert.equal(msciCode('msci_world'), '990100');
   assert.equal(msciCode('msci_em'), '891800');
   assert.equal(msciCode('msci_world_momentum'), '703755');
+  assert.equal(msciCode('msci_usa'), '984000');
   for (const key of ['sp500', 'nasdaq100', 'euro_stoxx_50', 'stoxx_europe_600']) assert.ok(indices[key]?.sources.length, key);
   assert.ok(reference.length > 0);
   // Uniquement des sources directes : rien à configurer à la main.

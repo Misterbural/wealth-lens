@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { normalizeAssetClass, normalizeMovementType } from './i18n.js';
+import { normalizeAssetClass, normalizeMovementType, SUPPORTED_LANGS } from './i18n.js';
 import { ASSET_CLASSES, RENTE_DEFAULTS, currentMonth, parisDate, EURO_FUND_RE, isMonth, normalizeScope, positionValue, totals } from './patrimoine-model.js';
 import { ACCOUNT_KINDS, FEE_PERIODS, managementFees, MOVEMENT_TYPES, positionKey, PRICE_CHANGE_SOURCE } from './patrimoine-ledger.js';
 
@@ -614,6 +614,16 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
     db,
     people: listPeople,
     defaultPerson: () => db.prepare('SELECT id FROM persons ORDER BY is_default DESC, rowid ASC LIMIT 1').get()?.id ?? null,
+    /** Interface language saved for the whole instance ('en' | 'fr'), or null before any choice. */
+    language() {
+      const v = db.prepare('SELECT value FROM meta WHERE key = ?').get('pref:lang')?.value;
+      return SUPPORTED_LANGS.includes(v) ? v : null;
+    },
+    setLanguage(lang) {
+      if (!SUPPORTED_LANGS.includes(lang)) throw new Error('Unsupported language.');
+      db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run('pref:lang', lang);
+      return lang;
+    },
     createPerson({ name, id = null } = {}) {
       const cleanName = str(name, 80);
       if (!cleanName) throw new Error('Profile name is required.');

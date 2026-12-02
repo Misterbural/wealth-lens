@@ -7,7 +7,7 @@ Ces règles sont appliquées dans le code (chemins entre crochets) et vérifiée
 ## Liste par défaut
 
 Réglages > Données des indices affiche par défaut : MSCI World, MSCI ACWI, MSCI Emerging Markets,
-MSCI World Momentum, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600 et les fonds Indépendance AM.
+MSCI World Momentum, MSCI USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600 et les fonds Indépendance AM.
 
 [`catalog.yaml`](../../catalog.yaml) ne contient que ceux-là. Tout autre indice est ajouté par l'utilisateur (ci-dessous).
 

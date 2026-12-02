@@ -30,17 +30,17 @@ test('catalogue : seulement les 8 indices + fonds Indépendance AM par défaut, 
   const { indices } = loadCatalog();
   const shown = Object.keys(indices);
   assert.deepEqual(shown, [
-    'msci_world', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'sp500', 'nasdaq100',
+    'msci_world', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'msci_usa', 'sp500', 'nasdaq100',
     'euro_stoxx_50', 'stoxx_europe_600', 'independance_europe_small', 'independance_europe_mid',
   ]);
-  for (const key of ['msci_world', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'sp500', 'euro_stoxx_50', 'stoxx_europe_600']) {
+  for (const key of ['msci_world', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'msci_usa', 'sp500', 'euro_stoxx_50', 'stoxx_europe_600']) {
     const [first] = indices[key].sources;
     assert.equal(first.type, 'http', `${key}: physical ETF first`);
     assert.doesNotMatch(first.url, /ishares\.com/, `${key}: iShares refuses servers, it must not come first`);
     assert.equal(indices[key].sources.at(-1).type === 'msci' || !key.startsWith('msci'), true, `${key}: MSCI tool last`);
   }
   // Les ETF répliquant un indice MSCI portent la classification MSCI.
-  for (const key of ['msci_world', 'msci_acwi', 'msci_em', 'msci_world_momentum']) {
+  for (const key of ['msci_world', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'msci_usa']) {
     assert.ok(indices[key].sources.filter((s) => s.type === 'http').every((s) => s.classification === 'msci'), key);
   }
   assert.ok(!indices.sp500.sources.some((s) => s.classification === 'msci'));

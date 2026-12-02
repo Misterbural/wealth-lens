@@ -310,8 +310,8 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
     const lineRows = s.lines
       .map(
         (l, li) => `<div class="bt-line-row" data-bt-line="${li}">
-          <select data-bt-lf="index" aria-label="Index">${indexOptions(l.index)}</select>
-          <select data-bt-lf="leverage" aria-label="Leverage">
+          <select data-bt-lf="index" aria-label="${esc(tr('Index', 'Indice'))}">${indexOptions(l.index)}</select>
+          <select data-bt-lf="leverage" aria-label="${esc(tr('Leverage', 'Levier'))}">
             <option value="1"${Number(l.leverage) === 1 ? ' selected' : ''}>1×</option>
             <option value="2"${Number(l.leverage) === 2 ? ' selected' : ''}>2×</option>
             <option value="3"${Number(l.leverage) === 3 ? ' selected' : ''}>3×</option>
@@ -326,7 +326,7 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
       <div class="bt-strat-head">
         <span class="bt-badge">${LETTERS[si]}</span>
         <input class="bt-name" data-bt-sf="name" value="${esc(s.name)}" maxlength="60">
-        <select class="bt-preset" data-bt-preset aria-label="Preset"><option value="">${esc(t('btPresetPlaceholder'))}</option>${PRESETS.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
+        <select class="bt-preset" data-bt-preset aria-label="${esc(tr('Preset', 'Modèle'))}"><option value="">${esc(t('btPresetPlaceholder'))}</option>${PRESETS.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
       </div>
       ${si === 0 && local.cfg.fromTarget ? `<div class="bt-target-pill">${esc(t('btFromTargetTag'))}</div>` : si === 0 ? `<div class="bt-target-pill"><button type="button" class="link-btn" id="bt-sync-target">${esc(t('btSyncTargetBtn'))}</button></div>` : ''}
       <div class="bt-lines-wrap">${lineRows}</div>

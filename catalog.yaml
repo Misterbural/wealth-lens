@@ -106,6 +106,23 @@ indices:
       - type: msci
         index_code: "703755"
 
+  msci_usa:
+    label: MSCI USA
+    etfs: Xtrackers MSCI USA (XD9U), iShares MSCI USA UCITS (CSUS / CU1), Amundi MSCI USA Daily 2x (CL2)
+    sources:
+      - type: http
+        exact: false
+        classification: msci
+        label: Xtrackers MSCI USA UCITS ETF 1C (XD9U, daily holdings)
+        url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/IE00BJ0KDR00/
+      - type: http
+        exact: false
+        classification: msci
+        label: iShares MSCI USA UCITS ETF (CSUS / CU1, daily holdings)
+        url: https://www.ishares.com/uk/individual/en/products/253740/ishares-msci-usa-b-ucits-etf/1506575576011.ajax?fileType=csv&fileName=CSUS_holdings&dataType=fund
+      - type: msci
+        index_code: "984000"
+
   sp500:
     label: S&P 500
     etfs: SPDR S&P 500 (SPY5 / SPY), iShares Core S&P 500 (CSPX / IVV), Amundi PEA S&P 500

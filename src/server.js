@@ -353,6 +353,11 @@ async function apiPatrimoine(req, url, getStore, options) {
     }
     return res;
   }
+  if (url.pathname === '/api/patrimoine/preferences' && req.method === 'POST') {
+    const body = await readJson(req);
+    if (body?.lang !== undefined) store.setLanguage(body.lang);
+    return { lang: store.language() };
+  }
   if (url.pathname === '/api/patrimoine/people' && req.method === 'POST') {
     const body = await readJson(req);
     if (body.op === 'create') {
@@ -375,7 +380,7 @@ async function apiPatrimoine(req, url, getStore, options) {
   }
 
   const [, , , id, action, sub] = url.pathname.split('/');
-  if (!id && req.method === 'GET') return { people: store.people(), defaultPerson: store.defaultPerson(), androidPackage: androidConfig().package };
+  if (!id && req.method === 'GET') return { people: store.people(), defaultPerson: store.defaultPerson(), androidPackage: androidConfig().package, lang: store.language() };
   if (id && !action && req.method === 'GET') {
     const pid = decodeURIComponent(id);
     return { ...store.read(pid), bankSynced: (await options.getBank()).synced(pid) };
@@ -822,7 +827,7 @@ export function createAppServer({
     if (alertSettings(data?.settings).emailRules !== false) {
       try {
         const reports = await getReports();
-        const mail = ruleAlertEmail(data?.person?.name || id, list, { siteUrl: reports.siteUrl, personId: id });
+        const mail = ruleAlertEmail(data?.person?.name || id, list, { siteUrl: reports.siteUrl, personId: id, lang: (await getStore()).language() });
         if (mail) mailed = await reports.sendAlertMessage(id, mail);
       } catch (e) {
         console.log(`wealth-lens ${id}: alert email failed (${e.message})`);
@@ -869,7 +874,7 @@ export function createAppServer({
   }));
   let alertsPromise = null;
   const getAlerts = () => (alertsPromise ||= Promise.all([getStore(), getBank(), getBudget()]).then(([store, bank, budget]) => openAlerts(store, {
-    extra: (id, today) => [...bank.conditions(id, today), ...budget.engine.alertConditions(id, today)],
+    extra: (id, today, lang) => [...bank.conditions(id, today, undefined, lang), ...budget.engine.alertConditions(id, today, lang)],
   })).catch((e) => {
     alertsPromise = null;
     throw e;
@@ -1052,8 +1057,10 @@ export function createAppServer({
       if (url.pathname === '/oauth/authorize') {
         const oauth = await getOAuth();
         if (req.method === 'GET') {
+          // Language: this browser's choice (cookie), then the instance preference, then Accept-Language.
+          const cookieLang = /(?:^|;\s*)wl-lang=(en|fr)\b/.exec(String(req.headers.cookie || ''))?.[1];
           const al = String(req.headers['accept-language'] || '').toLowerCase();
-          const lang = al.startsWith('fr') ? 'fr' : 'en';
+          const lang = cookieLang || (await getStore()).language() || (al.startsWith('fr') ? 'fr' : 'en');
           const html = await oauth.renderConsentPage(url.searchParams, { lang });
           return send(res, 200, html, 'text/html; charset=utf-8');
         }

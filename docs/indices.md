@@ -6,7 +6,7 @@ These rules are enforced in code (paths in brackets) and covered by `test/index-
 
 ## Default list
 
-Settings > Index data shows by default: MSCI World, MSCI ACWI, MSCI Emerging Markets, MSCI World Momentum,
+Settings > Index data shows by default: MSCI World, MSCI ACWI, MSCI Emerging Markets, MSCI World Momentum, MSCI USA,
 S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600 and the Indépendance AM funds.
 
 [`catalog.yaml`](../catalog.yaml) holds only these. Any other index is added by the user (below).
