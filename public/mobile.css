@@ -823,6 +823,15 @@ button.bg-env-row:active { opacity: 0.72; }
   background: var(--accent);
   flex: none;
 }
+.m-upd-ico {
+  width: 17px;
+  height: 17px;
+  color: var(--accent);
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.m-upd-ico svg { width: 17px; height: 17px; display: block; }
 .m-upd-txt {
   flex: 1;
   min-width: 0;
@@ -896,6 +905,48 @@ button.bg-env-row:active { opacity: 0.72; }
   background: var(--surface);
 }
 .m-upd-changelog a { color: var(--accent); }
+.m-install-opt {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.m-install-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 14px;
+}
+.m-install-pill {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.m-install-pill.rec {
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+.m-install-pill.exp {
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.16);
+}
+.m-install-url {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  word-break: break-all;
+}
+.m-install-url code {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
 
 /* 2FA TOTP in Security bottom sheet */
 .m-totp-qr {

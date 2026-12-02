@@ -2293,6 +2293,181 @@ test('Wealth Lens : 2FA TOTP enrollment (QR SVG + recovery codes), 2-step /login
   }
 });
 
+test('Wealth Lens : Mobile-browser app download banner (Android APK, iOS PWA + experimental IPA, dismiss persistence, hidden in native/PWA/desktop)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wealth-lens-mob-install-'));
+  const prevPeople = process.env.PATRIMOINE_PEOPLE;
+  delete process.env.PATRIMOINE_PEOPLE;
+  const mockRel = {
+    tag_name: 'v1.4.0',
+    name: 'Wealth Lens v1.4.0',
+    html_url: 'https://github.com/Misterbural/wealth-lens/releases/tag/v1.4.0',
+    published_at: '2026-12-01T10:00:00Z',
+    body: '## Highlights\n- Universal APK and experimental IPA',
+    assets: [
+      { name: 'wealth-lens-android.apk', browser_download_url: 'https://github.com/Misterbural/wealth-lens/releases/download/v1.4.0/wealth-lens-android.apk' },
+      { name: 'wealth-lens-ios.ipa', browser_download_url: 'https://github.com/Misterbural/wealth-lens/releases/download/v1.4.0/wealth-lens-ios.ipa' },
+    ],
+  };
+  // Server is already on v1.4.0 (up to date) so no update banner competes with the mobile-browser install banner.
+  const instServer = createAppServer({
+    patrimoineDb: path.join(dir, 'inst.db'),
+    dataDir: dir,
+    updatesOptions: {
+      currentVersion: '1.4.0',
+      bootId: 'inst-boot-1',
+      env: {},
+      fetchFn: async () => ({ ok: true, status: 200, json: async () => mockRel }),
+    },
+  });
+  try {
+    await new Promise((r) => instServer.listen(0, '127.0.0.1', r));
+    const iBase = `http://127.0.0.1:${instServer.address().port}`;
+    const store = await instServer.patrimoineStore();
+    store.createPerson({ name: 'Alex' });
+
+    const androidUa = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+    const iosUa = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
+    // 1. Android mobile browser on /app: shows direct .apk link, install sheet with server URL, dismiss persists, still accessible in Settings > Updates.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US', userAgent: androidUa });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(e.message));
+      try {
+        await page.goto(`${iBase}/app`);
+        await page.waitForSelector('#m-update-banner a[data-m-install-dl][href$=".apk"]', { state: 'visible', timeout: 10000 });
+        assert.equal(await page.locator('#m-update-banner a[data-m-install-dl]').getAttribute('href'), mockRel.assets[0].browser_download_url);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+
+        // Tap banner text -> Android install sheet opens with direct APK link & server URL.
+        await page.click('#m-update-banner [data-m-install-open]');
+        await page.waitForSelector('.sheet.open a[data-m-install-dl][href$=".apk"]', { state: 'visible', timeout: 10000 });
+        assert.match(await page.locator('.sheet.open').innerText(), /127\.0\.0\.1/);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('.sheet.open', { state: 'detached', timeout: 3000 }).catch(async () => {
+          await page.click('.scrim', { position: { x: 10, y: 10 } }).catch(() => {});
+          await page.waitForSelector('.sheet.open', { state: 'detached', timeout: 3000 }).catch(() => {});
+        });
+
+        // Dismiss banner -> hidden immediately and persists after reload.
+        await page.click('#m-update-banner [data-m-install-dismiss]');
+        assert.equal(await page.locator('#m-update-banner').isVisible(), false);
+        await page.reload();
+        await page.waitForSelector('#main .screen', { state: 'visible', timeout: 10000 });
+        await page.waitForTimeout(300);
+        assert.equal(await page.locator('#m-update-banner').isVisible(), false);
+
+        // Settings > Updates still offers the install mobile app button even after dismissing the banner.
+        await goTo(page, 'reglages');
+        await page.waitForSelector('[data-rg-open="updates"]', { state: 'visible', timeout: 10000 });
+        await page.click('[data-rg-open="updates"]');
+        await page.waitForSelector('.sheet.open [data-m-install-open]', { state: 'visible', timeout: 10000 });
+        assert.deepEqual(errs, []);
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 2. iOS mobile browser on /app: shows install banner -> opens iOS sheet with Safari PWA (Recommended) + experimental .ipa GitHub link.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US', userAgent: iosUa });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(e.message));
+      try {
+        await page.goto(`${iBase}/app`);
+        await page.waitForSelector('#main .screen', { state: 'visible', timeout: 10000 });
+        await page.waitForSelector('#m-update-banner .m-upd-btn[data-m-install-open]', { state: 'visible', timeout: 10000 });
+        assert.match(await page.locator('#m-update-banner').innerText(), /iOS/i);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+
+        await page.click('#m-update-banner .m-upd-btn[data-m-install-open]');
+        await page.waitForSelector('.sheet.open a[data-m-install-ipa][href$=".ipa"]', { state: 'visible', timeout: 10000 });
+        assert.equal(await page.locator('.sheet.open a[data-m-install-ipa]').getAttribute('href'), mockRel.assets[1].browser_download_url);
+        const sheetTxt = await page.locator('.sheet.open').innerText();
+        assert.match(sheetTxt, /Add to Home Screen/i);
+        assert.match(sheetTxt, /Experimental/i);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+        assert.deepEqual(errs, []);
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 3. Android mobile browser opening Desktop UI (/): shows #update-banner with direct APK link + dismiss works.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US', userAgent: androidUa });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(e.message));
+      try {
+        await page.goto(`${iBase}/`);
+        await page.waitForSelector('#update-banner a[data-upd-install-dl][href$=".apk"]', { state: 'visible', timeout: 10000 });
+        assert.equal(await page.locator('#update-banner a[data-upd-install-dl]').getAttribute('href'), mockRel.assets[0].browser_download_url);
+        await page.click('#update-banner [data-upd-install-dismiss]');
+        assert.equal(await page.locator('#update-banner').isVisible(), false);
+        assert.deepEqual(errs, []);
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 4. Native WebView (WealthLensApp/1.4.0), installed standalone iOS PWA, and Desktop UA must NEVER show the install banner.
+    {
+      // 4a. Native Android WebView (already up to date)
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US', userAgent: `${androidUa} WealthLensApp/1.4.0` });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      try {
+        await page.goto(`${iBase}/app`);
+        await page.waitForSelector('#main .screen', { state: 'visible', timeout: 10000 });
+        await page.waitForTimeout(300);
+        assert.equal(await page.locator('#m-update-banner').isVisible(), false, 'banner hidden inside native WealthLensApp WebView');
+      } finally {
+        await ctx.close();
+      }
+    }
+    {
+      // 4b. Installed standalone iOS PWA (navigator.standalone === true)
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US', userAgent: iosUa });
+      await ctx.addInitScript(() => { Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }); });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      try {
+        await page.goto(`${iBase}/app`);
+        await page.waitForSelector('#main .screen', { state: 'visible', timeout: 10000 });
+        await page.waitForTimeout(300);
+        assert.equal(await page.locator('#m-update-banner').isVisible(), false, 'banner hidden in standalone PWA');
+      } finally {
+        await ctx.close();
+      }
+    }
+    {
+      // 4c. Desktop browser on /
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', locale: 'en-US' });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      try {
+        await page.goto(`${iBase}/`);
+        await page.waitForSelector('#hero-total', { state: 'visible', timeout: 10000 });
+        await page.waitForTimeout(300);
+        assert.equal(await page.locator('#update-banner').isVisible(), false, 'banner hidden on Desktop browser');
+      } finally {
+        await ctx.close();
+      }
+    }
+  } finally {
+    if (prevPeople !== undefined) process.env.PATRIMOINE_PEOPLE = prevPeople;
+    await new Promise((r) => instServer.close(r));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 
 
 

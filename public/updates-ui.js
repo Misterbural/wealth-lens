@@ -9,7 +9,76 @@
 import { locale, tr } from '/i18n-client.js';
 
 const DISMISS_KEY = 'wl-dismissed-update';
+const APP_INSTALL_DISMISS_KEY = 'wealth-lens-app-install-dismissed';
+const DEFAULT_RELEASES_URL = 'https://github.com/Misterbural/wealth-lens/releases';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+/**
+ * Detects a real mobile web browser (Android or iOS/iPadOS).
+ * Returns null on desktop browsers, inside the WealthLensApp native WebView,
+ * or when already running as an installed standalone PWA.
+ */
+export function detectMobileBrowser({
+  userAgent = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '',
+  platform = typeof navigator !== 'undefined' ? (navigator.platform || '') : '',
+  maxTouchPoints = typeof navigator !== 'undefined' ? (navigator.maxTouchPoints || 0) : 0,
+  standalone = typeof window !== 'undefined' && (
+    Boolean(window.navigator?.standalone)
+    || Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches)
+  ),
+} = {}) {
+  const ua = String(userAgent || '');
+  if (/WealthLensApp\//.test(ua) || standalone) return null;
+  if (/Android/i.test(ua)) return 'android';
+  if (/iPhone|iPad|iPod/i.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1)) return 'ios';
+  return null;
+}
+
+export function isAppInstallDismissed() {
+  try {
+    return localStorage.getItem(APP_INSTALL_DISMISS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function dismissAppInstallBanner() {
+  try {
+    localStorage.setItem(APP_INSTALL_DISMISS_KEY, '1');
+  } catch {}
+}
+
+/**
+ * Builds download metadata for the mobile-browser install banner from /api/updates state.
+ * Falls back cleanly to GitHub Releases even before /api/updates resolves or when checks are disabled.
+ */
+export function mobileAppInstallInfo(st, overrides) {
+  const platform = detectMobileBrowser(overrides);
+  if (!platform) return null;
+  const rel = st?.release || null;
+  const releasesUrl = st?.releasesUrl || DEFAULT_RELEASES_URL;
+  if (platform === 'android') {
+    const directUrl = rel?.androidApkUrl || null;
+    return {
+      platform: 'android',
+      version: rel?.version || null,
+      directUrl,
+      url: directUrl || rel?.url || releasesUrl,
+      releasesUrl,
+      hasDirectAsset: Boolean(directUrl),
+    };
+  }
+  const directUrl = rel?.iosIpaUrl || null;
+  return {
+    platform: 'ios',
+    version: rel?.version || null,
+    directUrl,
+    url: directUrl || rel?.url || releasesUrl,
+    releasesUrl,
+    hasDirectAsset: Boolean(directUrl),
+    experimental: true,
+  };
+}
 
 function fmtDateTime(iso) {
   if (!iso) return '—';
@@ -188,13 +257,43 @@ export function initDesktopUpdatesUi() {
   function renderBanner() {
     const el = $('#update-banner');
     if (!el) return;
-    if (!state || !state.anyUpdate) {
-      el.hidden = true;
-      el.innerHTML = '';
-      return;
-    }
     const key = dismissKeyOf(state);
-    if (key && getDismissed() === key) {
+    const hasActiveUpdate = Boolean(state && state.anyUpdate && (!key || getDismissed() !== key));
+
+    if (!hasActiveUpdate) {
+      const inst = mobileAppInstallInfo(state);
+      if (inst && !isAppInstallDismissed()) {
+        const isAndroid = inst.platform === 'android';
+        const headline = isAndroid
+          ? tr(
+            'Using Wealth Lens on Android? Download the universal APK app from GitHub.',
+            'Sur Android ? Téléchargez l’application universelle (APK) depuis GitHub.',
+          )
+          : tr(
+            'Install Wealth Lens on iOS: add to Home Screen from Safari (recommended) or download the experimental .ipa on GitHub.',
+            'Installez Wealth Lens sur iOS : ajoutez à l’écran d’accueil via Safari (recommandé) ou téléchargez le .ipa expérimental sur GitHub.',
+          );
+        const dlLabel = isAndroid
+          ? (inst.hasDirectAsset && inst.version
+            ? tr(`Download APK (v${inst.version})`, `Télécharger l’APK (v${inst.version})`)
+            : tr('Download APK', 'Télécharger l’APK'))
+          : (inst.hasDirectAsset && inst.version
+            ? tr(`iOS IPA (v${inst.version}, exp.)`, `IPA iOS (v${inst.version}, exp.)`)
+            : tr('iOS IPA (experimental)', 'IPA iOS (expérimental)'));
+        el.hidden = false;
+        el.innerHTML = `<div class="update-banner-inner">
+          <div class="update-banner-txt">
+            <span class="update-dot" aria-hidden="true"></span>
+            <span>${esc(headline)}</span>
+          </div>
+          <div class="update-banner-actions">
+            <a class="btn-secondary btn-sm" href="/app">${esc(tr('Mobile view', 'Vue mobile'))}</a>
+            <a class="btn-primary btn-sm" href="${esc(inst.url)}" target="_blank" rel="noopener noreferrer" data-upd-install-dl>${esc(dlLabel)}</a>
+            <button type="button" class="icon-btn" data-upd-install-dismiss title="${esc(tr('Dismiss', 'Masquer'))}" aria-label="${esc(tr('Dismiss', 'Masquer'))}">✕</button>
+          </div>
+        </div>`;
+        return;
+      }
       el.hidden = true;
       el.innerHTML = '';
       return;
@@ -271,6 +370,7 @@ export function initDesktopUpdatesUi() {
       ${s.updateAvailable && s.canOneClick ? `<button type="button" class="btn-primary" data-upd-apply ${busy ? 'disabled' : ''}>${esc(busy ? tr('Updating…', 'Mise à jour…') : tr(`Update to v${s.latestVersion}`, `Mettre à jour vers v${s.latestVersion}`))}</button>` : ''}
       ${state.frontend?.updateAvailable ? `<button type="button" class="btn-primary" data-upd-reload>${esc(tr('Reload web interface', 'Recharger l’interface'))}</button>` : ''}
       ${rel?.androidApkUrl ? `<a class="btn-secondary" href="${esc(rel.androidApkUrl)}" target="_blank" rel="noopener noreferrer">${esc(tr(`Android APK (v${rel.version})`, `APK Android (v${rel.version})`))}</a>` : ''}
+      ${rel?.iosIpaUrl ? `<a class="btn-secondary" href="${esc(rel.iosIpaUrl)}" target="_blank" rel="noopener noreferrer">${esc(tr(`iOS IPA (v${rel.version}, experimental)`, `IPA iOS (v${rel.version}, expérimental)`))}</a>` : ''}
       <a class="btn-secondary" href="${esc(rel?.url || state.releasesUrl)}" target="_blank" rel="noopener noreferrer">${esc(tr('GitHub Releases ↗', 'Releases GitHub ↗'))}</a>
     </div>
     ${!s.canOneClick ? `<div class="updates-cmd-box">
@@ -328,6 +428,7 @@ export function initDesktopUpdatesUi() {
     <div class="row hi-actions">
       <a class="btn-secondary" href="${esc(rel?.url || state.releasesUrl)}" target="_blank" rel="noopener noreferrer">${esc(tr('Open on GitHub ↗', 'Ouvrir sur GitHub ↗'))}</a>
       ${rel?.androidApkUrl ? `<a class="btn-secondary" href="${esc(rel.androidApkUrl)}" target="_blank" rel="noopener noreferrer">${esc(tr('Download Android APK', 'Télécharger l’APK Android'))}</a>` : ''}
+      ${rel?.iosIpaUrl ? `<a class="btn-secondary" href="${esc(rel.iosIpaUrl)}" target="_blank" rel="noopener noreferrer">${esc(tr('iOS IPA (experimental)', 'IPA iOS (expérimental)'))}</a>` : ''}
       ${s.updateAvailable && s.canOneClick ? `<button type="button" class="btn-primary" data-upd-apply ${busy ? 'disabled' : ''}>${esc(busy ? tr('Updating…', 'Mise à jour…') : tr('Update server now', 'Mettre à jour le serveur'))}</button>` : ''}
       ${state.frontend?.updateAvailable ? `<button type="button" class="btn-primary" data-upd-reload>${esc(tr('Reload now', 'Recharger'))}</button>` : ''}
     </div>`;
@@ -374,7 +475,7 @@ export function initDesktopUpdatesUi() {
     if (bound) return;
     bound = true;
     document.addEventListener('click', async (e) => {
-      const btn = e.target.closest('[data-upd-check],[data-upd-changelog],[data-upd-apply],[data-upd-reload],[data-upd-dismiss],[data-upd-close],[data-upd-copy]');
+      const btn = e.target.closest('[data-upd-check],[data-upd-changelog],[data-upd-apply],[data-upd-reload],[data-upd-dismiss],[data-upd-install-dismiss],[data-upd-close],[data-upd-copy]');
       if (!btn) {
         if (modalOpen && e.target.id === 'update-modal-bg') {
           modalOpen = false;
@@ -403,6 +504,9 @@ export function initDesktopUpdatesUi() {
       } else if (btn.hasAttribute('data-upd-dismiss')) {
         setDismissed(btn.dataset.updDismiss || '');
         renderBanner();
+      } else if (btn.hasAttribute('data-upd-install-dismiss')) {
+        dismissAppInstallBanner();
+        renderBanner();
       } else if (btn.hasAttribute('data-upd-copy')) {
         const cmd = btn.dataset.updCopy || '';
         navigator.clipboard?.writeText(cmd).catch(() => {});
@@ -423,6 +527,7 @@ export function initDesktopUpdatesUi() {
   }
 
   bind();
+  renderBanner();
   return {
     load,
     renderCard,

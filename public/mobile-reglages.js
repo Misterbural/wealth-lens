@@ -11,7 +11,10 @@ import {
 } from '/mobile-core.js';
 import { projectionSheet } from '/mobile-avenir.js';
 import { profileSheet } from '/mobile-indicators.js';
-import { createMobileUpdatesClient, reloadFreshApp, renderChangelogHtml, waitForRestart } from '/updates-ui.js';
+import {
+  createMobileUpdatesClient, detectMobileBrowser, dismissAppInstallBanner, isAppInstallDismissed,
+  mobileAppInstallInfo, reloadFreshApp, renderChangelogHtml, waitForRestart,
+} from '/updates-ui.js';
 
 const updatesClient = createMobileUpdatesClient();
 
@@ -778,11 +781,29 @@ function updatesRowSub() {
   return `v${s?.currentVersion || '1.0.0'} · ${tr('Up to date', 'À jour')}`;
 }
 
+const PHONE_ICO = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="10" height="16" rx="2"/><line x1="9" y1="15" x2="11" y2="15"/></svg>';
+
 function renderMobileUpdateBanner() {
   const el = $('#m-update-banner');
   if (!el) return;
   const u = local.updates;
   if (!u || !u.anyUpdate || updatesClient.isDismissed(u)) {
+    const inst = mobileAppInstallInfo(u);
+    if (inst && !isAppInstallDismissed()) {
+      const isAndroid = inst.platform === 'android';
+      const txt = isAndroid
+        ? tr('Install Android app', 'Installer l’appli Android')
+        : tr('Install Wealth Lens on iOS', 'Installer Wealth Lens sur iOS');
+      const action = isAndroid
+        ? `<a class="m-upd-btn primary" href="${esc(inst.url)}" target="_blank" rel="noopener noreferrer" data-m-install-dl>${esc(inst.hasDirectAsset ? 'APK' : 'APK ↗')}</a>`
+        : `<button type="button" class="m-upd-btn primary" data-m-install-open>${esc(tr('Install', 'Installer'))}</button>`;
+      el.hidden = false;
+      el.innerHTML = `<span class="m-upd-ico" aria-hidden="true">${PHONE_ICO}</span>
+        <button type="button" class="m-upd-txt" data-m-install-open>${esc(txt)}</button>
+        ${action}
+        <button type="button" class="m-upd-x" data-m-install-dismiss aria-label="${esc(tr('Dismiss', 'Masquer'))}">✕</button>`;
+      return;
+    }
     el.hidden = true;
     el.innerHTML = '';
     return;
@@ -809,14 +830,67 @@ function renderMobileUpdateBanner() {
     <button type="button" class="m-upd-x" data-m-upd-dismiss aria-label="${esc(tr('Dismiss', 'Masquer'))}">✕</button>`;
 }
 
+function mobileAppInstallSheet() {
+  const u = local.updates;
+  const rel = u?.release || null;
+  const releasesUrl = u?.releasesUrl || 'https://github.com/Misterbural/wealth-lens/releases';
+  const detected = detectMobileBrowser() || (isAndroidUa() ? 'android' : /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ? 'ios' : 'android');
+  const serverOrigin = location.origin;
+
+  if (detected === 'ios') {
+    const ipaUrl = rel?.iosIpaUrl || rel?.url || releasesUrl;
+    const ipaLabel = rel?.iosIpaUrl && rel?.version
+      ? tr(`Download iOS IPA (v${rel.version}) · exp.`, `Télécharger l’IPA iOS (v${rel.version}) · exp.`)
+      : tr('iOS IPA on GitHub Releases (exp.) ↗', 'IPA iOS sur GitHub Releases (exp.) ↗');
+    return `<h3>${esc(tr('Install on iPhone / iPad', 'Installer sur iPhone / iPad'))}</h3>
+      <div class="sub">${esc(tr('Use the recommended Safari web app (PWA) or sideload the experimental native iOS build from GitHub.', 'Utilisez l’application web Safari (PWA, recommandée) ou installez le paquet iOS natif expérimental depuis GitHub.'))}</div>
+      <div class="m-install-opt">
+        <div class="m-install-head">
+          <b>${esc(tr('Safari Web App (PWA)', 'Appli Web Safari (PWA)'))}</b>
+          <span class="m-install-pill rec">${esc(tr('Recommended', 'Recommandé'))}</span>
+        </div>
+        <p class="note flush">${esc(tr('In Safari, tap Share (↑) › Add to Home Screen. Full-screen app with Face ID / iCloud Keychain autofill, Web Push alerts, and automatic updates.', 'Dans Safari, touchez Partager (↑) › Sur l’écran d’accueil. Appli plein écran avec remplissage Face ID / Trousseau iCloud, notifications push et mises à jour automatiques.'))}</p>
+      </div>
+      <div class="m-install-opt">
+        <div class="m-install-head">
+          <b>${esc(tr('Native iOS App (.ipa)', 'Appli iOS native (.ipa)'))}</b>
+          <span class="m-install-pill exp">${esc(tr('Experimental', 'Expérimental'))}</span>
+        </div>
+        <p class="note flush">${esc(tr('Unsigned .ipa built by GitHub Actions — untested on physical Apple devices. Requires sideloading via AltStore, SideStore, or Xcode.', 'Paquet .ipa non signé compilé par GitHub Actions — non testé sur appareil Apple physique. Nécessite un sideloading via AltStore, SideStore ou Xcode.'))}</p>
+        <a class="btn block primary" style="margin-top:10px" href="${esc(ipaUrl)}" target="_blank" rel="noopener noreferrer" data-m-install-ipa>${esc(ipaLabel)}</a>
+      </div>
+      <div class="m-install-opt">
+        <div class="m-install-head"><b>${esc(tr('Your server URL', 'URL de votre serveur'))}</b></div>
+        <div class="m-install-url"><code>${esc(serverOrigin)}</code></div>
+        <button type="button" class="btn block" style="margin-top:8px" data-m-install-copy-url>${esc(tr('Copy server URL', 'Copier l’URL du serveur'))}</button>
+      </div>`;
+  }
+
+  const apkUrl = rel?.androidApkUrl || rel?.url || releasesUrl;
+  const apkLabel = rel?.androidApkUrl && rel?.version
+    ? tr(`Download Android APK (v${rel.version})`, `Télécharger l’APK Android (v${rel.version})`)
+    : tr('Download APK from GitHub Releases ↗', 'Télécharger l’APK sur GitHub ↗');
+  return `<h3>${esc(tr('Android App (APK)', 'Application Android (APK)'))}</h3>
+    <div class="sub">${esc(tr('Universal Wealth Lens app with native home-screen widget and direct connection to your server.', 'Application universelle Wealth Lens avec widget natif sur l’écran d’accueil et connexion directe à votre serveur.'))}</div>
+    <a class="btn block primary" href="${esc(apkUrl)}" target="_blank" rel="noopener noreferrer" data-m-install-dl>${esc(apkLabel)}</a>
+    <a class="btn block" href="${esc(releasesUrl)}" target="_blank" rel="noopener noreferrer">${esc(tr('All GitHub Releases ↗', 'Toutes les releases GitHub ↗'))}</a>
+    <div class="m-install-opt">
+      <div class="m-install-head"><b>${esc(tr('First launch: enter your server URL', 'Premier lancement : saisissez l’URL du serveur'))}</b></div>
+      <div class="m-install-url"><code>${esc(serverOrigin)}</code></div>
+      <button type="button" class="btn block" style="margin-top:8px" data-m-install-copy-url>${esc(tr('Copy server URL', 'Copier l’URL du serveur'))}</button>
+    </div>
+    <p class="note">${esc(tr('Tip: you can also install this page as a lightweight PWA from Chrome’s menu (⋮ › Install app).', 'Astuce : vous pouvez aussi installer cette page en PWA légère depuis le menu Chrome (⋮ › Installer l’application).'))}</p>`;
+}
+
 export async function initUpdates(force = false) {
+  renderMobileUpdateBanner();
   const st = await updatesClient.load(force);
   if (st) {
     local.updates = st;
-    renderMobileUpdateBanner();
     if (state.tab === 'reglages' && !sheetOpen()) hooks.render();
     refreshSheet();
   }
+  renderMobileUpdateBanner();
   return st;
 }
 
@@ -831,6 +905,7 @@ function updatesSheet() {
   const rel = u.release;
   const mob = u.mobile;
   const busy = local.updatesBusy ? 'disabled' : '';
+  const showInstallBtn = !mob && (isAndroidUa() || /iPhone|iPad|iPod/i.test(navigator.userAgent || '') || Boolean(rel?.androidApkUrl || rel?.iosIpaUrl));
   return `<h3>${esc(tr('Updates & Version', 'Mises à jour & Version'))}</h3>
     <div class="sub">${esc(updatesClient.modeLabel(s.mode))}</div>
     <div class="srow"><span>${esc(tr('Server version', 'Version serveur'))}</span><b>v${esc(s.currentVersion)}</b></div>
@@ -844,6 +919,7 @@ function updatesSheet() {
     ${mob?.updateAvailable && mob.downloadUrl ? `<a class="btn block primary" href="${esc(mob.downloadUrl)}" target="_blank" rel="noopener noreferrer">${esc(mob.platform === 'android' ? tr(`Download Android APK (v${mob.latestVersion})`, `Télécharger l’APK Android (v${mob.latestVersion})`) : tr(`Download iOS IPA (v${mob.latestVersion})`, `Télécharger l’IPA iOS (v${mob.latestVersion})`))}</a>` : ''}
     ${s.updateAvailable && s.canOneClick ? `<button type="button" class="btn block primary" data-m-upd-apply ${busy}>${esc(local.updatesBusy ? tr('Updating server…', 'Mise à jour en cours…') : tr(`Update server to v${s.latestVersion}`, `Mettre à jour vers v${s.latestVersion}`))}</button>` : ''}
     ${!s.canOneClick && s.updateAvailable ? `<div class="m-upd-cmd"><code>${esc(s.updateCommand)}</code><button type="button" class="btn" data-m-upd-copy="${esc(s.updateCommand)}">${esc(tr('Copy', 'Copier'))}</button></div>` : ''}
+    ${showInstallBtn ? `<button type="button" class="btn block" data-m-install-open>${esc(tr('Install mobile app (Android / iOS)', 'Installer l’application mobile (Android / iOS)'))}</button>` : ''}
     <div class="btn-row" style="margin-top:10px">
       <button type="button" class="btn" data-m-upd-check ${busy}>${esc(local.updatesBusy ? tr('Checking…', 'Vérification…') : tr('Check now', 'Vérifier'))}</button>
       <a class="btn" href="${esc(rel?.url || u.releasesUrl)}" target="_blank" rel="noopener noreferrer">${esc(tr('GitHub Releases ↗', 'Releases ↗'))}</a>
@@ -860,6 +936,19 @@ const SHEETS = {
 document.addEventListener('click', (e) => {
   const el = e.target.closest('button, a');
   if (!el) return;
+  if (el.hasAttribute('data-m-install-open')) {
+    return openSheet(mobileAppInstallSheet);
+  }
+  if (el.hasAttribute('data-m-install-dismiss')) {
+    dismissAppInstallBanner();
+    renderMobileUpdateBanner();
+    return;
+  }
+  if (el.hasAttribute('data-m-install-copy-url')) {
+    navigator.clipboard?.writeText(location.origin).catch(() => {});
+    toast(tr('Server URL copied', 'URL du serveur copiée'));
+    return;
+  }
   if (el.hasAttribute('data-m-upd-open')) {
     if (!local.updates) initUpdates(false);
     return openSheet(updatesSheet);

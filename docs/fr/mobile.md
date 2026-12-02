@@ -6,6 +6,8 @@ Wealth Lens propose une interface pensée pour le téléphone sur `/app`, avec m
 
 L’application Android (`android/`) et l’application iOS expérimentale (`ios/`) sont désormais des **applications universelles** (sur le modèle de Home Assistant, Immich ou Jellyfin) : vous n’avez **plus besoin de forker le dépôt ni de compiler quoi que ce soit** pour vous connecter à votre serveur auto-hébergé.
 
+Lorsque vous ouvrez Wealth Lens dans un navigateur mobile (Android ou iOS/iPadOS — hors application native et hors PWA déjà installée), un bandeau discret et masquable propose automatiquement un lien direct vers GitHub Releases pour télécharger l’APK Android universel ou ouvrir le guide d’installation iOS (PWA Safari recommandée + `.ipa` non signé expérimental). Ce guide reste accessible à tout moment dans **Réglages → Mises à jour & Version**.
+
 ---
 
 ## 1. Application Android (APK universel + Widget « Aujourd’hui »)
