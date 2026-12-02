@@ -1,0 +1,66 @@
+services:
+  wealth-lens:
+    # Use the prebuilt multi-arch image from GHCR (published on every v* release),
+    # or replace with `build: .` to build from your local checkout.
+    image: ghcr.io/misterbural/wealth-lens:latest
+    build: .
+    container_name: wealth-lens
+    restart: unless-stopped
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOST: "0.0.0.0"
+      ALLOW_NON_LOOPBACK: "true"
+      PORT: "${PORT:-3000}"
+      WEALTH_LENS_DB: "/data/wealth-lens.db"
+      WEALTH_LENS_DATA_DIR: "/data"
+    ports:
+      # Bound to loopback on the host by default; expose via reverse proxy (Caddy/Nginx) or Cloudflare Tunnel.
+      - "127.0.0.1:${PORT:-3000}:3000"
+    volumes:
+      - wealth_lens_data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  # Optional Cloudflare Tunnel sidecar:
+  # Run `docker compose --profile cloudflare up -d` with CLOUDFLARE_TUNNEL_TOKEN set in .env
+  # and point your tunnel service URL to http://wealth-lens:3000
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: wealth-lens-cloudflared
+    profiles: ["cloudflare"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN}"
+    depends_on:
+      wealth-lens:
+        condition: service_healthy
+
+  # Optional Watchtower HTTP API sidecar for 1-click Docker updates from the Wealth Lens UI:
+  # 1. Set WEALTH_LENS_UPDATE_WEBHOOK_URL=http://watchtower:8080/v1/update
+  #    and WEALTH_LENS_UPDATE_WEBHOOK_TOKEN=<random-secret> in .env
+  # 2. Run `docker compose --profile watchtower up -d`
+  watchtower:
+    image: containrrr/watchtower:latest
+    container_name: wealth-lens-watchtower
+    profiles: ["watchtower"]
+    restart: unless-stopped
+    environment:
+      WATCHTOWER_HTTP_API_UPDATE: "true"
+      WATCHTOWER_HTTP_API_TOKEN: "${WEALTH_LENS_UPDATE_WEBHOOK_TOKEN}"
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_NO_STARTUP_MESSAGE: "true"
+      # Trigger updates strictly on-demand via Wealth Lens 1-click button (no blind auto-updates).
+      WATCHTOWER_HTTP_API_PERIODIC_POLLS: "false"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  wealth_lens_data:

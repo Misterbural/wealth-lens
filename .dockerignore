@@ -1,0 +1,14 @@
+node_modules
+.git
+.env
+.env.*
+*.db
+*.db-wal
+*.db-shm
+android
+ios
+docs
+test
+.github
+captures
+shots

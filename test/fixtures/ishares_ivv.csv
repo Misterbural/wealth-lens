@@ -1,0 +1,28 @@
+iShares Core S&P 500 ETF
+Fund Holdings as of,"Sep 26, 2026"
+Inception Date,"May 15, 2000"
+Shares Outstanding,"1,020,000,000.00"
+Stock,"-"
+Bond,"-"
+Cash,"-"
+Other,"-"
+ 
+Ticker,Name,Sector,Asset Class,Market Value,Weight (%),Notional Value,Quantity,Price,Location,Exchange,Currency,FX Rate,Market Currency,Accrual Date
+"NVDA","NVIDIA CORP","Information Technology","Equity","60,000,000.00","7.80","60,000,000.00","300,000.00","200.00","United States","NASDAQ","USD","1.00","USD","-"
+"MSFT","MICROSOFT CORP","Information Technology","Equity","45,000,000.00","6.60","45,000,000.00","90,000.00","500.00","United States","NASDAQ","USD","1.00","USD","-"
+"AAPL","APPLE INC","Information Technology","Equity","52,500,000.00","6.50","52,500,000.00","200,000.00","262.50","United States","NASDAQ","USD","1.00","USD","-"
+"AMZN","AMAZON COM INC","Consumer Discretionary","Equity","27,000,000.00","3.80","27,000,000.00","120,000.00","225.00","United States","NASDAQ","USD","1.00","USD","-"
+"META","META PLATFORMS INC CLASS A","Communication","Equity","19,000,000.00","2.70","19,000,000.00","25,000.00","760.00","United States","NASDAQ","USD","1.00","USD","-"
+"AVGO","BROADCOM INC","Information Technology","Equity","17,000,000.00","2.50","17,000,000.00","50,000.00","340.00","United States","NASDAQ","USD","1.00","USD","-"
+"GOOGL","ALPHABET INC CLASS A","Communication","Equity","15,000,000.00","2.10","15,000,000.00","60,000.00","250.00","United States","NASDAQ","USD","1.00","USD","-"
+"GOOG","ALPHABET INC CLASS C","Communication","Equity","12,000,000.00","1.70","12,000,000.00","48,000.00","250.00","United States","NASDAQ","USD","1.00","USD","-"
+"TSLA","TESLA INC","Consumer Discretionary","Equity","11,500,000.00","1.60","11,500,000.00","25,000.00","460.00","United States","NASDAQ","USD","1.00","USD","-"
+"BRKB","BERKSHIRE HATHAWAY INC CLASS B","Financials","Equity","11,000,000.00","1.55","11,000,000.00","22,000.00","500.00","United States","New York Stock Exchange Inc.","USD","1.00","USD","-"
+"JPM","JPMORGAN CHASE & CO","Financials","Equity","10,500,000.00","1.45","10,500,000.00","35,000.00","300.00","United States","New York Stock Exchange Inc.","USD","1.00","USD","-"
+"LIN","LINDE PLC","Materials","Equity","3,500,000.00","0.48","3,500,000.00","7,500.00","466.00","United States","NASDAQ","USD","1.00","USD","-"
+"XOM","EXXON MOBIL CORP","Energy","Equity","6,000,000.00","0.82","6,000,000.00","50,000.00","120.00","United States","New York Stock Exchange Inc.","USD","1.00","USD","-"
+"XTSLA","BLK CSH FND TREASURY SL AGENCY","Cash and/or Derivatives","Money Market","2,250,000.00","0.30","2,250,000.00","2,250,000.00","1.00","United States","-","USD","1.00","USD","-"
+"USD","USD CASH","Cash and/or Derivatives","Cash","150,000.00","0.02","150,000.00","150,000.00","1.00","United States","-","USD","1.00","USD","-"
+"ESZ6","S&P500 EMINI DEC 26","Cash and/or Derivatives","Futures","0.00","0.00","5,000,000.00","10.00","6,000.00","United States","Chicago Mercantile Exchange","USD","1.00","USD","-"
+ 
+"The content contained herein is owned or licensed by BlackRock and/or its third-party information providers and is protected by applicable copyrights, trademarks, service marks, and/or other intellectual property rights."

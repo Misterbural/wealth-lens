@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget « Aujourd'hui » : 4 × 2 cases, redimensionnable ; aussi proposé sur l'écran de verrouillage (keyguard) quand Android le permet. Mise à jour toutes les 15 min
+     par une alarme (TodayWidget) ; updatePeriodMillis (30 min, le minimum d'Android) en secours. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="80dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/widget_today"
+    android:previewLayout="@layout/widget_today"
+    android:description="@string/widget_desc"
+    android:widgetCategory="home_screen|keyguard" />

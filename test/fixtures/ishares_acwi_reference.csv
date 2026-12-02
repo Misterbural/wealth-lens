@@ -1,0 +1,8 @@
+iShares MSCI ACWI ETF
+Fund Holdings as of,"Sep 26, 2026"
+ 
+Ticker,Name,Sector,Asset Class,Market Value,Weight (%),Notional Value,Quantity,Price,Location,Exchange,Currency,FX Rate,Market Currency,Accrual Date
+"NVDA","NVIDIA CORP","Information Technology","Equity","1","5.10","1","1","1","United States","NASDAQ","USD","1.00","USD","-"
+"ASML","ASML HOLDING NV","Information Technology","Equity","1","0.40","1","1","1","Netherlands","Euronext Amsterdam","EUR","1.17","EUR","-"
+"ARM","ARM HOLDINGS ADR REPRESENTING PLC","Information Technology","Equity","1","0.10","1","1","1","United Kingdom","NASDAQ","USD","1.00","USD","-"
+"LIN","LINDE PLC","Materials","Equity","1","0.30","1","1","1","United States","NASDAQ","USD","1.00","USD","-"

@@ -1,0 +1,7 @@
+{"sEcho": 1, "iTotalRecords": 5, "aaData": [
+ {"Name": "NVIDIA Corporation", "Symbol": "NVDA", "AdjustedMarketCap": 4.1e12, "Weight": 0.098},
+ {"Name": "Microsoft Corporation", "Symbol": "MSFT", "AdjustedMarketCap": 3.6e12, "Weight": 0.085},
+ {"Name": "Apple Inc.", "Symbol": "AAPL", "AdjustedMarketCap": 3.4e12, "Weight": 0.079},
+ {"Name": "ASML Holding N.V.", "Symbol": "ASML", "AdjustedMarketCap": 3.1e11, "Weight": 0.009},
+ {"Name": "Arm Holdings plc", "Symbol": "ARM", "AdjustedMarketCap": 1.5e11, "Weight": 0.004}
+]}

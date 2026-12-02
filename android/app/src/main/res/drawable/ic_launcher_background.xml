@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Repli API < 26 pour le fond d'icône (API 26+ utilise drawable-v26/ic_launcher_background.xml). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/ic_bg" />
+</shape>
