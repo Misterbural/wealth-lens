@@ -16,6 +16,7 @@ const {
 } = await import('../src/rebalances.js');
 const { openStore } = await import('../src/patrimoine-store.js');
 const { createAppServer } = await import('../src/server.js');
+const { runPeriodicJobs } = await import('../src/patrimoine-sync.js');
 
 const KEY = 'msci_world_momentum';
 const catalog = loadCatalog();
@@ -166,13 +167,48 @@ test('SQLite openRebalances & API : seeded with MSCI World, manage watches, chec
     const initial = await (await fetch(`${base}/api/rebalances`)).json();
     assert.deepEqual(initial.indices.map((x) => x.key), ['msci_world']);
 
-    // Add MSCI World Momentum watch via API.
+    // Add MSCI World Momentum watch via catalog key.
     const added = await (await fetch(`${base}/api/rebalances`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ op: 'add', key: KEY }),
     })).json();
     assert.ok(added.indices.some((x) => x.key === KEY));
+
+    // Add a custom MSCI index by numeric code + display name via HTTP API.
+    const addedCustom = await (await fetch(`${base}/api/rebalances`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'add', code: '984000', label: 'MSCI USA' }),
+    })).json();
+    const customWatch = addedCustom.indices.find((x) => x.indexCode === '984000');
+    assert.ok(customWatch);
+    assert.equal(customWatch.label, 'MSCI USA');
+
+    // Invalid MSCI index code is rejected with HTTP 400.
+    const badCode = await fetch(`${base}/api/rebalances`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'add', code: 'not-a-code' }),
+    });
+    assert.equal(badCode.status, 400);
+
+    // Trigger manual check via HTTP API (`op: 'check'`) on the newly added custom index.
+    msci(BASE);
+    const check1 = await (await fetch(`${base}/api/rebalances`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'check', key: customWatch.key }),
+    })).json();
+    assert.equal(check1.results[0].status, 'baseline');
+
+    // Remove the custom index via HTTP API (`op: 'remove'`).
+    const afterRemove = await (await fetch(`${base}/api/rebalances`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'remove', key: customWatch.key }),
+    })).json();
+    assert.ok(!afterRemove.indices.some((x) => x.key === customWatch.key));
 
     // Record baseline, unchanged day, and rebalance change via SQLite manager.
     const store = await openStore(':memory:');
@@ -201,3 +237,86 @@ test('SQLite openRebalances & API : seeded with MSCI World, manage watches, chec
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Node scheduler runPeriodicJobs: daily MSCI rebalances + notify, weekly Saturday backtest, daily active funds, error resilience', async () => {
+  const store = await openStore(':memory:', { people: [{ id: 'alex', name: 'Alex' }] });
+  const state = { rebalanceDate: null, backtestWeek: null, activeFundsDate: null };
+  let rebCalls = 0;
+  let btCalls = 0;
+  let fundCalls = 0;
+  const notifications = [];
+  const logs = [];
+  let nextRebResult = { results: [{ status: 'baseline' }], changes: [] };
+
+  const opts = () => ({
+    state,
+    getRebalances: async () => ({
+      checkAll: async () => {
+        rebCalls++;
+        return nextRebResult;
+      },
+    }),
+    refreshBacktest: async () => {
+      btCalls++;
+      return 3;
+    },
+    refreshActiveFunds: async () => {
+      fundCalls++;
+      return 1;
+    },
+    notify: async (person, alerts) => {
+      notifications.push({ person, alerts });
+    },
+    log: (m) => logs.push(m),
+  });
+
+  try {
+    // 1. Before 06:30 Paris time (05:00 UTC = 06:00 CET on Tuesday 2026-12-01) -> nothing runs.
+    const early = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-01T05:00:00Z') });
+    assert.deepEqual(early, []);
+    assert.deepEqual([rebCalls, btCalls, fundCalls], [0, 0, 0]);
+
+    // 2. Weekday 08:00 CET (07:00 UTC on Tuesday 2026-12-01) -> runs rebalances + active funds, skips Saturday backtest.
+    const tuesday = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-01T07:00:00Z') });
+    assert.deepEqual([rebCalls, btCalls, fundCalls], [1, 0, 1]);
+    assert.ok(tuesday.some((s) => /baseline/i.test(s)));
+    assert.ok(tuesday.some((s) => /active funds/i.test(s)));
+
+    // 3. Second tick same day -> idempotent (0 additional calls).
+    const tuesdayAgain = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-01T09:00:00Z') });
+    assert.deepEqual(tuesdayAgain, []);
+    assert.deepEqual([rebCalls, btCalls, fundCalls], [1, 0, 1]);
+
+    // 4. Next day with detected rebalance -> triggers notify() on default profile.
+    nextRebResult = {
+      results: [{ status: 'changed' }],
+      changes: [{ label: 'MSCI World', kind: 'rebalancement', entries: 3, exits: 2, turnoverPct: 1.8 }],
+    };
+    const wed = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-02T07:30:00Z') });
+    assert.ok(wed.some((s) => /rebalances \(1 change\)/.test(s)));
+    assert.equal(notifications.length, 1);
+    assert.equal(notifications[0].person, 'alex');
+    assert.match(notifications[0].alerts[0].title, /MSCI World/);
+
+    // 5. Saturday 08:00 CET (2026-12-05 is Saturday) -> runs weekly backtest refresh + idempotent same week.
+    const sat = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-05T07:00:00Z') });
+    assert.equal(btCalls, 1);
+    assert.ok(sat.some((s) => /backtest data refreshed \(\+3\)/.test(s)));
+    await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-05T11:00:00Z') });
+    assert.equal(btCalls, 1);
+
+    // 6. Thrown error in a job is logged without crashing the scheduler.
+    await runPeriodicJobs(store, {
+      state: { rebalanceDate: null, backtestWeek: null, activeFundsDate: null },
+      now: new Date('2026-12-05T08:00:00Z'),
+      getRebalances: async () => { throw new Error('MSCI offline'); },
+      refreshBacktest: async () => { throw new Error('Yahoo 503'); },
+      refreshActiveFunds: async () => { throw new Error('PDF unreachable'); },
+      log: (m) => logs.push(m),
+    });
+    assert.equal(logs.length, 3);
+  } finally {
+    store.close();
+  }
+});
+

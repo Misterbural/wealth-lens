@@ -66,7 +66,7 @@ jobs:
           if [ "$REF_TYPE" = "tag" ]; then
             export VERSION_NAME="${REF_NAME#v}"
           fi
-          gradle --no-daemon assembleRelease
+          gradle --no-daemon testReleaseUnitTest assembleRelease
           mkdir -p dist
           cp app/build/outputs/apk/release/*.apk dist/wealth-lens-android.apk
 

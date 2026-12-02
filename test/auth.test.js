@@ -258,3 +258,12 @@ test('WEALTH_LENS_AUTH=none silences exposedWithoutAuth warning for external SSO
     await close();
   }
 });
+
+test('CLI `node src/cli.js hash-password` generates verifiable scrypt hash and rejects short passwords', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const out = execFileSync(process.execPath, ['src/cli.js', 'hash-password', 'my-strong-selfhosted-pass'], { encoding: 'utf8' }).trim();
+  assert.ok(isValidPasswordHash(out), `expected valid scrypt hash, got: ${out}`);
+  assert.equal(verifyPassword('my-strong-selfhosted-pass', out), true);
+  assert.equal(verifyPassword('wrong-pass', out), false);
+  assert.throws(() => execFileSync(process.execPath, ['src/cli.js', 'hash-password', 'short'], { stdio: 'pipe' }));
+});

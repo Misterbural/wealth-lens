@@ -172,10 +172,10 @@ Wealth Lens runs natively on mobile browsers via `/app`, and ships **universal c
 ### Development & Testing
 
 ```bash
-# Run unit & integration tests (347 tests)
+# Run unit & integration tests (349 tests)
 npm test
 
-# Run headless Chromium desktop & mobile E2E suite (20 tests)
+# Run headless Chromium desktop & mobile E2E suite (22 tests)
 CHROME_PATH=/usr/bin/google-chrome npm run test:app
 
 # Generate a scrypt password hash for WEALTH_LENS_PASSWORD_HASH

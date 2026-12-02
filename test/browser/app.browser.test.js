@@ -1661,8 +1661,12 @@ test('Wealth Lens : Desktop Backtest (equity sleeve capital default), Rebalances
   {
     const { context: mCtx, page: mPage, errors: mErrs } = await openApp();
     try {
-      await mPage.goto(`${base}/app#avenir/backtest`);
-      await mPage.waitForSelector('#bt-value', { timeout: 20000 });
+      await mPage.goto(`${base}/app`);
+      await mPage.waitForSelector('#nav [data-tab="avenir"]', { state: 'visible', timeout: 15000 });
+      await mPage.click('#nav [data-tab="avenir"]');
+      await mPage.waitForSelector('[data-av-sub="backtest"]', { state: 'visible', timeout: 10000 });
+      await mPage.click('[data-av-sub="backtest"]');
+      await mPage.waitForSelector('#bt-value', { state: 'visible', timeout: 20000 });
       const capChip = await mPage.locator('#main').innerText();
       assert.ok(capChip.includes(expectedEquityCap.toLocaleString('en-US')) || capChip.includes(String(Math.round(expectedEquityCap / 1000))), `Mobile Backtest should default to equity sleeve capital (${expectedEquityCap})`);
       assert.deepEqual(mErrs, []);
@@ -1796,4 +1800,200 @@ test('Wealth Lens : Built-in password auth (onboarding lock, /login, Desktop & M
     fs.rmSync(authDir, { recursive: true, force: true });
   }
 });
+
+test('Wealth Lens : Universal mobile app WebView hooks (/login, /app#reglages server switcher, widget &s= origin)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wealth-lens-native-'));
+  const prevPeople = process.env.PATRIMOINE_PEOPLE;
+  delete process.env.PATRIMOINE_PEOPLE;
+  const nativeServer = createAppServer({
+    patrimoineDb: path.join(dir, 'native.db'),
+    authConfig: { password: 'native-app-password', passwordHash: null, disabled: false, sessionDays: 30 },
+  });
+  try {
+    await new Promise((r) => nativeServer.listen(0, '127.0.0.1', r));
+    const nBase = `http://127.0.0.1:${nativeServer.address().port}`;
+    const store = await nativeServer.patrimoineStore();
+    store.createPerson({ name: 'Alex' });
+
+    // 1. Regular mobile browser UA -> wealth-lens://server switcher stays hidden on /login.
+    const webCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: 'dark', locale: 'en-US' });
+    await webCtx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    const webPage = await webCtx.newPage();
+    try {
+      await webPage.goto(`${nBase}/login`);
+      assert.equal(await webPage.locator('#login-switch-server').isVisible(), false, 'server switcher must stay hidden in normal browsers');
+    } finally {
+      await webCtx.close();
+    }
+
+    // 2. Native WealthLensApp/1.0 UA -> switcher visible on /login and in /app#reglages, and widget link syncs &s=<origin>.
+    const appCtx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      colorScheme: 'dark',
+      locale: 'en-US',
+      userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 WealthLensApp/1.0',
+    });
+    await appCtx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    const appPage = await appCtx.newPage();
+    const errs = [];
+    appPage.on('pageerror', (e) => errs.push(e.message));
+    try {
+      await appPage.goto(`${nBase}/login?next=%2Fapp`);
+      await appPage.waitForSelector('#login-switch-server', { state: 'visible', timeout: 10000 });
+      assert.equal(await appPage.locator('#login-switch-link').getAttribute('href'), 'wealth-lens://server');
+
+      await appPage.fill('#login-password', 'native-app-password');
+      await appPage.click('#login-submit');
+      await appPage.waitForSelector('#main .screen', { state: 'visible', timeout: 10000 });
+
+      await appPage.goto(`${nBase}/app#reglages`);
+      const serverRow = appPage.locator('a.mrow[href="wealth-lens://server"]');
+      await serverRow.waitFor({ state: 'visible', timeout: 10000 });
+      assert.ok((await serverRow.innerText()).includes(nBase), 'Server URL row displays current origin');
+
+      // Pairing the widget exposes wealth-lens-widget://link?k=...&s=<encoded origin>.
+      await appPage.click('[data-rg-open="widget"]');
+      await appPage.waitForSelector('[data-widget-link]', { state: 'visible', timeout: 10000 });
+      await appPage.click('[data-widget-link]');
+      const sendLink = appPage.locator('a[href^="wealth-lens-widget://link?k="]');
+      await sendLink.waitFor({ state: 'visible', timeout: 10000 });
+      const href = await sendLink.getAttribute('href');
+      assert.ok(href.includes(`&s=${encodeURIComponent(nBase)}`), `expected widget link to include server origin, got ${href}`);
+      assert.deepEqual(errs, []);
+    } finally {
+      await appCtx.close();
+    }
+  } finally {
+    if (prevPeople !== undefined) process.env.PATRIMOINE_PEOPLE = prevPeople;
+    await new Promise((r) => nativeServer.close(r));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Wealth Lens : Layout, margin & styling guard across ALL Desktop (1440×900) and Mobile (390×844) views', async () => {
+  // Desktop full sweep across every top tab & subtab.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', locale: 'en-US' });
+    await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    await ctx.route('**/api/compute', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(demoCompute(route.request().postDataJSON())) }));
+    const page = await ctx.newPage();
+    const errs = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    try {
+      await page.goto(`${base}/`);
+      await page.waitForSelector('#hero-total', { state: 'visible', timeout: 15000 });
+
+      // Check Settings tab icon has spacing from label.
+      const settingsGap = await page.evaluate(() => {
+        const icon = document.querySelector('#tabs .tab-settings span[aria-hidden]');
+        const lbl = document.querySelector('#tabs .tab-settings .tab-settings-label');
+        if (!icon || !lbl) return 0;
+        return Math.round(lbl.getBoundingClientRect().left - icon.getBoundingClientRect().right);
+      });
+      assert.ok(settingsGap >= 4, `Settings tab icon/label gap too tight: ${settingsGap}px`);
+
+      const groups = await page.$$eval('#tabs [data-group]', (els) => els.map((e) => e.dataset.group));
+      const checkDesktopView = async (label) => {
+        await page.waitForTimeout(250);
+        const m = await page.evaluate(() => {
+          const overflow = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+          const tabs = document.querySelector('#tabs');
+          const subtabs = document.querySelector('#subtabs');
+          const subVisible = subtabs && !subtabs.hidden && subtabs.getBoundingClientRect().height > 2;
+          const anchor = subVisible ? subtabs : tabs;
+          const activePanel = [...document.querySelectorAll('.tab-panel, section[id^="tab-"]')].find((el) => {
+            const st = getComputedStyle(el);
+            return !el.hidden && st.display !== 'none' && st.visibility !== 'hidden' && el.getBoundingClientRect().height > 10;
+          });
+          let gap = null;
+          if (activePanel && anchor) {
+            const first = [...activePanel.children].find((el) => {
+              const st = getComputedStyle(el);
+              const r = el.getBoundingClientRect();
+              return !el.hidden && st.display !== 'none' && st.visibility !== 'hidden' && r.height > 2;
+            });
+            if (first) gap = Math.round(first.getBoundingClientRect().top - anchor.getBoundingClientRect().bottom);
+          }
+          return { overflow, gap, panelId: activePanel?.id || null };
+        });
+        assert.equal(m.overflow, 0, `${label}: horizontal overflow ${m.overflow}px`);
+        assert.ok(m.gap !== null && m.gap >= 14, `${label} (${m.panelId}): top margin below nav too cramped (${m.gap}px, expected >= 14px)`);
+      };
+
+      for (const group of groups) {
+        await page.click(`#tabs [data-group="${group}"]`);
+        await page.waitForTimeout(250);
+        const subtabs = await page.$$eval('#subtabs [data-tab]', (els) =>
+          els.filter((e) => !e.hidden && getComputedStyle(e).display !== 'none').map((e) => e.dataset.tab)
+        );
+        if (subtabs.length) {
+          for (const sub of subtabs) {
+            await page.click(`#subtabs [data-tab="${sub}"]`);
+            if (sub === 'rebalances') await page.waitForSelector('#tab-rebalances .reb-watch-card', { state: 'visible', timeout: 10000 }).catch(() => {});
+            await checkDesktopView(`desktop:${group}/${sub}`);
+
+            // Rebalances card delete icon must stay on the top header row (not wrap below subtitle).
+            if (sub === 'rebalances') {
+              const aligned = await page.evaluate(() => {
+                const head = document.querySelector('#tab-rebalances .reb-watch-card .card-head');
+                const h3 = head?.querySelector('h3');
+                const btn = head?.querySelector('[data-reb-remove]');
+                if (!h3 || !btn) return true;
+                return Math.abs(btn.getBoundingClientRect().top - h3.getBoundingClientRect().top) <= 12;
+              });
+              assert.equal(aligned, true, 'Rebalances watch-card delete icon wrapped below header');
+            }
+          }
+        } else {
+          await checkDesktopView(`desktop:${group}`);
+          // Settings password inputs must use themed dark surface + rounded border (not unstyled browser gray).
+          if (group === 'reglages') {
+            await page.waitForSelector('#security-section input[type="password"]', { state: 'visible', timeout: 10000 });
+            const pwStyle = await page.evaluate(() => {
+              const inp = document.querySelector('#security-section input[type="password"]');
+              const st = getComputedStyle(inp);
+              return { radius: parseFloat(st.borderTopLeftRadius), padY: parseFloat(st.paddingTop), bg: st.backgroundColor };
+            });
+            assert.ok(pwStyle.radius >= 6, `Password input missing rounded theme border-radius (${pwStyle.radius}px)`);
+            assert.ok(pwStyle.padY >= 6, `Password input missing themed padding (${pwStyle.padY}px)`);
+          }
+        }
+      }
+      assert.deepEqual(errs, []);
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  // Mobile full sweep across every route at 390×844.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US' });
+    await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    await ctx.route('**/api/compute', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(demoCompute(route.request().postDataJSON())) }));
+    const page = await ctx.newPage();
+    const errs = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    const routes = [
+      'synthese',
+      'allocation/pocket', 'allocation/composition',
+      'portefeuille/positions', 'portefeuille/perf', 'portefeuille/mouvements',
+      'budget/synthese', 'budget/ops', 'budget/abos',
+      'avenir/objectifs', 'avenir/backtest',
+      'conseils', 'reglages',
+    ];
+    try {
+      for (const r of routes) {
+        await page.goto(`${base}/app#${r}`);
+        await page.waitForSelector('#main .screen', { state: 'visible', timeout: 15000 });
+        await page.waitForTimeout(200);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.equal(overflow, 0, `mobile:${r} horizontal overflow ${overflow}px`);
+      }
+      assert.deepEqual(errs, []);
+    } finally {
+      await ctx.close();
+    }
+  }
+});
+
 

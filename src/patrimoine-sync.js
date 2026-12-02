@@ -346,9 +346,74 @@ export async function offsiteBackup(store, date, log = console.log, { config = r
   }
 }
 
-const rebalanceCheckedOn = { date: null };
-const backtestRefreshedWeek = { week: null };
-const activeFundsCheckedOn = { date: null };
+const periodicState = { rebalanceDate: null, backtestWeek: null, activeFundsDate: null };
+
+/**
+ * Executes Wealth Lens periodic maintenance jobs inside the Node scheduler:
+ * - Daily MSCI rebalance check (from 07:00 Europe/Paris) + notification on change
+ * - Weekly backtest dataset refresh (Saturday from 07:00 Europe/Paris)
+ * - Daily active-funds monthly report check (from 06:30 Europe/Paris)
+ */
+export async function runPeriodicJobs(
+  store,
+  { now = new Date(), getRebalances = null, refreshBacktest = null, refreshActiveFunds = null, notify = null, log = () => {}, state = periodicState } = {},
+) {
+  const t = parisNow(now);
+  const done = [];
+
+  // Daily MSCI index rebalance check (from 07:00 Europe/Paris).
+  if (getRebalances && t.time >= '07:00' && state.rebalanceDate !== t.date) {
+    state.rebalanceDate = t.date;
+    try {
+      const reb = await getRebalances();
+      const { results, changes } = await reb.checkAll({ now });
+      const changedCount = changes.length;
+      if (changedCount) {
+        done.push(`rebalances (${changedCount} change${changedCount > 1 ? 's' : ''})`);
+        if (notify) {
+          const defId = store.defaultPerson();
+          if (defId) {
+            const alertList = changes.map((c) => ({
+              level: 'warn',
+              title: `${c.label}: ${c.kind === 'rebalancement' ? 'rebalance' : 'constituent change'}`,
+              text: `${c.entries} added, ${c.exits} removed (turnover ${c.turnoverPct.toFixed(1)}%).`,
+            }));
+            await notify(defId, alertList, store.read(defId)).catch(() => {});
+          }
+        }
+      } else if (results.some((r) => r.status === 'baseline')) {
+        done.push('rebalances baseline recorded');
+      }
+    } catch (e) {
+      log(`wealth-lens: rebalance check failed (${e.message})`);
+    }
+  }
+
+  // Weekly backtest historical series refresh (Saturday from 07:00 Europe/Paris).
+  const weekKey = `${t.date.slice(0, 7)}-${Math.floor(Number(t.date.slice(8, 10)) / 7)}`;
+  if (refreshBacktest && t.weekday === 6 && t.time >= '07:00' && state.backtestWeek !== weekKey) {
+    state.backtestWeek = weekKey;
+    try {
+      const added = await refreshBacktest();
+      if (added) done.push(`backtest data refreshed (+${added})`);
+    } catch (e) {
+      log(`wealth-lens: backtest data refresh failed (${e.message})`);
+    }
+  }
+
+  // Daily active funds monthly report check (from 06:30 Europe/Paris).
+  if (refreshActiveFunds && t.time >= '06:30' && state.activeFundsDate !== t.date) {
+    state.activeFundsDate = t.date;
+    try {
+      const updated = await refreshActiveFunds();
+      if (updated) done.push(`active funds updated (${updated})`);
+    } catch (e) {
+      log(`wealth-lens: active funds check failed (${e.message})`);
+    }
+  }
+
+  return done;
+}
 
 export function startScheduler(
   getStore,
@@ -368,57 +433,7 @@ export function startScheduler(
       const done = getBank ? await (await getBank()).tick() : [];
       done.push(...await runSchedule(store, { days, log, fetchHistory: defaultFetchHistory, alerts: getAlerts ? await getAlerts() : null, notify, today: getToday ? await getToday() : null }));
       if (getReports) done.push(...(await (await getReports()).tick()));
-
-      // Daily MSCI index rebalance check (from 07:00 Europe/Paris).
-      if (getRebalances && now.time >= '07:00' && rebalanceCheckedOn.date !== now.date) {
-        rebalanceCheckedOn.date = now.date;
-        try {
-          const reb = await getRebalances();
-          const { results, changes } = await reb.checkAll();
-          const changedCount = changes.length;
-          if (changedCount) {
-            done.push(`rebalances (${changedCount} change${changedCount > 1 ? 's' : ''})`);
-            if (notify) {
-              const defId = store.defaultPerson();
-              if (defId) {
-                const alertList = changes.map((c) => ({
-                  level: 'warn',
-                  title: `${c.label}: ${c.kind === 'rebalancement' ? 'rebalance' : 'constituent change'}`,
-                  text: `${c.entries} added, ${c.exits} removed (turnover ${c.turnoverPct.toFixed(1)}%).`,
-                }));
-                await notify(defId, alertList, store.read(defId)).catch(() => {});
-              }
-            }
-          } else if (results.some((r) => r.status === 'baseline')) {
-            done.push('rebalances baseline recorded');
-          }
-        } catch (e) {
-          log(`wealth-lens: rebalance check failed (${e.message})`);
-        }
-      }
-
-      // Weekly backtest historical series refresh (Saturday from 07:00 Europe/Paris).
-      const weekKey = `${now.date.slice(0, 7)}-${Math.floor(Number(now.date.slice(8, 10)) / 7)}`;
-      if (refreshBacktest && now.weekday === 6 && now.time >= '07:00' && backtestRefreshedWeek.week !== weekKey) {
-        backtestRefreshedWeek.week = weekKey;
-        try {
-          const added = await refreshBacktest();
-          if (added) done.push(`backtest data refreshed (+${added})`);
-        } catch (e) {
-          log(`wealth-lens: backtest data refresh failed (${e.message})`);
-        }
-      }
-
-      // Daily active funds monthly report check (from 06:30 Europe/Paris).
-      if (refreshActiveFunds && now.time >= '06:30' && activeFundsCheckedOn.date !== now.date) {
-        activeFundsCheckedOn.date = now.date;
-        try {
-          const updated = await refreshActiveFunds();
-          if (updated) done.push(`active funds updated (${updated})`);
-        } catch (e) {
-          log(`wealth-lens: active funds check failed (${e.message})`);
-        }
-      }
+      done.push(...await runPeriodicJobs(store, { getRebalances, refreshBacktest, refreshActiveFunds, notify, log }));
 
       const saved = store.backup?.({ date: now.date });
       if (saved) done.push(`backup ${saved}`);

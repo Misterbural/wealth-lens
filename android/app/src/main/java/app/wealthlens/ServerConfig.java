@@ -2,8 +2,8 @@ package app.wealthlens;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.net.Uri;
 
+import java.net.URI;
 import java.util.Locale;
 
 /**
@@ -24,7 +24,7 @@ public final class ServerConfig {
     public static String normalize(String raw) {
         if (raw == null) return null;
         String s = raw.trim();
-        if (s.isEmpty()) return null;
+        if (s.isEmpty() || s.contains(" ") || s.contains("\n") || s.contains("\r")) return null;
         if (!s.contains("://")) {
             String lower = s.toLowerCase(Locale.US);
             boolean localHttp = lower.startsWith("localhost")
@@ -34,7 +34,12 @@ public final class ServerConfig {
                     || lower.matches("^172\\.(1[6-9]|2\\d|3[01])\\..*");
             s = (localHttp ? "http://" : "https://") + s;
         }
-        Uri uri = Uri.parse(s);
+        URI uri;
+        try {
+            uri = URI.create(s);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.US);
         if (!scheme.equals("https") && !scheme.equals("http")) return null;
         String host = uri.getHost();
@@ -82,8 +87,12 @@ public final class ServerConfig {
     public static String hostOf(Context context) {
         String base = serverUrl(context);
         if (base == null) return "";
-        String host = Uri.parse(base).getHost();
-        return host == null ? "" : host.toLowerCase(Locale.US);
+        try {
+            String host = URI.create(base).getHost();
+            return host == null ? "" : host.toLowerCase(Locale.US);
+        } catch (IllegalArgumentException e) {
+            return "";
+        }
     }
 
     public static String appUrl(Context context, String suffix) {

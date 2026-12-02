@@ -203,7 +203,7 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 
 input, select, textarea, button { font: inherit; color: inherit; }
-input[type="number"], input[type="search"], input:not([type]), select, textarea {
+input[type="text"], input[type="password"], input[type="email"], input[type="url"], input[type="number"], input[type="search"], input:not([type]), select, textarea {
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);

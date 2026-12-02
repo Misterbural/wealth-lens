@@ -186,6 +186,55 @@ test('HTTP API: /api/patrimoine/people CRUD & /import-history on 0-profile serve
     })).json();
     assert.equal(imp.pointsImported, 2);
     assert.equal(imp.monthsImported, 2);
+
+    // Custom broker logos HTTP API: upload PNG, sanitize SVG, serve static, reject traversal & bad MIME, delete.
+    const png1x1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    const upPng = await (await fetch(`${base}/api/logos/custom`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Broker One', dataUrl: png1x1 }),
+    })).json();
+    assert.match(upPng.logo.id, /^custom:/);
+    const pngRes = await fetch(`${base}/logos/custom/${upPng.logo.file}`);
+    assert.equal(pngRes.status, 200);
+    assert.match(pngRes.headers.get('content-type') || '', /image\/png/);
+
+    const dirtySvg = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="evil()"><script>alert(1)</script><rect width="10" height="10"/></svg>').toString('base64');
+    const upSvg = await (await fetch(`${base}/api/logos/custom`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Safe SVG', dataUrl: dirtySvg }),
+    })).json();
+    const svgText = await (await fetch(`${base}/logos/custom/${upSvg.logo.file}`)).text();
+    assert.ok(!svgText.includes('<script'));
+    assert.ok(!svgText.includes('onload'));
+
+    assert.equal((await fetch(`${base}/logos/custom/..%2Fpackage.json`)).status, 404);
+    const badMime = await fetch(`${base}/api/logos/custom`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Bad', dataUrl: 'data:text/html;base64,PGgxPmg8L2gxPg==' }),
+    });
+    assert.equal(badMime.status, 400);
+
+    const afterDel = await (await fetch(`${base}/api/logos/custom`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'delete', file: upPng.logo.file }),
+    })).json();
+    assert.equal(afterDel.logos.length, 1);
+
+    // Universal mobile app contract: /healthz probe, native server switcher on /login & /mobile-reglages.js, &s= origin sync.
+    const health = await fetch(`${base}/healthz`);
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).ok, true);
+    const loginHtml = await (await fetch(`${base}/login`)).text();
+    assert.match(loginHtml, /WealthLensApp\\\//);
+    assert.match(loginHtml, /wealth-lens:\/\/server/);
+    const regJs = await (await fetch(`${base}/mobile-reglages.js`)).text();
+    assert.match(regJs, /WealthLensApp\\\//);
+    assert.match(regJs, /wealth-lens:\/\/server/);
+    assert.match(regJs, /&s=\$\{encodeURIComponent\(location\.origin\)\}/);
   } finally {
     if (prevPeople !== undefined) process.env.PATRIMOINE_PEOPLE = prevPeople;
     if (prevWlPeople !== undefined) process.env.WEALTH_LENS_PEOPLE = prevWlPeople;

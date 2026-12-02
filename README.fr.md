@@ -172,10 +172,10 @@ Wealth Lens est utilisable directement sur mobile via `/app`, et fournit des **a
 ### Développement & Tests
 
 ```bash
-# Lancer les tests unitaires et d'intégration (347 tests)
+# Lancer les tests unitaires et d'intégration (349 tests)
 npm test
 
-# Lancer les tests navigateur E2E Desktop & Mobile (20 tests)
+# Lancer les tests navigateur E2E Desktop & Mobile (22 tests)
 CHROME_PATH=/usr/bin/google-chrome npm run test:app
 
 # Générer un hash scrypt pour WEALTH_LENS_PASSWORD_HASH
