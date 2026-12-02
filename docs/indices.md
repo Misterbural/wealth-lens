@@ -1,0 +1,71 @@
+# Indices: sources and data rules
+
+[Français](./fr/indices.md)
+
+These rules are enforced in code (paths in brackets) and covered by `test/index-sources.test.js`.
+
+## Default list
+
+Settings > Index data shows by default: MSCI World, MSCI ACWI, MSCI Emerging Markets, MSCI World Momentum,
+S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600 and the Indépendance AM funds.
+
+Other catalog indices (`default: false` in [`catalog.yaml`](../catalog.yaml): MSCI World Quality, MSCI USA,
+MSCI USA Quality, MSCI USA Quality Advanced Target Select, CAC 40) stay available from **Add an index**, and
+positions or targets already linked to them keep working.
+
+## Adding or removing an index
+
+**Add an index** offers the suggested catalog indices, or creates a custom index from its own data source:
+
+- the daily holdings of a physical ETF replicating it (CSV, XLSX or JSON link; iShares and Xtrackers product
+  pages are converted to their holdings file automatically; private hosts are refused);
+- optionally an MSCI index code, used as a fallback (name and weight only).
+
+Choices are stored in SQLite (`index_list` table, [`src/indices-data.js`](../src/indices-data.js)) and survive
+restarts and updates. **Remove from the list** hides a catalog index (it can be added back) or deletes a custom
+one. An index whose rebalances are tracked must have tracking disabled first. Custom indices can be linked to
+positions for look-through.
+
+## Sources, in order
+
+For each index, sources are tried in order and the first one that answers is used:
+
+1. **Physical ETF daily holdings from Xtrackers (DWS) or SPDR (State Street).** They answer from servers and
+   carry each company's country and sector.
+2. **iShares**, as a fallback. iShares refuses most server / VPS addresses (HTTP 403), but answers from a home
+   connection.
+3. **MSCI's public constituents tool**, last: name and weight only, and it can lag live rebalances by months.
+
+Check every source from the server with `node src/cli.js check`.
+
+## One classification per company, MSCI first
+
+- A source replicating an MSCI index is marked `classification: msci`.
+- The country / sector reference (`reference-snapshot.json.gz` in the data directory, built from the `reference`
+  list of `catalog.yaml` on boot, refreshed every 30 days) keeps MSCI-classified rows first
+  ([`src/reference.js`](../src/reference.js), `buildReference` in [`src/portfolio.js`](../src/portfolio.js)).
+- When a company is identified without ambiguity in the reference (ISIN, normalized name or known alias), its
+  country, sector and display name come from the reference, whatever index is displayed. So the same company
+  never shows two countries or sectors across indices, and when MSCI and S&P / STOXX disagree, MSCI wins.
+  The only exception: an MSCI-classified line is never overridden by a non-MSCI reference row.
+- Companies missing from the reference keep their source's classification, completed by a looser name match.
+
+To rebuild the reference from files downloaded by hand: `node src/cli.js reference msci:ACWI.csv ITOT.csv`
+(`msci:` marks a file whose classification is MSCI's).
+
+## Same company, different names
+
+Each issuer writes names its own way (`NVIDIA`, `NVIDIA CORP`, `NVIDIA Corporation`). Companies are matched by
+ISIN, then by a normalized name key that ignores legal forms, share classes and common abbreviations
+([`src/normalize.js`](../src/normalize.js)), then by known aliases for renamed companies
+([`src/aliases.js`](../src/aliases.js)), US tickers, and a strict fuzzy match between different sources
+([`src/portfolio.js`](../src/portfolio.js)). Display names drop trailing legal forms, and use the reference name
+when there is one, so a company reads the same in every index.
+
+## Caches and rebalance tracking
+
+- Cached compositions record the rules version (`COMPOSITION_RULES_VERSION`); one computed with older rules is
+  recomputed on next view.
+- Rebalance tracking compares two snapshots only when they come from the same source. When the source changes
+  (for example MSCI tool → physical ETF), a new baseline is recorded instead of a false rebalance
+  ([`src/rebalances.js`](../src/rebalances.js), `sourceChanged`).

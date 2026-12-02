@@ -2576,6 +2576,19 @@ test('Wealth Lens : Settings Index Data list, openable per-index page, two-index
         assert.match(listTxt, /S&P 500/);
         assert.match(listTxt, /Nasdaq-100/);
         assert.ok(await page.locator('#idx-open-compare').isVisible(), 'Desktop Settings should expose Compare two indices button');
+        assert.doesNotMatch(listTxt, /CAC 40|MSCI USA Quality/, 'Optional catalog indices are not listed by default');
+
+        // Add an index: suggested catalog index (CAC 40) opens its page, then remove it from the list.
+        await page.click('#idx-add-toggle');
+        await page.waitForSelector('#idx-add-form', { state: 'visible' });
+        await page.selectOption('#idx-add-key', 'cac40');
+        await page.click('#idx-add-form button[type="submit"]');
+        await page.waitForSelector('#index-detail-page #idx-remove-btn', { state: 'visible', timeout: 10000 });
+        assert.match(page.url(), /indice=cac40/);
+        await page.click('#idx-remove-btn');
+        await page.click('dialog.confirm-dialog button[value="ok"]');
+        await page.waitForSelector('#indices-section .idx-card', { state: 'visible', timeout: 10000 });
+        assert.equal(await page.locator('#indices-section [data-idx-open="cac40"]').count(), 0, 'Removed index leaves the list');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Desktop Settings Index Data list must have 0px overflow');
 
         // Click MSCI World to open its dedicated page.
@@ -2587,7 +2600,7 @@ test('Wealth Lens : Settings Index Data list, openable per-index page, two-index
         const detailTxt = await page.locator('#index-detail-page').innerText();
         assert.match(detailTxt, /MSCI World/);
         assert.match(detailTxt, /Physical ETF/i);
-        assert.match(detailTxt, /SWDA|URTH/i);
+        assert.match(detailTxt, /Xtrackers MSCI World/i);
         assert.match(detailTxt, /Palantir/i);
         assert.match(detailTxt, /Novo Nordisk/i);
         assert.doesNotMatch(detailTxt, /undefined|NaN|\[object/);

@@ -281,7 +281,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
           <label class="reb-field-code">${esc(tr('Fallback MSCI code', 'Code MSCI de secours'))}
             <input id="idx-add-code" value="${esc(d.code)}" inputmode="numeric" placeholder="${esc(tr('e.g. 990100', 'ex. 990100'))}" ${busy}>
           </label>
-          <label class="reb-field-label">${esc(tr('Replicating ETFs (optional)', 'ETF qui le répliquent (facultatif)'))}
+          <label class="reb-field-url">${esc(tr('Replicating ETFs (optional)', 'ETF qui le répliquent (facultatif)'))}
             <input id="idx-add-etfs" value="${esc(d.etfs)}" maxlength="200" ${busy}>
           </label>
           <button type="submit" class="btn-primary reb-field-submit" ${busy}>${esc(local.addBusy ? tr('Adding…', 'Ajout…') : tr('Add', 'Ajouter'))}</button>
