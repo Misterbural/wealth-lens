@@ -44,6 +44,11 @@ test('catalogue : seulement les 8 indices + fonds Indépendance AM par défaut, 
     assert.ok(indices[key].sources.filter((s) => s.type === 'http').every((s) => s.classification === 'msci'), key);
   }
   assert.ok(!indices.sp500.sources.some((s) => s.classification === 'msci'));
+  // Aucune source iShares (catalogue ni référence) : iShares bloque les serveurs.
+  const { reference } = loadCatalog();
+  for (const spec of [...Object.values(indices).flatMap((e) => e.sources), ...reference]) {
+    assert.doesNotMatch(spec.url || '', /ishares\.com/, spec.label || spec.url);
+  }
 });
 
 test('positions SPDR (xlsx) : « Percent of Fund », pays et secteur GICS', async () => {

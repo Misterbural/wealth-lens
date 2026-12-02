@@ -2595,7 +2595,14 @@ test('Wealth Lens : Settings Index Data list, openable per-index page, two-index
         await page.click('#idx-add-toggle');
         await page.waitForSelector('#idx-add-form', { state: 'visible' });
         await page.fill('#idx-add-label', 'MSCI World Quality');
+        // An iShares link shows a warning (iShares blocks servers), another provider hides it.
+        const warn = page.locator('.idx-add-panel [data-ishares-warn]');
+        assert.equal(await warn.isVisible(), false);
+        await page.fill('#idx-add-url', 'https://www.ishares.com/uk/individual/en/products/270054/ishares-msci-world-quality-factor-ucits-etf');
+        await warn.waitFor({ state: 'visible' });
+        assert.match(await warn.innerText(), /iShares/);
         await page.fill('#idx-add-url', 'https://etf.dws.com/en-gb/IE00BL25JL35-msci-world-quality-factor-ucits-etf-1c/');
+        await warn.waitFor({ state: 'hidden' });
         await page.fill('#idx-add-code', '702787');
         await page.click('#idx-add-form button[type="submit"]');
         await page.waitForSelector('#index-detail-page #idx-remove-btn', { state: 'visible', timeout: 10000 });

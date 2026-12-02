@@ -103,6 +103,7 @@ const STATIC = {
   '/mobile-reglages.js': ['public/mobile-reglages.js', 'text/javascript; charset=utf-8'],
   '/mobile-lens.js': ['public/mobile-lens.js', 'text/javascript; charset=utf-8'],
   '/lens-donut.js': ['public/lens-donut.js', 'text/javascript; charset=utf-8'],
+  '/etf-source-warning.js': ['public/etf-source-warning.js', 'text/javascript; charset=utf-8'],
   '/company-logos.js': ['src/company-logos.js', 'text/javascript; charset=utf-8'],
   '/company-logo-index.js': ['src/company-logo-index.js', 'text/javascript; charset=utf-8'],
   '/countries.js': ['src/countries.js', 'text/javascript; charset=utf-8'],

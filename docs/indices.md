@@ -15,8 +15,9 @@ S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600 and the Indépendance AM fu
 
 **Add an index** creates an index from a name and its data source:
 
-- the daily holdings of a physical ETF replicating it (CSV, XLSX or JSON link; iShares and Xtrackers product
-  pages are converted to their holdings file automatically; private hosts are refused);
+- the daily holdings of a physical ETF replicating it (CSV, XLSX or JSON link; Xtrackers product pages are
+  converted to their holdings file automatically; private hosts are refused). The form warns, in both
+  languages, when the link is an iShares one: iShares blocks servers, so the index would not load on a VPS;
 - for an MSCI index, its MSCI code: fallback source (name and weight only), and it marks the index as
   MSCI-classified.
 
@@ -30,13 +31,13 @@ positions for look-through.
 
 For each index, sources are tried in order and the first one that answers is used:
 
-1. **Physical ETF daily holdings from Xtrackers (DWS) or SPDR (State Street).** They answer from servers and
-   carry each company's country and sector.
-2. **iShares**, as a fallback. iShares refuses most server / VPS addresses (HTTP 403), but answers from a home
-   connection.
-3. **MSCI's public constituents tool**, last: name and weight only, and it can lag live rebalances by months.
+1. **Physical ETF daily holdings from Xtrackers (DWS), SPDR (State Street) or Invesco.** They answer from
+   servers and carry each company's country and sector. Where two providers replicate the index, the second one
+   is the fallback.
+2. **MSCI's public constituents tool**, last: name and weight only, and it can lag live rebalances by months.
 
-Check every source from the server with `node src/cli.js check`.
+There is no iShares source: iShares blocks requests from servers / VPS (HTTP 403, datacenter IP ranges
+are refused by its anti-bot protection). Check every source from the server with `node src/cli.js check`.
 
 ## Source alerts
 

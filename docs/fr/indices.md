@@ -15,8 +15,10 @@ MSCI World Momentum, MSCI USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 
 
 **Ajouter un indice** crée un indice à partir d'un nom et de sa source :
 
-- les positions du jour d'un ETF physique qui le réplique (lien CSV, XLSX ou JSON ; les pages produit iShares
-  et Xtrackers sont converties automatiquement ; les adresses privées sont refusées) ;
+- les positions du jour d'un ETF physique qui le réplique (lien CSV, XLSX ou JSON ; les pages produit Xtrackers
+  sont converties automatiquement ; les adresses privées sont refusées). Le formulaire affiche un
+  avertissement, en français et en anglais, si le lien est un lien iShares : iShares bloque les serveurs, l'indice
+  ne se chargerait pas sur un VPS ;
 - pour un indice MSCI, son code MSCI : source de secours (nom et poids seulement), et l'indice est alors
   considéré comme classé par MSCI.
 
@@ -31,14 +33,14 @@ d'abord désactiver le suivi. Un indice personnalisé peut être relié à une p
 
 Pour chaque indice, les sources sont essayées dans l'ordre et la première qui répond est utilisée :
 
-1. **Positions du jour d'un ETF physique Xtrackers (DWS) ou SPDR (State Street).** Elles répondent depuis un
-   serveur et donnent le pays et le secteur de chaque société.
-2. **iShares**, en secours. iShares refuse la plupart des serveurs / VPS (HTTP 403), mais répond depuis une
-   connexion personnelle.
-3. **L'outil public des constituants MSCI**, en dernier : nom et poids seulement, avec parfois plusieurs mois de
+1. **Positions du jour d'un ETF physique Xtrackers (DWS), SPDR (State Street) ou Invesco.** Elles répondent
+   depuis un serveur et donnent le pays et le secteur de chaque société. Quand deux fournisseurs répliquent
+   l'indice, le second sert de secours.
+2. **L'outil public des constituants MSCI**, en dernier : nom et poids seulement, avec parfois plusieurs mois de
    retard sur les rebalancements.
 
-Pour tester toutes les sources depuis le serveur : `node src/cli.js check`.
+Il n'y a aucune source iShares : iShares bloque les requêtes venant d'un serveur / VPS (HTTP 403, les plages
+d'adresses des hébergeurs sont refusées par sa protection anti-bot). Pour tester toutes les sources depuis le serveur : `node src/cli.js check`.
 
 ## Alertes de source
 

@@ -3,6 +3,7 @@
 // (Companies / Countries & Zones / Sectors via lens-donut.js), and rebalance history.
 
 import { askConfirm } from '/confirm-dialog.js';
+import { bindIsharesWarning, isharesWarningHtml } from '/etf-source-warning.js';
 import { labelCountry, labelSector, locale, t, tr } from '/i18n-client.js';
 import { drawLensDonuts, lensDonutsHtml, revealLensCard, updateLensCompanyCard } from '/lens-donut.js';
 
@@ -236,6 +237,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
       local.addError = '';
       renderListHtml();
     });
+    bindIsharesWarning(box.querySelector('#idx-add-url'), box.querySelector('.idx-add-panel [data-ishares-warn]'));
     box.querySelector('#idx-add-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const val = (id) => box.querySelector(id)?.value.trim() || '';
@@ -276,7 +278,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
             <input id="idx-add-label" value="${esc(d.label)}" maxlength="120" placeholder="${esc(tr('e.g. MSCI Europe Small Cap', 'ex. MSCI Europe Small Cap'))}" ${busy}>
           </label>
           <label class="reb-field-url">${esc(tr('Data source: physical ETF holdings link', 'Source des données : lien des positions d’un ETF physique'))}
-            <input id="idx-add-url" type="url" value="${esc(d.url)}" placeholder="https://etf.dws.com/… · https://www.ishares.com/… · CSV / XLSX" ${busy}>
+            <input id="idx-add-url" type="url" value="${esc(d.url)}" placeholder="https://etf.dws.com/… · https://www.ssga.com/… · CSV / XLSX" ${busy}>
           </label>
           <label class="reb-field-code">${esc(tr('MSCI code (MSCI index)', 'Code MSCI (indice MSCI)'))}
             <input id="idx-add-code" value="${esc(d.code)}" inputmode="numeric" placeholder="${esc(tr('e.g. 990100', 'ex. 990100'))}" ${busy}>
@@ -286,9 +288,10 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
           </label>
           <button type="submit" class="btn-primary reb-field-submit" ${busy}>${esc(local.addBusy ? tr('Adding…', 'Ajout…') : tr('Add', 'Ajouter'))}</button>
         </form>
+        ${isharesWarningHtml(d.url, esc)}
         <p class="muted small reb-form-hint">${esc(tr(
-          'Name the index and give its data source: the daily holdings of a physical ETF replicating it (CSV, XLSX or JSON link, or an Xtrackers / iShares product page, converted automatically), plus its MSCI code for an MSCI index (fallback source, and MSCI classification for countries and sectors). Prefer Xtrackers or SPDR files: iShares refuses requests coming from a server.',
-          'Nommez l’indice et indiquez sa source : les positions du jour d’un ETF physique qui le réplique (lien CSV, XLSX ou JSON, ou page produit Xtrackers / iShares, convertie automatiquement), et son code MSCI s’il s’agit d’un indice MSCI (source de secours, et classification MSCI des pays et secteurs). Préférez les fichiers Xtrackers ou SPDR : iShares refuse les requêtes venant d’un serveur.',
+          'Name the index and give its data source: the daily holdings of a physical ETF replicating it (CSV, XLSX or JSON link, or an Xtrackers product page, converted automatically), plus its MSCI code for an MSCI index (fallback source, and MSCI classification for countries and sectors). Use Xtrackers, SPDR or Invesco files: iShares refuses requests coming from a server.',
+          'Nommez l’indice et indiquez sa source : les positions du jour d’un ETF physique qui le réplique (lien CSV, XLSX ou JSON, ou page produit Xtrackers, convertie automatiquement), et son code MSCI s’il s’agit d’un indice MSCI (source de secours, et classification MSCI des pays et secteurs). Utilisez les fichiers Xtrackers, SPDR ou Invesco : iShares refuse les requêtes venant d’un serveur.',
         ))}</p>
       </div>`;
   }
