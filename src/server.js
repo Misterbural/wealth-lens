@@ -14,20 +14,22 @@ import { analyze } from './analyze.js';
 import { fileEntry, loadCatalog, msciEntry } from './catalog.js';
 import { amountsFromPercentages } from './portfolio.js';
 import { openRebalances } from './rebalances.js';
+import { indexEventConditions, indexSourceConditions } from './index-source-status.js';
+import { newReportMoves } from './fund-history.js';
 import { openIndicesData } from './indices-data.js';
 import { defaultDbPath, openStore } from './patrimoine-store.js';
 import { openBudgetStore } from './budget-store.js';
 import { openBudgetEngine } from './budget-engine.js';
 import { recurringSummary } from './budget-model.js';
 import { computeIndicators } from './patrimoine-indicators.js';
-import { dueLensSlot, openLens } from './lens-cache.js';
+import { openLens } from './lens-cache.js';
 import { alertSettings, openAlerts, ruleAlertEmail } from './patrimoine-alerts.js';
 import { openPush } from './patrimoine-push.js';
 import { missingDayQuotes, openToday } from './patrimoine-today.js';
 import { isMobileAgent, mailConfigFromEnv, OPEN_PARAM, openReports } from './patrimoine-report.js';
 import { bankConfigFromEnv, openBank, psuHeaders } from './patrimoine-bank.js';
 import { backfillPrices, parisNow, refreshPrices, startScheduler } from './patrimoine-sync.js';
-import { clearCache as clearHoldingsCache, PROJECT_ROOT } from './sources.js';
+import { PROJECT_ROOT } from './sources.js';
 import { LOGO_FILES } from './brand-logos.js';
 import { COMPANY_LOGO_FILES } from './company-logos.js';
 import { LOGO_ALIASES } from './logo-aliases.js';
@@ -102,6 +104,7 @@ const STATIC = {
   '/mobile-reglages.js': ['public/mobile-reglages.js', 'text/javascript; charset=utf-8'],
   '/mobile-lens.js': ['public/mobile-lens.js', 'text/javascript; charset=utf-8'],
   '/lens-donut.js': ['public/lens-donut.js', 'text/javascript; charset=utf-8'],
+  '/etf-source-warning.js': ['public/etf-source-warning.js', 'text/javascript; charset=utf-8'],
   '/company-logos.js': ['src/company-logos.js', 'text/javascript; charset=utf-8'],
   '/company-logo-index.js': ['src/company-logo-index.js', 'text/javascript; charset=utf-8'],
   '/countries.js': ['src/countries.js', 'text/javascript; charset=utf-8'],
@@ -257,9 +260,38 @@ async function readFormOrJson(req) {
   return { params, obj };
 }
 
-function apiCatalog() {
+/**
+ * Indices proposés pour relier une position ou une cible : tout le catalogue (ceux
+ * qui ne sont pas dans la liste affichée portent `hidden: true`, pour qu'une position
+ * déjà liée garde son libellé) puis les indices personnalisés.
+ */
+/** An index still in the app: in catalog.yaml or added by the user. */
+function indexStillListed(db, key) {
+  if (loadCatalog().indices[key]) return true;
+  try {
+    return Boolean(db.prepare("SELECT 1 FROM index_list WHERE key = ? AND kind = 'custom'").get(key));
+  } catch {
+    return false;
+  }
+}
+
+async function apiCatalog(getIndicesData = null) {
   const { indices } = loadCatalog();
-  return { indices: Object.values(indices).map(({ key, label, kind, etfs }) => ({ key, label, kind, etfs })) };
+  const out = Object.values(indices).map(({ key, label, kind, etfs, isDefault }) => ({ key, label, kind, etfs, ...(isDefault === false && { hidden: true }) }));
+  if (!getIndicesData) return { indices: out };
+  try {
+    const data = await getIndicesData();
+    const { indices: shown } = await data.listIndices();
+    const shownKeys = new Set(shown.map((x) => x.key));
+    for (const row of out) {
+      if (shownKeys.has(row.key)) delete row.hidden;
+      else row.hidden = true;
+    }
+    for (const c of data.customEntries()) out.push({ key: c.key, label: c.label, kind: 'custom', etfs: c.etfs || '' });
+  } catch {
+    // Base indisponible (contrôle de santé) : le catalogue seul suffit.
+  }
+  return { indices: out };
 }
 
 function resolveEntry(indices, p) {
@@ -271,11 +303,20 @@ function resolveEntry(indices, p) {
   return entry;
 }
 
-async function apiCompute(body, { snapshotFile = null, dataDir = null } = {}) {
-  const { indices, reference } = loadCatalog();
+async function apiCompute(body, { snapshotFile = null, dataDir = null, customEntries = null, storedHoldings = null } = {}) {
+  const catalog = loadCatalog();
+  const { reference } = catalog;
+  // Indices personnalisés : résolus comme ceux du catalogue (clé « custom_… »).
+  const custom = customEntries ? await customEntries().catch(() => []) : [];
+  const indices = { ...Object.fromEntries(custom.map((c) => [c.key, c])), ...catalog.indices };
   const entries = [];
   const values = {};
+  // A line linked to an index that no longer exists (removed from catalog.yaml, or a user index
+  // deleted since): left out of the look-through with a warning, instead of failing it all.
+  const missing = [];
+  const known = (p) => p?.kind !== 'catalog' || indices[p.key] || (missing.push(p.key), false);
   for (const p of body.positions || []) {
+    if (!known(p)) continue;
     const entry = resolveEntry(indices, p);
     const value = Number(p.value);
     if (!(value > 0)) continue;
@@ -298,11 +339,23 @@ async function apiCompute(body, { snapshotFile = null, dataDir = null } = {}) {
   }
   const candidates = [];
   for (const c of Array.isArray(body.candidates) ? body.candidates.slice(0, 20) : []) {
+    if (!known(c)) continue;
     const entry = resolveEntry(indices, c);
     if (!(values[entry.key] > 0)) candidates.push(entry);
   }
   const snapshot = snapshotFile ? (loadSnapshot(snapshotFile) || loadSnapshot()) : loadSnapshot();
-  return { ...(await analyze(entries, amounts, reference, { benchmark, candidates, snapshot, ...(dataDir && { dataDir }) })), warning };
+  // Holdings stored by the daily index download: only for indices of the list (not one-off
+  // MSCI codes or uploaded files).
+  const store = storedHoldings ? await storedHoldings().catch(() => null) : null;
+  const stored = store && {
+    get: (key) => (indices[key] ? store.storedFund(key) : null),
+    save: (key, fund) => (indices[key] ? store.saveFetchedFund(key, fund) : null),
+  };
+  if (missing.length) {
+    const gone = `Unknown index, left out of the look-through: ${[...new Set(missing)].join(', ')}. Link these lines to an index of the list (Settings › Index data).`;
+    warning = warning ? `${warning} ${gone}` : gone;
+  }
+  return { ...(await analyze(entries, amounts, reference, { benchmark, candidates, snapshot, stored, ...(dataDir && { dataDir }) })), warning };
 }
 
 async function apiPatrimoine(req, url, getStore, options) {
@@ -744,7 +797,12 @@ export function createAppServer({
     snapshotPath: runtimeSnapshotPath,
     ...(hydrateOptions || {}),
   });
-  const computeForServer = (body) => apiCompute(body, { snapshotFile: runtimeSnapshotPath, dataDir: runtimeDir });
+  const computeForServer = (body) => apiCompute(body, {
+    snapshotFile: runtimeSnapshotPath,
+    dataDir: runtimeDir,
+    customEntries: async () => (await getIndicesData()).customEntries(),
+    storedHoldings: getIndicesData,
+  });
   const serverBootId = updatesOptions?.bootId || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const serverVersion = String(updatesOptions?.currentVersion || process.env.WEALTH_LENS_VERSION || readPackageVersion()).trim().replace(/^v/i, '');
 
@@ -847,7 +905,17 @@ export function createAppServer({
   }));
   let alertsPromise = null;
   const getAlerts = () => (alertsPromise ||= Promise.all([getStore(), getBank(), getBudget()]).then(([store, bank, budget]) => openAlerts(store, {
-    extra: (id, today, lang) => [...bank.conditions(id, today, undefined, lang), ...budget.engine.alertConditions(id, today, lang)],
+    extra: (id, today, lang) => [
+      ...bank.conditions(id, today, undefined, lang),
+      ...budget.engine.alertConditions(id, today, lang),
+      // Index data is shared by the instance: its source alerts go to the default profile only.
+      ...(id === store.defaultPerson()
+        ? [
+          ...indexSourceConditions(store.db, lang, (key) => indexStillListed(store.db, key)),
+          ...indexEventConditions(store.db, lang, (key) => indexStillListed(store.db, key), today),
+        ]
+        : []),
+    ],
   })).catch((e) => {
     alertsPromise = null;
     throw e;
@@ -1199,8 +1267,17 @@ export function createAppServer({
           ...(fromApp(req) && { 'Set-Cookie': 'patrimoine_retour=; Path=/; Max-Age=0; Secure; SameSite=Lax' }),
         });
       }
-      if (req.method === 'GET' && url.pathname === '/api/catalog') return send(res, 200, apiCatalog());
+      if (req.method === 'GET' && url.pathname === '/api/catalog') return send(res, 200, await apiCatalog(getIndicesData));
       if (req.method === 'GET' && url.pathname === '/api/indices') return send(res, 200, await (await getIndicesData()).listIndices());
+      if (req.method === 'POST' && url.pathname === '/api/indices') {
+        const body = await readJson(req);
+        const data = await getIndicesData();
+        if (body.op === 'add') {
+          return send(res, 200, await data.addIndex({ key: body.key, label: body.label, url: body.url, code: body.code, etfs: body.etfs }));
+        }
+        if (body.op === 'remove') return send(res, 200, await data.removeIndex(body.key));
+        throw new Error('Unknown indices operation.');
+      }
       if (req.method === 'GET' && url.pathname === '/api/indices/compare') {
         return send(res, 200, await (await getIndicesData()).compareIndices(url.searchParams.get('a'), url.searchParams.get('b')));
       }
@@ -1283,6 +1360,7 @@ export function createAppServer({
   server.patrimoineUpdates = getUpdates;
   server.patrimoinePush = getPush;
   server.patrimoineRebalances = getRebalances;
+  server.patrimoineIndicesData = getIndicesData;
   server.patrimoineAlerts = getAlerts;
   server.notify = notify;
   server.patrimoineReports = getReports;
@@ -1296,26 +1374,21 @@ export function createAppServer({
   return server;
 }
 
+/**
+ * Composition cache at startup. It is then recomputed after the daily index download
+ * (startScheduler, afterIndicesRefresh) and in the background after every change to positions,
+ * movements or targets (lens-cache.js). It reads the holdings stored in SQLite: no download.
+ */
 export function startLensSchedule(getLens, { log = console.log } = {}) {
-  let last = null;
-  let busy = false;
-  const tick = async () => {
-    const slot = dueLensSlot(parisNow(), last);
-    if (busy || (!slot && last)) return;
-    busy = true;
+  const run = async () => {
     try {
-      clearHoldingsCache();
       const done = await (await getLens()).refreshAll();
-      last = slot || dueLensSlot(parisNow(), null) || 'startup';
       if (done.length) log(`wealth-lens: composition cache refreshed (${done.join(', ')})`);
     } catch (e) {
       log(`wealth-lens: composition cache failed (${e.message})`);
-    } finally {
-      busy = false;
     }
   };
-  setTimeout(tick, 5_000).unref();
-  return setInterval(tick, 5 * 60_000).unref();
+  return setTimeout(run, 5_000).unref();
 }
 
 function main() {
@@ -1345,10 +1418,22 @@ function main() {
       getBank: server.patrimoineBank,
       getToday: server.patrimoineToday,
       getRebalances: server.patrimoineRebalances,
+      getIndicesData: server.patrimoineIndicesData,
+      afterIndicesRefresh: async () => {
+        const done = await (await server.patrimoineLens()).refreshAll();
+        if (done.length) console.log(`wealth-lens: composition cache refreshed (${done.join(', ')})`);
+        // Rebalances and new fund reports of the day: in-app alerts + push on the default profile.
+        const store = await server.patrimoineStore();
+        const id = store.defaultPerson();
+        if (id) await (await server.patrimoineAlerts()).check(id, { today: parisNow().date, notify: server.notify });
+      },
       getUpdates: server.patrimoineUpdates,
       getPush: server.patrimoinePush,
       refreshBacktest: async () => (await server.hydrator.hydrateBacktest({ force: true }))?.added || 0,
-      refreshActiveFunds: async () => (await server.hydrator.hydrateActiveFunds({ force: true }))?.count || 0,
+      refreshActiveFunds: async () => {
+        const r = await server.hydrator.hydrateActiveFunds({ force: true });
+        return { count: r?.count || 0, moves: newReportMoves(r?.results, { dataDir: server.hydrator.dataDir || undefined }) };
+      },
     });
     startLensSchedule(server.patrimoineLens);
   }

@@ -31,7 +31,7 @@ const local = {
   mcp: null, mcpError: '', mcpBusy: false, mcpToken: null,
   auth: null, authError: '', authOk: '', authBusy: false,
   updates: null, updatesBusy: false, updatesMsg: '', updatesErr: '',
-  indices: null, indicesCadence: 'bimonthly', indicesErr: '', indicesBusy: false,
+  indices: null, indicesCadence: 'daily', indicesErr: '', indicesBusy: false,
   idxKey: null, idxDetail: null, idxLoading: false, idxSyncing: false, idxWatchBusy: false,
   idxErr: '', idxMsg: '', idxLogos: null, idxOpen: {}, idxFilter: {}, idxSearchOpen: false, idxGeo: 'country',
   idxRebDate: null, idxRebDetail: null, idxRebLoading: false,
@@ -988,7 +988,7 @@ async function loadMobileIndices() {
   try {
     const r = await api('/api/indices');
     local.indices = r.indices || [];
-    local.indicesCadence = r.cadence || 'bimonthly';
+    local.indicesCadence = r.cadence || 'daily';
   } catch (e) {
     local.indicesErr = e.message;
   } finally {

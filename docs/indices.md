@@ -1,0 +1,108 @@
+# Indices: sources and data rules
+
+[Français](./fr/indices.md)
+
+These rules are enforced in code (paths in brackets) and covered by `test/index-sources.test.js`.
+
+## Default list
+
+Settings > Index data shows by default: MSCI World, MSCI ACWI, MSCI Emerging Markets, MSCI World Momentum, MSCI USA,
+S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600 and the Indépendance AM funds.
+
+[`catalog.yaml`](../catalog.yaml) holds only these. Any other index is added by the user (below).
+
+## Adding or removing an index
+
+**Add an index** creates an index from a name and its data source:
+
+- the daily holdings of a physical ETF replicating it (CSV, XLSX or JSON link; Xtrackers product pages are
+  converted to their holdings file automatically; private hosts are refused). The form warns, in both
+  languages, when the link is an iShares one: iShares blocks servers, so the index would not load on a VPS;
+- for an MSCI index, its MSCI code: fallback source (name and weight only), and it marks the index as
+  MSCI-classified.
+
+A default index removed from the list can be added back from the same panel.
+
+Choices are stored in SQLite (`index_list` table, [`src/indices-data.js`](../src/indices-data.js)) and survive
+restarts and updates. **Remove from the list** hides a default index or deletes a user-added one. An index whose rebalances are tracked must have tracking disabled first. Custom indices can be linked to
+positions for look-through.
+
+## Sources, in order
+
+For each index, sources are tried in order and the first one that answers is used:
+
+1. **Physical ETF daily holdings from Xtrackers (DWS), SPDR (State Street) or Invesco.** They answer from
+   servers and carry each company's country and sector. Where two providers replicate the index, the second one
+   is the fallback.
+2. **MSCI's public constituents tool**, last: name and weight only, and it can lag live rebalances by months.
+
+There is no iShares source: iShares blocks requests from servers / VPS (HTTP 403, datacenter IP ranges
+are refused by its anti-bot protection). Check every source from the server with `node src/cli.js check`.
+
+## Source alerts
+
+Every live download records which source answered and which ones failed before it
+(`src/index-source-status.js`, table `index_source_status`). This happens on index pages, in the
+look-through and in the scheduled rebalance check. When the first source of the chain failed, the default profile gets an
+alert in the app (and a push notification if enabled):
+
+- warning: an ETF provider did not answer, so the data comes from a fallback source;
+- alert: no source answered, so the app shows the last data it kept.
+
+The alert closes on its own once the first source answers again. Removed indices raise no alert.
+
+## One classification per company, MSCI first
+
+- A source replicating an MSCI index is marked `classification: msci`.
+- The country / sector reference (`reference-snapshot.json.gz` in the data directory, built from the `reference`
+  list of `catalog.yaml` on boot, refreshed every 30 days) keeps MSCI-classified rows first
+  ([`src/reference.js`](../src/reference.js), `buildReference` in [`src/portfolio.js`](../src/portfolio.js)).
+- When a company is identified without ambiguity in the reference (ISIN, normalized name or known alias), its
+  country, sector and display name come from the reference, whatever index is displayed. So the same company
+  never shows two countries or sectors across indices, and when MSCI and S&P / STOXX disagree, MSCI wins.
+  The only exception: an MSCI-classified line is never overridden by a non-MSCI reference row.
+- Companies missing from the reference keep their source's classification, completed by a looser name match.
+
+To rebuild the reference from files downloaded by hand: `node src/cli.js reference msci:ACWI.csv ITOT.csv`
+(`msci:` marks a file whose classification is MSCI's).
+
+## Same company, different names
+
+Each issuer writes names its own way (`NVIDIA`, `NVIDIA CORP`, `NVIDIA Corporation`). Companies are matched by
+ISIN, then by a normalized name key that ignores legal forms, share classes and common abbreviations
+([`src/normalize.js`](../src/normalize.js)), then by known aliases for renamed companies
+([`src/aliases.js`](../src/aliases.js)), US tickers, and a strict fuzzy match between different sources
+([`src/portfolio.js`](../src/portfolio.js)). Display names drop trailing legal forms, and use the reference name
+when there is one, so a company reads the same in every index.
+
+## Caches and rebalance tracking
+
+Providers are called once a day per index, not on every view:
+
+- **Daily download** (10:00 Paris, `refreshAll` in [`src/indices-data.js`](../src/indices-data.js), scheduled by
+  `runPeriodicJobs`): every index of the list is downloaded once, one after the other. Holdings go to SQLite
+  (`index_holdings`), the computed composition to `index_composition_cache`. If every source of an index
+  fails, the previous copy stays.
+- **Look-through**: `/api/compute` reads `index_holdings`. An index never downloaded (just added) is downloaded
+  once, then stored. The portfolio composition is recomputed after the daily download, and in the background
+  after each change to positions, movements or targets (`src/lens-cache.js`).
+- **Index pages** read `index_composition_cache`. **Sync** forces a download of that index.
+- **Rebalances**: each daily download is compared with the previous snapshot of the same index
+  (`checkFetched` in [`src/rebalances.js`](../src/rebalances.js)), with no second download. Every index of the
+  list is tracked automatically (active funds excepted); turning tracking off for one index is remembered.
+  A change is recorded when companies enter or leave the index. Weight moves caused by market prices are
+  not a rebalance: between two consecutive downloads, turnover must exceed 5 % to count, and one or two
+  tiny lines (< 0.08 % in total) appearing or disappearing in an ETF file are ignored as sampling noise.
+- **Active funds** (Indépendance AM): right before the daily download, the server looks for a new monthly
+  report on the manager's site and stores it, so the same day's download uses it. Their changes are the
+  manager's moves, compared report to report on the fund page, not index rebalances.
+- **Alerts**: a rebalance, or a new monthly report of an active fund (with the manager's entries and exits), is
+  recorded in `index_events` and shown as an in-app alert (and push) on the default profile, in the instance
+  language (`indexEventConditions` in [`src/index-source-status.js`](../src/index-source-status.js)).
+- Cash, futures, FX forwards and other non-equity lines of an ETF file are dropped
+  ([`src/normalize.js`](../src/normalize.js)); weights are rescaled to 100 % of the companies kept.
+- Cached compositions record the rules version (`COMPOSITION_RULES_VERSION`); one computed with older rules is
+  recomputed on next view.
+- Rebalance tracking compares two snapshots only when they come from the same source. When the source changes
+  (for example MSCI tool → physical ETF), a new baseline is recorded instead of a false rebalance
+  ([`src/rebalances.js`](../src/rebalances.js), `sourceChanged`).

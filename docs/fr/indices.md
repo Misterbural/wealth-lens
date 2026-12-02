@@ -1,0 +1,120 @@
+# Indices : sources et règles des données
+
+[English](../indices.md)
+
+Ces règles sont appliquées dans le code (chemins entre crochets) et vérifiées par `test/index-sources.test.js`.
+
+## Liste par défaut
+
+Réglages > Données des indices affiche par défaut : MSCI World, MSCI ACWI, MSCI Emerging Markets,
+MSCI World Momentum, MSCI USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600 et les fonds Indépendance AM.
+
+[`catalog.yaml`](../../catalog.yaml) ne contient que ceux-là. Tout autre indice est ajouté par l'utilisateur (ci-dessous).
+
+## Ajouter ou retirer un indice
+
+**Ajouter un indice** crée un indice à partir d'un nom et de sa source :
+
+- les positions du jour d'un ETF physique qui le réplique (lien CSV, XLSX ou JSON ; les pages produit Xtrackers
+  sont converties automatiquement ; les adresses privées sont refusées). Le formulaire affiche un
+  avertissement, en français et en anglais, si le lien est un lien iShares : iShares bloque les serveurs, l'indice
+  ne se chargerait pas sur un VPS ;
+- pour un indice MSCI, son code MSCI : source de secours (nom et poids seulement), et l'indice est alors
+  considéré comme classé par MSCI.
+
+Un indice par défaut retiré de la liste peut être rajouté depuis le même panneau.
+
+Les choix sont enregistrés en base SQLite (table `index_list`, [`src/indices-data.js`](../../src/indices-data.js))
+et survivent aux redémarrages et mises à jour. **Retirer de la liste** masque un indice par défaut ou supprime un
+indice ajouté. Pour un indice dont les rebalancements sont suivis, il faut
+d'abord désactiver le suivi. Un indice personnalisé peut être relié à une position pour la transparence.
+
+## Sources, dans l'ordre
+
+Pour chaque indice, les sources sont essayées dans l'ordre et la première qui répond est utilisée :
+
+1. **Positions du jour d'un ETF physique Xtrackers (DWS), SPDR (State Street) ou Invesco.** Elles répondent
+   depuis un serveur et donnent le pays et le secteur de chaque société. Quand deux fournisseurs répliquent
+   l'indice, le second sert de secours.
+2. **L'outil public des constituants MSCI**, en dernier : nom et poids seulement, avec parfois plusieurs mois de
+   retard sur les rebalancements.
+
+Il n'y a aucune source iShares : iShares bloque les requêtes venant d'un serveur / VPS (HTTP 403, les plages
+d'adresses des hébergeurs sont refusées par sa protection anti-bot). Pour tester toutes les sources depuis le serveur : `node src/cli.js check`.
+
+## Alertes de source
+
+Chaque téléchargement enregistre la source qui a répondu et celles qui ont échoué avant elle
+(`src/index-source-status.js`, table `index_source_status`). Cela vaut pour les fiches d'indice, le
+look-through et la vérification planifiée des rebalancements. Si la première source de la chaîne a
+échoué, le patrimoine par défaut reçoit une alerte dans l'app (et une notification push si elle est
+activée) :
+
+- avertissement : un fournisseur d'ETF n'a pas répondu, les données viennent d'une source de secours ;
+- alerte : aucune source n'a répondu, l'app affiche les dernières données conservées.
+
+L'alerte se ferme d'elle-même quand la première source répond de nouveau. Un indice retiré ne
+déclenche pas d'alerte.
+
+## Une seule classification par société, MSCI d'abord
+
+- Une source qui réplique un indice MSCI est marquée `classification: msci`.
+- La référence pays / secteurs (`reference-snapshot.json.gz` dans le dossier de données, construite au démarrage
+  depuis la liste `reference` de `catalog.yaml`, rafraîchie tous les 30 jours) place les lignes classées par MSCI
+  en premier ([`src/reference.js`](../../src/reference.js), `buildReference` dans
+  [`src/portfolio.js`](../../src/portfolio.js)).
+- Quand une société est identifiée sans ambiguïté dans la référence (ISIN, nom normalisé ou alias connu), son
+  pays, son secteur et son nom affiché viennent de la référence, quel que soit l'indice affiché. Une même société
+  n'a donc jamais deux pays ou deux secteurs selon l'indice, et quand MSCI et S&P / STOXX ne sont pas d'accord,
+  c'est MSCI qui l'emporte. Seule exception : une ligne classée par MSCI n'est jamais remplacée par une ligne de
+  référence qui ne l'est pas.
+- Une société absente de la référence garde la classification de sa source, complétée par un rapprochement de
+  noms plus souple.
+
+Pour reconstruire la référence à partir de fichiers téléchargés à la main :
+`node src/cli.js reference msci:ACWI.csv ITOT.csv` (`msci:` indique un fichier classé par MSCI).
+
+## Même société, noms différents
+
+Chaque émetteur écrit les noms à sa façon (`NVIDIA`, `NVIDIA CORP`, `NVIDIA Corporation`). Les sociétés sont
+rapprochées par ISIN, puis par une clé de nom normalisée qui ignore formes juridiques, classes d'actions et
+abréviations courantes ([`src/normalize.js`](../../src/normalize.js)), puis par les alias connus des sociétés
+renommées ([`src/aliases.js`](../../src/aliases.js)), le code boursier américain, et un rapprochement souple
+strict entre sources différentes ([`src/portfolio.js`](../../src/portfolio.js)). Le nom affiché perd sa forme
+juridique finale et reprend celui de la référence quand il existe : une société s'écrit pareil dans tous les indices.
+
+## Caches et suivi des rebalancements
+
+Les fournisseurs sont appelés une fois par jour et par indice, pas à chaque affichage :
+
+- **Téléchargement quotidien** (10 h, heure de Paris, `refreshAll` dans
+  [`src/indices-data.js`](../../src/indices-data.js), planifié par `runPeriodicJobs`) : chaque indice de la liste
+  est téléchargé une fois, l'un après l'autre. Les positions vont en base (`index_holdings`), la composition
+  calculée dans `index_composition_cache`. Si toutes les sources d'un indice échouent, la copie précédente reste.
+- **Look-through** : `/api/compute` lit `index_holdings`. Un indice jamais téléchargé (ajouté à l'instant) est
+  téléchargé une fois puis enregistré. La composition du patrimoine est recalculée après le téléchargement
+  quotidien, et en arrière-plan après chaque changement des lignes, des mouvements ou de la cible
+  (`src/lens-cache.js`).
+- **Fiches d'indice** : elles lisent `index_composition_cache`. **Synchroniser** force le téléchargement de l'indice.
+- **Rebalancements** : chaque téléchargement quotidien est comparé au relevé précédent du même indice
+  (`checkFetched` dans [`src/rebalances.js`](../../src/rebalances.js)), sans second téléchargement. Tous les indices
+  de la liste sont suivis automatiquement (sauf les fonds actifs) ; désactiver le suivi d'un indice est mémorisé.
+  Un changement est enregistré quand des sociétés entrent ou sortent de l'indice. Les variations de poids dues
+  aux cours ne sont pas un rebalancement : entre deux téléchargements consécutifs, la rotation doit dépasser 5 %
+  pour compter, et une ou deux toutes petites lignes (moins de 0,08 % au total) qui apparaissent ou disparaissent
+  d'un fichier d'ETF sont ignorées comme bruit d'échantillonnage.
+- **Fonds actifs** (Indépendance AM) : juste avant le téléchargement quotidien, le serveur cherche un nouveau
+  rapport mensuel sur le site du gérant et l'enregistre, pour que le téléchargement du jour l'utilise. Leurs
+  changements sont les mouvements du gérant, comparés d'un rapport à l'autre sur la fiche du fonds, pas des
+  rebalancements d'indice.
+- **Alertes** : un rebalancement, ou un nouveau rapport mensuel d'un fonds actif (avec les entrées et sorties du
+  gérant), est enregistré dans `index_events` et affiché en alerte dans l'app (et en push) sur le patrimoine par
+  défaut, dans la langue de l'instance (`indexEventConditions` dans
+  [`src/index-source-status.js`](../../src/index-source-status.js)).
+- Les lignes de liquidités, futures, changes à terme et autres lignes hors actions d'un fichier d'ETF sont
+  écartées ([`src/normalize.js`](../../src/normalize.js)) ; les poids sont ramenés à 100 % des sociétés gardées.
+- Les compositions en cache portent la version des règles (`COMPOSITION_RULES_VERSION`) : une composition
+  calculée avec des règles plus anciennes est recalculée à l'affichage suivant.
+- Le suivi des rebalancements ne compare que deux relevés de la même source. Quand la source change (par exemple
+  outil MSCI → ETF physique), un nouveau point de départ est enregistré au lieu d'un faux rebalancement
+  ([`src/rebalances.js`](../../src/rebalances.js), `sourceChanged`).

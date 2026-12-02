@@ -20,6 +20,8 @@ export function loadCatalog(file = CATALOG_PATH) {
       etfs: value.etfs || '',
       sources: value.sources || [],
       watchRebalances: value.watch_rebalances === true,
+      // Shown in the default index list unless `default: false` (still resolvable by key).
+      isDefault: value.default !== false,
     };
   }
   return { indices, reference: data.reference || [] };

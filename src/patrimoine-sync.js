@@ -10,6 +10,7 @@
 //   (mouvement « frais » par ligne, quantité de la position diminuée d'autant).
 // Aucune action n'est demandée : le planificateur tourne dans le serveur.
 
+import { recordIndexEvent } from './index-source-status.js';
 import { ALL_BENCHMARKS, benchmarkKey, ledger, positionKey } from './patrimoine-ledger.js';
 import { r2ConfigFromEnv, uploadBackup } from './r2-backup.js';
 import { fetchHistory as defaultFetchHistory, fetchQuotes as defaultFetchQuotes, historySymbolForIsin } from './quotes.js';
@@ -347,7 +348,10 @@ export async function offsiteBackup(store, date, log = console.log, { config = r
   }
 }
 
-const periodicState = { rebalanceDate: null, rebalanceSlot: null, backtestWeek: null, activeFundsDate: null, updateCheckDate: null };
+const periodicState = { rebalanceDate: null, rebalanceSlot: null, indexRefreshDate: null, backtestWeek: null, activeFundsDate: null, updateCheckDate: null };
+
+/** Time (Europe/Paris) of the daily index download: ETF providers have published the previous day's holdings by then. */
+export const INDEX_REFRESH_TIME = '10:00';
 
 /**
  * Executes Wealth Lens periodic maintenance jobs inside the Node scheduler:
@@ -359,16 +363,68 @@ const periodicState = { rebalanceDate: null, rebalanceSlot: null, backtestWeek: 
  */
 export async function runPeriodicJobs(
   store,
-  { now = new Date(), getRebalances = null, rebalanceCadence = null, refreshBacktest = null, refreshActiveFunds = null, getUpdates = null, getPush = null, notify = null, log = () => {}, state = periodicState } = {},
+  { now = new Date(), getRebalances = null, getIndicesData = null, afterIndicesRefresh = null, rebalanceCadence = null, refreshBacktest = null, refreshActiveFunds = null, getUpdates = null, getPush = null, notify = null, log = () => {}, state = periodicState } = {},
 ) {
   const t = parisNow(now);
   const done = [];
 
-  // Scheduled index rebalance check (physical ETF holdings prioritized, MSCI fallback).
+  const notifyChanges = async (changes) => {
+    if (!notify || !changes.length) return;
+    const defId = store.defaultPerson();
+    if (!defId) return;
+    const alertList = changes.map((c) => ({
+      level: 'warn',
+      title: `${c.label}: ${c.kind === 'rebalancement' ? 'rebalance' : 'constituent change'}`,
+      text: `${c.entries} added, ${c.exits} removed (turnover ${c.turnoverPct.toFixed(1)}%).`,
+    }));
+    await notify(defId, alertList, store.read(defId)).catch(() => {});
+  };
+
+  // Active funds (Indépendance AM): look for a new monthly report every morning, before the
+  // index download so the stored composition uses it the same day. A new report is recorded as
+  // an event (in-app alert + push) with the manager's entries and exits.
+  if (refreshActiveFunds && t.time >= INDEX_REFRESH_TIME && state.activeFundsDate !== t.date) {
+    state.activeFundsDate = t.date;
+    try {
+      const r = await refreshActiveFunds();
+      const updated = typeof r === 'number' ? r : r?.count || 0;
+      if (updated) done.push(`active funds updated (${updated})`);
+      for (const m of r?.moves || []) {
+        recordIndexEvent(store.db, { key: m.key, label: m.label, kind: 'fund-report', date: t.date, detail: m });
+      }
+    } catch (e) {
+      log(`wealth-lens: active funds check failed (${e.message})`);
+    }
+  }
+
+  // Daily index download: every index of the list is downloaded once, stored in SQLite (used
+  // all day by the look-through and index pages) and compared with its last rebalance snapshot.
+  if (getIndicesData) {
+    if (t.time >= INDEX_REFRESH_TIME && state.indexRefreshDate !== t.date) {
+      state.indexRefreshDate = t.date;
+      try {
+        const { results, changes } = await (await getIndicesData()).refreshAll({ now });
+        const failed = results.filter((r) => r.status === 'error').length;
+        done.push(`indices downloaded (${results.length - failed}/${results.length}${changes.length ? `, ${changes.length} rebalance${changes.length > 1 ? 's' : ''}` : ''})`);
+        // Recorded as events: in-app alerts (and push) on the default profile, see index-source-status.js.
+        for (const c of changes) {
+          recordIndexEvent(store.db, {
+            key: c.index, label: c.label, kind: 'rebalance', date: c.date || t.date,
+            detail: { entries: c.entries, exits: c.exits, turnoverPct: c.turnoverPct, rebalance: c.kind === 'rebalancement' },
+          });
+        }
+        if (afterIndicesRefresh) await afterIndicesRefresh();
+      } catch (e) {
+        log(`wealth-lens: daily index download failed (${e.message})`);
+      }
+    }
+  }
+
+  // Without the index store (CLI, tests): scheduled rebalance check on its own cadence.
   const cadence = rebalanceCadence || resolveRebalanceCadence();
   const rebSlot = rebalanceSlotKey(t.date, cadence);
   const lastRebSlot = state.rebalanceSlot ?? (cadence === 'daily' ? state.rebalanceDate : null);
-  if (getRebalances && t.time >= '07:00' && lastRebSlot !== rebSlot) {
+  if (!getIndicesData && getRebalances && t.time >= '07:00' && lastRebSlot !== rebSlot) {
     state.rebalanceSlot = rebSlot;
     state.rebalanceDate = t.date;
     try {
@@ -377,17 +433,7 @@ export async function runPeriodicJobs(
       const changedCount = changes.length;
       if (changedCount) {
         done.push(`rebalances (${changedCount} change${changedCount > 1 ? 's' : ''})`);
-        if (notify) {
-          const defId = store.defaultPerson();
-          if (defId) {
-            const alertList = changes.map((c) => ({
-              level: 'warn',
-              title: `${c.label}: ${c.kind === 'rebalancement' ? 'rebalance' : 'constituent change'}`,
-              text: `${c.entries} added, ${c.exits} removed (turnover ${c.turnoverPct.toFixed(1)}%).`,
-            }));
-            await notify(defId, alertList, store.read(defId)).catch(() => {});
-          }
-        }
+        await notifyChanges(changes);
       } else if (results.some((r) => r.status === 'baseline')) {
         done.push('rebalances baseline recorded');
       }
@@ -405,17 +451,6 @@ export async function runPeriodicJobs(
       if (added) done.push(`backtest data refreshed (+${added})`);
     } catch (e) {
       log(`wealth-lens: backtest data refresh failed (${e.message})`);
-    }
-  }
-
-  // Daily active funds monthly report check (from 06:30 Europe/Paris).
-  if (refreshActiveFunds && t.time >= '06:30' && state.activeFundsDate !== t.date) {
-    state.activeFundsDate = t.date;
-    try {
-      const updated = await refreshActiveFunds();
-      if (updated) done.push(`active funds updated (${updated})`);
-    } catch (e) {
-      log(`wealth-lens: active funds check failed (${e.message})`);
     }
   }
 
@@ -437,7 +472,7 @@ export async function runPeriodicJobs(
 
 export function startScheduler(
   getStore,
-  { log = console.log, getAlerts = null, notify = null, getReports = null, getBank = null, getToday = null, getRebalances = null, getUpdates = null, getPush = null, refreshBacktest = null, refreshActiveFunds = null } = {},
+  { log = console.log, getAlerts = null, notify = null, getReports = null, getBank = null, getToday = null, getRebalances = null, getIndicesData = null, afterIndicesRefresh = null, getUpdates = null, getPush = null, refreshBacktest = null, refreshActiveFunds = null } = {},
 ) {
   const days = String(process.env.WEALTH_LENS_SNAPSHOT_DAYS || process.env.PATRIMOINE_SNAPSHOT_DAYS || SNAPSHOT_DAYS.join(','))
     .split(',')
@@ -453,7 +488,7 @@ export function startScheduler(
       const done = getBank ? await (await getBank()).tick() : [];
       done.push(...await runSchedule(store, { days, log, fetchHistory: defaultFetchHistory, alerts: getAlerts ? await getAlerts() : null, notify, today: getToday ? await getToday() : null }));
       if (getReports) done.push(...(await (await getReports()).tick()));
-      done.push(...await runPeriodicJobs(store, { getRebalances, refreshBacktest, refreshActiveFunds, getUpdates, getPush, notify, log }));
+      done.push(...await runPeriodicJobs(store, { getRebalances, getIndicesData, afterIndicesRefresh, refreshBacktest, refreshActiveFunds, getUpdates, getPush, notify, log }));
 
       const saved = store.backup?.({ date: now.date });
       if (saved) done.push(`backup ${saved}`);

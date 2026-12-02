@@ -33,11 +33,14 @@ test('HTTP API /api/indices: zero-network list, per-index detail with source/syn
     assert.equal(listRes.status, 200);
     const list = await listRes.json();
     assert.equal(fetchCalls, 0, 'listing indices must not perform network fetches');
-    assert.equal(list.cadence, 'bimonthly');
+    assert.equal(list.cadence, 'daily');
     const keys = new Set(list.indices.map((x) => x.key));
-    for (const k of ['msci_world', 'msci_world_quality', 'sp500', 'nasdaq100', 'euro_stoxx_50', 'cac40', 'independance_europe_small']) {
-      assert.ok(keys.has(k), `GET /api/indices should include ${k}`);
-    }
+    // Default list: the 9 core indices + Indépendance AM funds (catalog.yaml holds nothing else).
+    assert.deepEqual([...keys].sort(), [
+      'euro_stoxx_50', 'independance_europe_mid', 'independance_europe_small', 'msci_acwi', 'msci_em',
+      'msci_usa', 'msci_world', 'msci_world_momentum', 'nasdaq100', 'sp500', 'stoxx_europe_600',
+    ]);
+    assert.deepEqual(list.available, []);
     const worldRow = list.indices.find((x) => x.key === 'msci_world');
     assert.equal(worldRow.rebalance.watched, true);
     assert.equal(worldRow.activeSource.kind, 'etf');
@@ -48,8 +51,9 @@ test('HTTP API /api/indices: zero-network list, per-index detail with source/syn
     assert.equal(fetchCalls, 1);
     assert.equal(detail1.key, 'msci_world');
     assert.equal(detail1.source.usedKind, 'etf');
-    assert.match(detail1.source.usedLabel, /SWDA|URTH/i);
-    assert.match(detail1.source.usedUrl, /^https:\/\/www\.ishares\.com\//);
+    // Non-iShares physical ETF first: iShares answers HTTP 403 to most servers / VPS.
+    assert.match(detail1.source.usedLabel, /Xtrackers MSCI World/i);
+    assert.match(detail1.source.usedUrl, /^https:\/\/etf\.deutsche-am\.com\//);
     assert.ok(detail1.source.syncedAt);
     assert.ok(detail1.source.configuredSources.length >= 2);
     assert.equal(detail1.source.configuredSources[0].active, true);

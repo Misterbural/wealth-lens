@@ -17,16 +17,18 @@ export const FIELDS = ['name', 'ticker', 'isin', 'sector', 'country', 'currency'
 const EXACT = {
   weight: [
     'weight', 'weight (%)', 'weight(%)', '% weight', 'weight %', 'portfolio%', 'portfolio %',
-    '% of net assets', '% of fund', '% of funds', 'index weight', 'closing weight', 'weighting',
+    '% of net assets', '% of fund', '% of funds', 'percent of fund', 'percent of net assets', 'index weight', 'closing weight', 'weighting',
     'poids', 'pondération', 'ponderation', '% actif net',
     'percentageoftotalnetassets', 'percentoftotalnetassets', 'percentofnetassets',
   ],
   isin: ['isin', 'isin code', 'isincode'],
   ticker: ['ticker', 'holding ticker', 'symbol', 'ticker symbol', 'mnemo', 'mnémo', 'mnémonique'],
-  sector: ['sector', 'gics sector', 'gicssector', 'industry', 'secteur'],
+  // SPDR : « Sector Classification » (secteur GICS) et « Industry Classification » (industrie) ;
+  // Xtrackers : « Industry Classification » seule, qui contient le secteur GICS.
+  sector: ['sector', 'gics sector', 'gicssector', 'sector classification', 'industry', 'industry classification', 'secteur'],
   country: ['country', 'location', 'country of risk', 'countryname', 'country name', 'pays'],
   currency: ['currency', 'local currency', 'trading currency', 'market currency', 'currency code', 'devise'],
-  assetClass: ['asset class', 'assetclass', 'asset_class', 'security type'],
+  assetClass: ['asset class', 'assetclass', 'asset_class', 'security type', 'type of security'],
   name: [
     'name', 'security name', 'security_name', 'securityname', 'company', 'company name',
     'constituent', 'constituent name', 'constituentname', 'security', 'holding', 'holding name',
