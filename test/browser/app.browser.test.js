@@ -99,6 +99,9 @@ async function shot(page, name) {
 }
 
 async function goTo(page, route) {
+  // Attend que l'appli ait affiché son premier écran : un changement de hash fait avant
+  // l'initialisation du routeur peut être écrasé, et le test attend alors en vain.
+  await page.waitForSelector('#main .screen');
   await page.evaluate((r) => {
     location.hash = r;
   }, route);
@@ -290,6 +293,8 @@ test('site : onglet Analyse en donuts (survol, liste dépliable)', async () => {
   page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
   try {
     await page.goto(`${base}/patrimoine`);
+    // Attend le chargement des données : avant, showTab() ignore les clics.
+    await page.waitForSelector('#hero-total', { state: 'visible' });
     // Allocation desktop : vue 2-en-1 (donut + lignes avec barres, cible et écart, sans switch).
     await page.click('#tabs [data-group="allocation"]');
     await page.waitForSelector('#site-alloc-class', { state: 'visible' });
@@ -1205,8 +1210,8 @@ test('Budget › Abonnements : dates sans troncature (375 px), regroupement chro
     page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
     try {
       await page.goto(`${base}/patrimoine`);
-      // Attend le rendu des données : un navigateur fr-FR adopte d'abord la langue de l'instance
-      // (anglais) en rechargeant la page, un clic avant ce rechargement serait perdu.
+      // Attend le chargement des données : avant, showTab() ignore les clics (et un navigateur fr-FR
+      // recharge d'abord la page pour adopter la langue de l'instance).
       await page.waitForSelector('#hero-total', { state: 'visible' });
       await page.click('#tabs [data-group="budget"]');
       await page.waitForSelector('#subtabs [data-tab="budget-abos"]', { state: 'visible' });
