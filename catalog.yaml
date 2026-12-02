@@ -1,76 +1,99 @@
-# Built-in index and fund catalog for Wealth Lens look-through & MSCI rebalance tracking.
+# Built-in index and fund catalog for Wealth Lens look-through & index rebalance tracking.
 #
 # For each index, sources are tried in order: the first one that responds is used.
-# Compositions are fetched on demand (cached in memory / precomputed for Allocation > Composition).
+# Physical ETF daily holdings are prioritized ahead of MSCI's public constituents tool
+# (which can lag actual index rebalances by several months) so both Composition and
+# Rebalances reflect changes promptly, with MSCI kept as an automatic fallback.
 #
-#   type: msci    Public MSCI constituents tool: complete index constituent list with closing weights.
+#   type: http    Public file: physical ETF daily holdings (CSV / XLSX / JSON) or official PDF (Euronext).
+#   type: msci    Public MSCI constituents tool (fallback; may lag live rebalances).
 #   type: nasdaq  Official weights published by Nasdaq Global Indexes.
 #   type: report  Active fund reconstructed from monthly manager reports (YAML files in `dir`).
 #                 Always flagged as an estimate.
-#   type: http    Public file: official index composition (e.g. Euronext PDF) or ETF daily holdings.
 #
-# watch_rebalances: true marks the default MSCI index watched on initial setup (MSCI World).
-# Users can add or remove any MSCI index directly in the Wealth Lens desktop UI.
+# watch_rebalances: true marks the default index watched on initial setup (MSCI World).
+# Users can add or remove any catalog index or custom physical ETF URL directly in the desktop UI.
 
 indices:
   msci_world:
     label: MSCI World
-    etfs: Amundi MSCI World (CW8), iShares Core MSCI World (IWDA), Amundi PEA Monde
+    etfs: iShares Core MSCI World (SWDA / IWDA), Amundi MSCI World (CW8), iShares URTH
     watch_rebalances: true
     sources:
-      - type: msci
-        index_code: "990100"
       - type: http
         exact: false
-        label: iShares MSCI World ETF (daily holdings, sampled)
+        label: iShares Core MSCI World UCITS ETF (SWDA / IWDA, daily holdings)
+        url: https://www.ishares.com/uk/individual/en/products/251882/ishares-msci-world-ucits-etf-acc-fund/1506575576011.ajax?fileType=csv&fileName=SWDA_holdings&dataType=fund
+      - type: http
+        exact: false
+        label: iShares MSCI World ETF (URTH, daily holdings)
         url: https://www.ishares.com/us/products/239696/ishares-msci-world-etf/1467271812596.ajax?fileType=csv&fileName=URTH_holdings&dataType=fund
+      - type: msci
+        index_code: "990100"
 
   msci_acwi:
     label: MSCI ACWI
-    etfs: Amundi MSCI All Country World, iShares MSCI ACWI (SSAC), SPDR MSCI ACWI
+    etfs: iShares MSCI ACWI (ACWI / SSAC), Amundi MSCI All Country World, SPDR MSCI ACWI
     sources:
-      - type: msci
-        index_code: "892400"
       - type: http
         exact: false
-        label: iShares MSCI ACWI ETF (daily holdings, sampled)
+        label: iShares MSCI ACWI ETF (ACWI, daily holdings)
         url: https://www.ishares.com/us/products/239600/ishares-msci-acwi-etf/1467271812596.ajax?fileType=csv&fileName=ACWI_holdings&dataType=fund
+      - type: msci
+        index_code: "892400"
 
   msci_em:
     label: MSCI Emerging Markets
-    etfs: Amundi PEA Emerging Markets, Amundi MSCI Emerging Markets, iShares MSCI EM (IEMA)
+    etfs: iShares MSCI EM (EEM / IEMA), Amundi PEA Emerging Markets, Amundi MSCI EM
     sources:
-      - type: msci
-        index_code: "891800"
       - type: http
         exact: false
-        label: iShares MSCI Emerging Markets ETF (daily holdings, sampled)
+        label: iShares MSCI Emerging Markets ETF (EEM, daily holdings)
         url: https://www.ishares.com/us/products/239637/ishares-msci-emerging-markets-etf/1467271812596.ajax?fileType=csv&fileName=EEM_holdings&dataType=fund
+      - type: msci
+        index_code: "891800"
 
   msci_world_momentum:
     label: MSCI World Momentum
     etfs: iShares MSCI World Momentum Factor (IWMO), Xtrackers MSCI World Momentum (XDEM)
     sources:
-      - type: msci
-        index_code: "703755"
       - type: http
         exact: false
         label: iShares MSCI World Momentum Factor UCITS ETF (IWMO, daily holdings)
         url: https://www.ishares.com/uk/individual/en/products/270051/ishares-msci-world-momentum-factor-ucits-etf/1506575576011.ajax?fileType=csv&fileName=IWMO_holdings&dataType=fund
+      - type: msci
+        index_code: "703755"
 
   msci_world_quality:
     label: MSCI World Quality
-    etfs: iShares MSCI World Quality Factor (IWQU), Xtrackers MSCI World Quality (XDEQ)
+    etfs: iShares Edge MSCI World Quality Factor (IWQU), Xtrackers MSCI World Quality (XDEQ)
     sources:
+      - type: http
+        exact: false
+        label: iShares Edge MSCI World Quality Factor UCITS ETF (IWQU, daily holdings)
+        url: https://www.ishares.com/uk/individual/en/products/270054/ishares-msci-world-quality-factor-ucits-etf/1506575576011.ajax?fileType=csv&fileName=IWQU_holdings&dataType=fund
       - type: msci
         index_code: "702787"
 
   msci_usa:
     label: MSCI USA
-    etfs: Amundi MSCI USA Daily 2x Leveraged (CL2), iShares MSCI USA, Amundi MSCI USA
+    etfs: iShares MSCI USA UCITS (CSUS / CU1), Amundi MSCI USA Daily 2x (CL2), Amundi MSCI USA
     sources:
+      - type: http
+        exact: false
+        label: iShares MSCI USA UCITS ETF (CSUS / CU1, daily holdings)
+        url: https://www.ishares.com/uk/individual/en/products/253740/ishares-msci-usa-b-ucits-etf/1506575576011.ajax?fileType=csv&fileName=CSUS_holdings&dataType=fund
       - type: msci
         index_code: "984000"
+
+  msci_usa_quality:
+    label: MSCI USA Quality
+    etfs: iShares MSCI USA Quality Factor ETF (QUAL)
+    sources:
+      - type: http
+        exact: false
+        label: iShares MSCI USA Quality Factor ETF (QUAL, daily holdings)
+        url: https://www.ishares.com/us/products/256101/ishares-msci-usa-quality-factor-etf/1467271812596.ajax?fileType=csv&fileName=QUAL_holdings&dataType=fund
 
   msci_usa_quality_ats:
     label: MSCI USA Quality Advanced Target Select

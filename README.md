@@ -2,9 +2,9 @@
 
 # Wealth Lens
 
-**Self-hosted, local-first personal wealth, ETF look-through, budget, MSCI rebalance tracking, strategy backtesting, and AI (MCP) companion — backed by a single SQLite file.**
+**Self-hosted, local-first personal wealth, ETF look-through, budget, index rebalance tracking, strategy backtesting, and AI (MCP) companion — backed by a single SQLite file.**
 
-Wealth Lens gives you a unified view of your net worth across brokerage accounts, ETFs, active funds, real estate (REITs / SCPI), cash, savings, and crypto, paired with a full cashflow budget manager, historical strategy backtester, daily MSCI index rebalance tracker, and a read-only-by-default [Model Context Protocol (MCP)](./docs/mcp.md) server for AI assistants.
+Wealth Lens gives you a unified view of your net worth across brokerage accounts, ETFs, active funds, real estate (REITs / SCPI), cash, savings, and crypto, paired with a full cashflow budget manager, historical strategy backtester, automatic index rebalance tracker (via physical ETF holdings), and a read-only-by-default [Model Context Protocol (MCP)](./docs/mcp.md) server for AI assistants.
 
 - **100% self-hosted & private** — runs on Node.js 22 with built-in `node:sqlite`, zero external database, zero telemetry, zero accounts required.
 - **Multi-profile from first launch** — starts cleanly with 0 profiles and guides you to create your first profile (or import a JSON backup); add, rename, or delete additional profiles anytime in Settings.
@@ -42,10 +42,10 @@ Define target weights by asset class and equity sleeve with custom alert bands, 
   </tr>
 </table>
 
-### MSCI Index Rebalance Tracker
-Keep an eye on constituent additions, removals, and index weight turnover across MSCI indices. **MSCI World (`990100`)** is watched out of the box, and you can add or remove any index from the catalog or by MSCI code directly in **Allocation → Rebalances** (desktop). A built-in daily scheduler automatically checks for new rebalances and stores snapshot diffs in SQLite.
+### Index Rebalance Tracker (Physical ETF-First)
+Keep an eye on constituent additions, removals, and index weight turnover across **all catalog indices** (MSCI World / ACWI / EM / Quality / Momentum / USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600, CAC 40) or any custom index by pasting a **physical ETF holdings URL** (iShares product pages auto-convert to CSV; MSCI public data is kept as an automatic fallback). **MSCI World** (via iShares SWDA / URTH) is watched out of the box, and the built-in scheduler automatically checks twice a month (1st & 15th, configurable via `WEALTH_LENS_REBALANCE_CADENCE`) and stores snapshot diffs in SQLite.
 
-![MSCI Index Rebalances Tracker](docs/screenshots/desktop-rebalances.png)
+![Index Rebalances Tracker](docs/screenshots/desktop-rebalances.png)
 
 ### Historical Strategy Backtester (Desktop & Mobile)
 Compare two daily-replayed equity strategies going back to 1999 in EUR net total return — complete with daily leveraged ETFs (€STR financing), recurring DCA contributions, rebalancing bands, calendar rebalancing, and brokerage fees.
@@ -177,7 +177,7 @@ Wealth Lens runs natively on mobile browsers via `/app`, and ships **universal c
 
 - **Runtime:** Pure ESM Node.js >= 22.13 (`node:http`, `node:sqlite`), zero frontend build step, zero external database server.
 - **Built-in Auth, 2FA TOTP & Security defaults:** Optional master password (`scrypt`, anti-spoof proxy IP extraction, per-IP exponential backoff + global anti-botnet circuit breaker, sliding 30-day `HttpOnly` SQLite sessions with multi-device revocation), built-in zero-dependency **2FA TOTP (RFC 6238)** with inline SVG QR enrollment, 8 single-use recovery codes, and emergency `node src/cli.js reset-2fa` CLI recovery, built-in OAuth 2.1 + PKCE + DCR for `/mcp`, strict `127.0.0.1` loopback bind unless `ALLOW_NON_LOOPBACK=true`, anti-DNS rebinding `Host` validation (`PUBLIC_HOSTS`), same-origin CSRF checks, optional Cloudflare Access JWT verification (`CF_ACCESS_*`), sanitized SVG logo uploads, and all private data stored outside the repository.
-- **Built-in Scheduler:** Runs closing quote refreshes, weekday net-worth snapshots, threshold alerts, monthly email digests, PSD2 bank syncs, daily MSCI rebalance checks, weekly backtest dataset refreshes, daily active-fund refreshes, and daily GitHub release checks (with Web Push notification) automatically inside the Node process.
+- **Built-in Scheduler:** Runs closing quote refreshes, weekday net-worth snapshots, threshold alerts, monthly email digests, PSD2 bank syncs, bimonthly physical-ETF index rebalance checks (1st & 15th, with MSCI fallback), weekly backtest dataset refreshes, daily active-fund refreshes, and daily GitHub release checks (with Web Push notification) automatically inside the Node process.
 - **1-Click Updates, Mobile Install Banner & Changelog:** Detects server, web/PWA, and mobile app updates with a discreet in-app banner and changelog viewer — supporting 1-click bare-metal `git` updates, 1-click Docker webhook updates (Watchtower / Portainer + multi-arch GHCR images), 1-click PWA cache reloads, 1-click Android APK downloads, and an automatic mobile-browser banner pointing to GitHub Releases (direct Android APK or iOS Safari PWA + experimental `.ipa` guide).
 - **No Bundled Proprietary Market Data:** Proprietary third-party datasets (daily backtest series, iShares country/sector reference snapshot, active-fund monthly reports) are **not** committed in Git — your self-hosted instance automatically fetches and caches them locally into `WEALTH_LENS_DATA_DIR` on first launch (disableable with `WEALTH_LENS_AUTO_HYDRATE=false`).
 - **Backwards Compatibility:** Existing SQLite databases, JSON backups, `PATRIMOINE_*` environment variables, and `pdm_` MCP keys from legacy installations remain readable seamlessly.

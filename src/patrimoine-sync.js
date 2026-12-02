@@ -13,6 +13,7 @@
 import { ALL_BENCHMARKS, benchmarkKey, ledger, positionKey } from './patrimoine-ledger.js';
 import { r2ConfigFromEnv, uploadBackup } from './r2-backup.js';
 import { fetchHistory as defaultFetchHistory, fetchQuotes as defaultFetchQuotes, historySymbolForIsin } from './quotes.js';
+import { rebalanceSlotKey, resolveRebalanceCadence } from './rebalances.js';
 
 const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
 
@@ -346,24 +347,29 @@ export async function offsiteBackup(store, date, log = console.log, { config = r
   }
 }
 
-const periodicState = { rebalanceDate: null, backtestWeek: null, activeFundsDate: null, updateCheckDate: null };
+const periodicState = { rebalanceDate: null, rebalanceSlot: null, backtestWeek: null, activeFundsDate: null, updateCheckDate: null };
 
 /**
  * Executes Wealth Lens periodic maintenance jobs inside the Node scheduler:
- * - Daily MSCI rebalance check (from 07:00 Europe/Paris) + notification on change
+ * - Scheduled physical-ETF / index rebalance check (default: twice a month on the 1st & 15th
+ *   from 07:00 Europe/Paris; configurable via WEALTH_LENS_REBALANCE_CADENCE=bimonthly|monthly|daily)
  * - Weekly backtest dataset refresh (Saturday from 07:00 Europe/Paris)
  * - Daily active-funds monthly report check (from 06:30 Europe/Paris)
  * - Daily GitHub Release update check (from 09:00 Europe/Paris) + Web Push notification once per new version
  */
 export async function runPeriodicJobs(
   store,
-  { now = new Date(), getRebalances = null, refreshBacktest = null, refreshActiveFunds = null, getUpdates = null, getPush = null, notify = null, log = () => {}, state = periodicState } = {},
+  { now = new Date(), getRebalances = null, rebalanceCadence = null, refreshBacktest = null, refreshActiveFunds = null, getUpdates = null, getPush = null, notify = null, log = () => {}, state = periodicState } = {},
 ) {
   const t = parisNow(now);
   const done = [];
 
-  // Daily MSCI index rebalance check (from 07:00 Europe/Paris).
-  if (getRebalances && t.time >= '07:00' && state.rebalanceDate !== t.date) {
+  // Scheduled index rebalance check (physical ETF holdings prioritized, MSCI fallback).
+  const cadence = rebalanceCadence || resolveRebalanceCadence();
+  const rebSlot = rebalanceSlotKey(t.date, cadence);
+  const lastRebSlot = state.rebalanceSlot ?? (cadence === 'daily' ? state.rebalanceDate : null);
+  if (getRebalances && t.time >= '07:00' && lastRebSlot !== rebSlot) {
+    state.rebalanceSlot = rebSlot;
     state.rebalanceDate = t.date;
     try {
       const reb = await getRebalances();

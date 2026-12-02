@@ -1625,15 +1625,22 @@ test('Wealth Lens : Desktop Backtest (equity sleeve capital default), Rebalances
     assert.match(btTxt, /Max drawdown/i);
     assert.doesNotMatch(btTxt, /undefined|NaN|\[object/);
 
-    // Allocation > Rebalances on Desktop (seeded MSCI World diff)
+    // Allocation > Rebalances on Desktop (seeded MSCI World diff + physical ETF priority + full catalog)
     await page.click('#tabs [data-group="allocation"]');
     await page.waitForSelector('#subtabs [data-tab="rebalances"]', { state: 'visible' });
     await page.click('#subtabs [data-tab="rebalances"]');
     await page.waitForSelector('#tab-rebalances .reb-watch-card', { state: 'visible', timeout: 10000 });
     const rebalTxt = await page.locator('#tab-rebalances').innerText();
     assert.match(rebalTxt, /MSCI World/i);
+    assert.match(rebalTxt, /2×\/month|Auto-check/i);
+    assert.match(rebalTxt, /Physical ETF/i);
     assert.match(rebalTxt, /PALANTIR|Additions|Entries/i);
     assert.doesNotMatch(rebalTxt, /undefined|NaN|\[object/);
+    await page.waitForSelector('#reb-custom-url', { state: 'visible' });
+    const catValues = await page.$$eval('#reb-cat-key option', (opts) => opts.map((o) => o.value));
+    assert.ok(catValues.includes('sp500'), 'Rebalances catalog should include S&P 500');
+    assert.ok(catValues.includes('nasdaq100'), 'Rebalances catalog should include Nasdaq-100');
+    assert.ok(catValues.includes('msci_world_quality'), 'Rebalances catalog should include MSCI World Quality');
 
     // EN -> FR language switch in header (page reloads and preserves active tab)
     await Promise.all([

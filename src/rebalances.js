@@ -32,25 +32,114 @@ import { compareIndices } from './analyze.js';
 import { companyName } from './company-name.js';
 import { loadCatalog } from './catalog.js';
 import { cleanHoldings } from './normalize.js';
-import { fetchRaw, PROJECT_ROOT } from './sources.js';
+import { describeSource, fetchRaw, PROJECT_ROOT } from './sources.js';
 
 export const HISTORY_DIR = process.env.PORTFOLIO_INDEX_HISTORY || path.join(PROJECT_ROOT, 'data', 'index-history');
 
 const DAILY_TURNOVER_THRESHOLD = 5; // % : au-delà, les poids ont été revus (pas seulement les cours)
 const REBALANCE_MIN_MOVES = 4; // entrées + sorties à partir desquelles on parle de rebalancement
-const RECENT_DAYS = 7; // âge maximal du relevé de la veille pour servir d'« avant »
+const RECENT_DAYS = 18; // âge maximal pour considérer deux relevés consécutifs (quotidien ou bimensuel 1er/15)
+const CACHE_MAX_DAYS = 35; // fenêtre maximale pour promouvoir le relevé précédent en « before »
+const ETF_DUST_MAX_MOVES = 2; // micro-bruit d'échantillonnage ETF physique ignoré (≤ 2 lignes)
+const ETF_DUST_MAX_PCT = 0.08; // % cumulé maximal considéré comme bruit d'échantillonnage ETF
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const round = (v) => Math.round(v * 1e6) / 1e6;
 const day = (d) => d.toISOString().slice(0, 10);
 const daysBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
 
-/** Indices suivis : `watch_rebalances: true` et une source MSCI. */
+/** Cadence automatique des relevés : bimonthly (1er & 15, défaut), monthly (1er), ou daily. */
+export function resolveRebalanceCadence(env = process.env) {
+  const raw = String(env?.WEALTH_LENS_REBALANCE_CADENCE || 'bimonthly').trim().toLowerCase();
+  if (raw === 'daily' || raw === 'monthly' || raw === 'bimonthly') return raw;
+  return 'bimonthly';
+}
+
+/** Identifiant idempotent du créneau planifié pour une date ISO (YYYY-MM-DD). */
+export function rebalanceSlotKey(dateIso, cadence = 'bimonthly') {
+  const iso = String(dateIso || '').slice(0, 10);
+  if (cadence === 'daily') return iso;
+  if (cadence === 'monthly') return iso.slice(0, 7);
+  const d = Number(iso.slice(8, 10)) || 1;
+  return `${iso.slice(0, 7)}-${d < 15 ? 'H1' : 'H2'}`;
+}
+
+function isPrivateHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.localhost')) return true;
+  if (h === '::1' || h === '::' || h.startsWith('fe80:') || h.startsWith('fc') || h.startsWith('fd')) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (m) {
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  return false;
+}
+
+/**
+ * Valide et normalise une URL d'ETF physique (CSV / XLSX / JSON / PDF ou page produit iShares).
+ * Bloque les schémas non HTTPS et les hôtes privés/loopback (anti-SSRF).
+ * Convertit automatiquement les pages produits iShares (US / UK / EU) en URL CSV de holdings.
+ */
+export function normalizeEtfHoldingsUrl(rawUrl, { allowInsecure = false } = {}) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) throw new Error('ETF URL is required.');
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Invalid ETF URL.');
+  }
+  const okProto = parsed.protocol === 'https:' || (allowInsecure && parsed.protocol === 'http:');
+  if (!okProto) throw new Error('ETF URL must use https://.');
+  if (parsed.username || parsed.password) throw new Error('ETF URL must not contain credentials.');
+  if (!allowInsecure && isPrivateHost(parsed.hostname)) {
+    throw new Error('ETF URL must point to a public host.');
+  }
+  // Auto-convert iShares product pages (e.g. https://www.ishares.com/uk/individual/en/products/270054/...)
+  // into their direct CSV holdings download endpoint.
+  if (/(^|\.)ishares\.com$/i.test(parsed.hostname) && !/\.ajax$/i.test(parsed.pathname)) {
+    const usMatch = /^\/us\/products\/(\d+)(?:\/([^/]+))?\/?$/i.exec(parsed.pathname);
+    if (usMatch) {
+      const slug = usMatch[2] || 'fund';
+      return `https://www.ishares.com/us/products/${usMatch[1]}/${slug}/1467271812596.ajax?fileType=csv&fileName=holdings&dataType=fund`;
+    }
+    const euMatch = /^\/(?:[a-z]{2})\/(?:[^/]+\/){0,2}products\/(\d+)(?:\/([^/]+))?\/?$/i.exec(parsed.pathname);
+    if (euMatch) {
+      const slug = euMatch[2] || 'fund';
+      return `https://www.ishares.com/uk/individual/en/products/${euMatch[1]}/${slug}/1506575576011.ajax?fileType=csv&fileName=holdings&dataType=fund`;
+    }
+  }
+  return parsed.toString();
+}
+
+/** Trie les sources de rebalancement en privilégiant les ETF physiques / officiels avant MSCI (souvent décalé). */
+export function prioritizeRebalanceSources(sources = []) {
+  const usable = (sources || []).filter((s) => s && s.type && s.type !== 'report');
+  const priority = (s) => (s.type === 'http' ? 0 : s.type === 'nasdaq' ? 1 : s.type === 'msci' ? 2 : 3);
+  return [...usable].sort((a, b) => priority(a) - priority(b));
+}
+
+function sourceKindOf(spec) {
+  if (!spec) return 'msci';
+  if (spec.type === 'msci') return 'msci';
+  if (spec.type === 'nasdaq' || /euronext\.com/i.test(spec.url || '')) return 'official';
+  return 'etf';
+}
+
+/** Indices suivis par défaut : `watch_rebalances: true` avec au moins une source exploitable (ETF physique en priorité, MSCI en secours). */
 export function watchedIndices(catalog = loadCatalog()) {
   return Object.values(catalog.indices)
-    .filter((e) => e.watchRebalances)
-    .map((e) => ({ ...e, msci: e.sources.find((s) => s.type === 'msci') }))
-    .filter((e) => e.msci);
+    .filter((e) => e.watchRebalances && e.kind !== 'active')
+    .map((e) => {
+      const sources = prioritizeRebalanceSources(e.sources);
+      return { ...e, sources, msci: (e.sources || []).find((s) => s.type === 'msci') || null };
+    })
+    .filter((e) => e.sources.length > 0);
 }
 
 // ------------------------------------------------------------------ fichiers
@@ -96,7 +185,7 @@ export function loadSnapshotOf(key, date, dir = HISTORY_DIR) {
 
 // ------------------------------------------------------------------ comparaison
 
-/** Comparaison rapide, nom par nom tel qu'écrit par MSCI (sans regroupement des classes d'actions). */
+/** Comparaison rapide, nom par nom (supporte les tuples [nom, poids] et [nom, poids, pays, secteur]). */
 export function quickDiff(before, after) {
   const b = new Map(before.constituents.map(([n, w]) => [n, w]));
   const a = new Map(after.constituents.map(([n, w]) => [n, w]));
@@ -118,9 +207,17 @@ export function quickDiff(before, after) {
   };
 }
 
-/** L'indice a-t-il changé entre deux relevés ? (`consecutive` : relevés de deux jours proches) */
-export function hasChanged(diff, consecutive) {
-  return diff.entries + diff.exits > 0 || (consecutive && diff.turnoverPct >= DAILY_TURNOVER_THRESHOLD);
+/**
+ * L'indice a-t-il changé entre deux relevés ?
+ * - `consecutive` : relevés espacés d'au plus RECENT_DAYS (quotidien ou bimensuel).
+ * - `isEtf` : ignore le micro-bruit d'échantillonnage d'un ETF physique (≤ 2 micro-lignes totalisant < 0,08 %).
+ */
+export function hasChanged(diff, consecutive, { isEtf = false } = {}) {
+  const moves = diff.entries + diff.exits;
+  if (consecutive && diff.turnoverPct >= DAILY_TURNOVER_THRESHOLD) return true;
+  if (moves <= 0) return false;
+  if (isEtf && moves <= ETF_DUST_MAX_MOVES && (diff.entriesPct + diff.exitsPct) < ETF_DUST_MAX_PCT) return false;
+  return true;
 }
 
 /** Changements enregistrés : chaque relevé « after » et celui qui le précède. */
@@ -142,16 +239,25 @@ const asEntry = (key, label, snapshot) => ({
     {
       type: 'file',
       filename: `${snapshot.date}.json`,
-      label: `Relevé MSCI du ${snapshot.date}`,
-      data: Buffer.from(JSON.stringify({ constituents: snapshot.constituents.map(([security_name, security_weight]) => ({ security_name, security_weight })) })),
+      label: snapshot.source_label || `Relevé du ${snapshot.date}`,
+      data: Buffer.from(
+        JSON.stringify({
+          constituents: snapshot.constituents.map(([name, weight, country, sector]) => ({
+            security_name: name,
+            security_weight: weight,
+            ...(country ? { country } : {}),
+            ...(sector ? { sector } : {}),
+          })),
+        }),
+      ),
     },
   ],
 });
 
 /**
  * Détail d'un changement, société par société (classes d'actions regroupées,
- * pays et secteur complétés par la copie de référence) : entrées, sorties,
- * variations de poids, répartition par pays et par secteur avant / après.
+ * pays et secteur repris de l'ETF physique ou complétés par la copie de référence) :
+ * entrées, sorties, variations de poids, répartition par pays et par secteur avant / après.
  * Tous les poids en % de l'indice ; diffPct = après − avant.
  */
 export async function rebalanceDetail(before, after, references = []) {
@@ -174,6 +280,7 @@ export async function rebalanceDetail(before, after, references = []) {
   return {
     index: after.index,
     label,
+    sourceLabel: after.source_label || before.source_label || null,
     before: { date: before.date, role: before.role, count: cmp.b.count },
     after: { date: after.date, role: after.role, count: cmp.a.count },
     // Rotation : part de l'indice qui a changé de main (½ Σ |écarts|).
@@ -192,33 +299,60 @@ export async function rebalanceDetail(before, after, references = []) {
   };
 }
 
-// ------------------------------------------------------------------ relevé quotidien
+// ------------------------------------------------------------------ relevé (ETF physique en priorité, secours MSCI)
 
-async function fetchSnapshot(entry, now) {
-  const { holdings } = cleanHoldings(await fetchRaw(entry.msci));
-  if (!holdings.length) throw new Error('composition vide');
+function packConstituents(holdings) {
+  return holdings
+    .map((h) => (h.country || h.sector ? [h.name, round(h.weight * 100), h.country || null, h.sector || null] : [h.name, round(h.weight * 100)]))
+    .sort((x, y) => y[1] - x[1]);
+}
+
+async function fetchFromSources(sources, fetchRawFn = fetchRaw) {
+  const ordered = prioritizeRebalanceSources(sources);
+  if (!ordered.length) throw new Error('Aucune source configurée pour cet indice.');
+  const errs = [];
+  for (const spec of ordered) {
+    const label = describeSource(spec);
+    try {
+      const { holdings } = cleanHoldings(await fetchRawFn(spec));
+      if (!holdings.length) throw new Error('composition vide');
+      return { holdings, spec, sourceLabel: label, sourceKind: sourceKindOf(spec) };
+    } catch (e) {
+      errs.push(`${label}: ${e.message}`);
+    }
+  }
+  throw new Error(errs.join(' ; '));
+}
+
+async function fetchSnapshot(entry, now, fetchRawFn = fetchRaw) {
+  const sources = entry.sources?.length ? entry.sources : entry.msci ? [entry.msci] : [];
+  const { holdings, spec, sourceLabel, sourceKind } = await fetchFromSources(sources, fetchRawFn);
+  const msciSpec = sources.find((s) => s.type === 'msci') || entry.msci;
   return {
     index: entry.key,
     label: entry.label,
-    index_code: String(entry.msci.index_code),
+    index_code: msciSpec?.index_code ? String(msciSpec.index_code) : '',
+    source_label: sourceLabel,
+    source_kind: sourceKind,
     date: day(now),
     fetched_at: now.toISOString(),
     count: holdings.length,
-    constituents: holdings.map((h) => [h.name, round(h.weight * 100)]).sort((x, y) => y[1] - x[1]),
+    constituents: packConstituents(holdings),
+    _specType: spec.type,
   };
 }
 
 /**
- * Relève un indice et le compare au relevé précédent.
+ * Relève un indice (ETF physique en priorité, MSCI en secours) et le compare au relevé précédent.
  * Renvoie { status: 'baseline' | 'unchanged' | 'changed', … } ; avec `dryRun`, n'écrit rien.
  */
-export async function checkIndex(entry, { dir = HISTORY_DIR, cacheDir = null, now = new Date(), dryRun = false } = {}) {
-  const current = await fetchSnapshot(entry, now);
+export async function checkIndex(entry, { dir = HISTORY_DIR, cacheDir = null, now = new Date(), dryRun = false, fetchRawFn = fetchRaw } = {}) {
+  const { _specType, ...current } = await fetchSnapshot(entry, now, fetchRawFn);
   const stored = listSnapshots(entry.key, dir);
   const last = stored.at(-1);
   const cacheFile = cacheDir ? path.join(cacheDir, `${entry.key}.json`) : null;
   const saveCache = () => !dryRun && cacheFile && writeJson(cacheFile, { ...current, role: 'daily' });
-  const base = { index: entry.key, label: entry.label, date: current.date, count: current.count };
+  const base = { index: entry.key, label: entry.label, date: current.date, count: current.count, sourceLabel: current.source_label };
 
   if (!last) {
     const file = dryRun ? null : writeJson(path.join(dir, entry.key, `${current.date}.json`), { ...current, role: 'baseline' });
@@ -226,7 +360,7 @@ export async function checkIndex(entry, { dir = HISTORY_DIR, cacheDir = null, no
     return { ...base, status: 'baseline', file };
   }
 
-  // Relevé de la veille (dossier de travail), s'il est plus récent que le dernier fichier enregistré.
+  // Relevé précédent (dossier de travail), s'il est plus récent que le dernier fichier enregistré.
   let previous = last;
   const cached = cacheFile ? readJson(cacheFile) : null;
   if (
@@ -234,21 +368,22 @@ export async function checkIndex(entry, { dir = HISTORY_DIR, cacheDir = null, no
     cached.index === entry.key &&
     cached.date > last.date &&
     cached.date < current.date &&
-    daysBetween(cached.date, current.date) <= RECENT_DAYS
+    daysBetween(cached.date, current.date) <= CACHE_MAX_DAYS
   ) {
     previous = cached;
   }
   // Déjà enregistré aujourd'hui (relance manuelle) : rien de plus à faire.
   if (last.date >= current.date) return { ...base, status: 'unchanged', previous: last.date };
 
-  // Garde-fou : une liste soudain réduite de moitié est plus probablement une réponse partielle de MSCI.
+  // Garde-fou : une liste soudain réduite de moitié est plus probablement une réponse partielle.
   if (current.count < previous.constituents.length / 2) {
     throw new Error(`${entry.label} : ${current.count} sociétés au lieu de ${previous.constituents.length}, relevé ignoré`);
   }
 
   const consecutive = daysBetween(previous.date, current.date) <= RECENT_DAYS;
   const diff = quickDiff(previous, current);
-  if (!hasChanged(diff, consecutive)) {
+  const isEtf = _specType !== 'msci';
+  if (!hasChanged(diff, consecutive, { isEtf })) {
     saveCache();
     return { ...base, status: 'unchanged', previous: previous.date, turnoverPct: diff.turnoverPct };
   }
@@ -325,8 +460,10 @@ const REBALANCE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS rebalance_watches (
   key TEXT PRIMARY KEY,
   label TEXT NOT NULL,
-  index_code TEXT NOT NULL,
+  index_code TEXT NOT NULL DEFAULT '',
   etfs TEXT,
+  source_url TEXT,
+  source_label TEXT,
   sort INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
@@ -335,7 +472,8 @@ CREATE TABLE IF NOT EXISTS rebalance_snapshots (
   date TEXT NOT NULL,
   role TEXT NOT NULL,
   label TEXT NOT NULL,
-  index_code TEXT NOT NULL,
+  index_code TEXT NOT NULL DEFAULT '',
+  source_label TEXT,
   fetched_at TEXT NOT NULL,
   count INTEGER NOT NULL,
   constituents TEXT NOT NULL,
@@ -350,36 +488,118 @@ CREATE TABLE IF NOT EXISTS rebalance_daily_cache (
 
 const ROLE_ORDER = { baseline: 0, before: 1, after: 2 };
 
+function ensureColumn(db, table, col, typeDef) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!cols.some((c) => c.name === col)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${typeDef}`);
+  }
+}
+
+function slugKey(label, url) {
+  const base = String(label || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
+  if (base) return `etf_${base}`;
+  try {
+    const u = new URL(url);
+    const id = `${u.hostname}${u.pathname}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+    return `etf_${id || 'custom'}`;
+  } catch {
+    return `etf_${Date.now().toString(36)}`;
+  }
+}
+
 /**
- * Self-hosted SQLite store for MSCI index rebalance tracking.
- * Seeds MSCI World (990100) by default on first open; users can add or remove any MSCI index
- * (from catalog.yaml or by custom MSCI numeric code) directly in the desktop UI.
+ * Self-hosted SQLite store for index rebalance tracking (physical ETF holdings prioritized,
+ * with MSCI constituents tool kept as an automatic fallback).
+ * Seeds MSCI World by default on first open; users can add or remove any catalog index
+ * (S&P 500, Nasdaq-100, MSCI World/Quality/Momentum/ACWI/EM/USA, STOXX, CAC 40…),
+ * attach any custom physical ETF URL (including iShares product pages), or enter a custom MSCI code.
  */
-export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = loadCatalog } = {}) {
+export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = loadCatalog, env = process.env } = {}) {
   const { db } = store;
   db.exec(REBALANCE_SCHEMA);
+  ensureColumn(db, 'rebalance_watches', 'source_url', 'TEXT');
+  ensureColumn(db, 'rebalance_watches', 'source_label', 'TEXT');
+  ensureColumn(db, 'rebalance_snapshots', 'source_label', 'TEXT');
   db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)');
 
   if (!db.prepare('SELECT 1 FROM meta WHERE key = ?').get('rebalances:seeded')) {
     const defaults = watchedIndices(loadCatalogFn());
     const toSeed = defaults.length
       ? defaults
-      : [{ key: 'msci_world', label: 'MSCI World', etfs: 'Amundi MSCI World, iShares Core MSCI World', msci: { index_code: '990100' } }];
-    const ins = db.prepare('INSERT OR IGNORE INTO rebalance_watches (key, label, index_code, etfs, sort, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+      : [{ key: 'msci_world', label: 'MSCI World', etfs: 'iShares Core MSCI World (SWDA / IWDA), Amundi MSCI World (CW8)', msci: { index_code: '990100' }, sources: [] }];
+    const ins = db.prepare('INSERT OR IGNORE INTO rebalance_watches (key, label, index_code, etfs, source_url, source_label, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
     const nowIso = new Date().toISOString();
-    toSeed.forEach((e, i) => ins.run(e.key, e.label, String(e.msci.index_code), e.etfs || null, i, nowIso));
+    toSeed.forEach((e, i) => {
+      const primary = (e.sources || [])[0];
+      ins.run(
+        e.key,
+        e.label,
+        e.msci?.index_code ? String(e.msci.index_code) : '',
+        e.etfs || null,
+        null,
+        primary ? describeSource(primary) : null,
+        i,
+        nowIso,
+      );
+    });
     db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('rebalances:seeded', nowIso);
   }
 
-  const catalogMsciOptions = () =>
+  const catalogWatchOptions = () =>
     Object.values(loadCatalogFn().indices || {})
-      .map((e) => ({ key: e.key, label: e.label, etfs: e.etfs || '', msci: (e.sources || []).find((s) => s.type === 'msci') }))
-      .filter((e) => e.msci)
-      .map((e) => ({ key: e.key, label: e.label, etfs: e.etfs, indexCode: String(e.msci.index_code) }));
+      .filter((e) => e.kind !== 'active')
+      .map((e) => {
+        const sources = prioritizeRebalanceSources(e.sources);
+        if (!sources.length) return null;
+        const msci = (e.sources || []).find((s) => s.type === 'msci');
+        const primary = sources[0];
+        return {
+          key: e.key,
+          label: e.label,
+          etfs: e.etfs || '',
+          indexCode: msci?.index_code ? String(msci.index_code) : '',
+          primarySourceLabel: describeSource(primary),
+          sourceKind: sourceKindOf(primary),
+        };
+      })
+      .filter(Boolean);
+
+  const sourcesForWatch = (w) => {
+    const out = [];
+    if (w.source_url) {
+      let hostLabel = w.source_label || w.etfs || '';
+      if (!hostLabel) {
+        try {
+          hostLabel = new URL(w.source_url).host;
+        } catch {
+          hostLabel = 'Physical ETF';
+        }
+      }
+      out.push({ type: 'http', url: w.source_url, label: hostLabel });
+    }
+    const cat = loadCatalogFn().indices || {};
+    const catEntry = cat[w.key];
+    if (catEntry?.sources?.length) {
+      for (const s of prioritizeRebalanceSources(catEntry.sources)) {
+        if (w.source_url && s.type === 'http' && s.url === w.source_url) continue;
+        out.push(s);
+      }
+    }
+    if (w.index_code && !out.some((s) => s.type === 'msci' && String(s.index_code) === String(w.index_code))) {
+      out.push({ type: 'msci', index_code: String(w.index_code) });
+    }
+    return prioritizeRebalanceSources(out);
+  };
 
   const loadSnaps = (key) =>
     db
-      .prepare('SELECT index_key, date, role, label, index_code, fetched_at, count, constituents FROM rebalance_snapshots WHERE index_key = ? ORDER BY date ASC')
+      .prepare('SELECT index_key, date, role, label, index_code, source_label, fetched_at, count, constituents FROM rebalance_snapshots WHERE index_key = ? ORDER BY date ASC')
       .all(key)
       .sort((a, b) => a.date.localeCompare(b.date) || (ROLE_ORDER[a.role] ?? 9) - (ROLE_ORDER[b.role] ?? 9))
       .map((r) => ({
@@ -387,7 +607,8 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
         date: r.date,
         role: r.role,
         label: r.label,
-        index_code: r.index_code,
+        index_code: r.index_code || '',
+        source_label: r.source_label || null,
         fetched_at: r.fetched_at,
         count: r.count,
         constituents: JSON.parse(r.constituents || '[]'),
@@ -404,12 +625,22 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
   };
 
   const getWatches = () =>
-    db.prepare('SELECT key, label, index_code, etfs, sort, created_at FROM rebalance_watches ORDER BY sort ASC, created_at ASC').all();
+    db.prepare('SELECT key, label, index_code, etfs, source_url, source_label, sort, created_at FROM rebalance_watches ORDER BY sort ASC, created_at ASC').all();
 
   const saveSnap = (snap) => {
     db.prepare(
-      'INSERT OR REPLACE INTO rebalance_snapshots (index_key, date, role, label, index_code, fetched_at, count, constituents) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(snap.index, snap.date, snap.role, snap.label, snap.index_code, snap.fetched_at, snap.count, JSON.stringify(snap.constituents));
+      'INSERT OR REPLACE INTO rebalance_snapshots (index_key, date, role, label, index_code, source_label, fetched_at, count, constituents) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      snap.index,
+      snap.date,
+      snap.role,
+      snap.label,
+      snap.index_code || '',
+      snap.source_label || null,
+      snap.fetched_at,
+      snap.count,
+      JSON.stringify(snap.constituents),
+    );
   };
 
   const saveDailyCache = (snap) => {
@@ -430,21 +661,26 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
   };
 
   async function checkWatch(w, { dryRun = false, now = new Date() } = {}) {
-    const spec = { type: 'msci', index_code: String(w.index_code) };
-    const { holdings } = cleanHoldings(await fetchRawFn(spec));
-    if (!holdings.length) throw new Error('Empty MSCI composition');
+    const sources = sourcesForWatch(w);
+    const { holdings, spec, sourceLabel, sourceKind } = await fetchFromSources(sources, fetchRawFn);
     const current = {
       index: w.key,
       label: w.label,
-      index_code: String(w.index_code),
+      index_code: String(w.index_code || ''),
+      source_label: sourceLabel,
+      source_kind: sourceKind,
       date: day(now),
       fetched_at: now.toISOString(),
       count: holdings.length,
-      constituents: holdings.map((h) => [h.name, round(h.weight * 100)]).sort((x, y) => y[1] - x[1]),
+      constituents: packConstituents(holdings),
     };
     const snaps = loadSnaps(w.key);
     const last = snaps.at(-1);
-    const base = { index: w.key, label: w.label, date: current.date, count: current.count };
+    const base = { index: w.key, label: w.label, date: current.date, count: current.count, sourceLabel, sourceKind };
+
+    if (!dryRun && sourceLabel && sourceLabel !== w.source_label) {
+      db.prepare('UPDATE rebalance_watches SET source_label = ? WHERE key = ?').run(sourceLabel, w.key);
+    }
 
     if (!last) {
       if (!dryRun) {
@@ -461,7 +697,7 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
       cached.index === w.key &&
       cached.date > last.date &&
       cached.date < current.date &&
-      daysBetween(cached.date, current.date) <= RECENT_DAYS
+      daysBetween(cached.date, current.date) <= CACHE_MAX_DAYS
     ) {
       previous = cached;
     }
@@ -472,7 +708,8 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
 
     const consecutive = daysBetween(previous.date, current.date) <= RECENT_DAYS;
     const diff = quickDiff(previous, current);
-    if (!hasChanged(diff, consecutive)) {
+    const isEtf = spec.type !== 'msci';
+    if (!hasChanged(diff, consecutive, { isEtf })) {
       if (!dryRun) saveDailyCache(current);
       return { ...base, status: 'unchanged', previous: previous.date, turnoverPct: diff.turnoverPct };
     }
@@ -486,48 +723,90 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
   }
 
   return {
-    catalogMsciOptions,
+    catalogWatchOptions,
+    catalogMsciOptions: catalogWatchOptions,
     listWatches() {
       const watches = getWatches();
       const watchedSet = new Set(watches.map((w) => w.key));
       return {
+        cadence: resolveRebalanceCadence(env),
         indices: watches.map((w) => {
           const snaps = loadSnaps(w.key);
+          const sources = sourcesForWatch(w);
+          const primary = sources[0] || null;
+          const latestSnap = snaps.at(-1) || null;
           return {
             key: w.key,
             label: w.label,
             etfs: w.etfs || '',
-            indexCode: String(w.index_code),
+            indexCode: String(w.index_code || ''),
+            sourceUrl: w.source_url || null,
+            sourceLabel: latestSnap?.source_label || w.source_label || (primary ? describeSource(primary) : ''),
+            sourceKind: sourceKindOf(primary),
             since: snaps[0]?.date || null,
-            latest: snaps.at(-1) ? { date: snaps.at(-1).date, count: snaps.at(-1).count } : null,
+            latest: latestSnap ? { date: latestSnap.date, count: latestSnap.count, sourceLabel: latestSnap.source_label || null } : null,
             events: eventsFromSnaps(snaps),
           };
         }),
-        availableCatalog: catalogMsciOptions().filter((c) => !watchedSet.has(c.key)),
+        availableCatalog: catalogWatchOptions().filter((c) => !watchedSet.has(c.key)),
       };
     },
-    addWatch({ key = null, code = null, label = null, etfs = null } = {}) {
-      const cat = catalogMsciOptions();
+    addWatch({ key = null, etfUrl = null, code = null, label = null, etfs = null, allowInsecure = false } = {}) {
+      const cat = catalogWatchOptions();
+      const cleanUrl = etfUrl ? normalizeEtfHoldingsUrl(etfUrl, { allowInsecure }) : null;
+      const cleanCode = code ? String(code).trim() : '';
+      if (cleanCode && !/^\d{3,10}$/.test(cleanCode)) {
+        throw new Error('Invalid MSCI index code (digits only, e.g. 990100).');
+      }
+
       let entry = key ? cat.find((c) => c.key === String(key).trim()) : null;
-      if (!entry && code) {
-        const cleanCode = String(code).trim();
-        if (!/^\d{3,10}$/.test(cleanCode)) throw new Error('Invalid MSCI index code (digits only, e.g. 990100).');
+      if (!entry && cleanCode) {
         const byCatCode = cat.find((c) => c.indexCode === cleanCode);
-        if (byCatCode) {
+        if (byCatCode && !cleanUrl) {
           entry = byCatCode;
         } else {
-          const cleanLabel = String(label || '').trim().slice(0, 120) || `MSCI ${cleanCode}`;
-          entry = { key: `msci_${cleanCode}`, label: cleanLabel, indexCode: cleanCode, etfs: String(etfs || '').trim().slice(0, 200) };
+          const cleanLabel = String(label || '').trim().slice(0, 120) || byCatCode?.label || `MSCI ${cleanCode}`;
+          entry = {
+            key: byCatCode?.key || `msci_${cleanCode}`,
+            label: cleanLabel,
+            indexCode: cleanCode,
+            etfs: String(etfs || byCatCode?.etfs || '').trim().slice(0, 200),
+            primarySourceLabel: cleanUrl ? (String(etfs || '').trim() || new URL(cleanUrl).host) : `MSCI ${cleanCode}`,
+          };
         }
       }
-      if (!entry) throw new Error('Select a catalog MSCI index or provide a numeric MSCI index code.');
-      const maxSort = db.prepare('SELECT MAX(sort) AS m FROM rebalance_watches').get()?.m ?? -1;
-      db.prepare('INSERT OR REPLACE INTO rebalance_watches (key, label, index_code, etfs, sort, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+      if (!entry && cleanUrl) {
+        const cleanLabel = String(label || '').trim().slice(0, 120) || new URL(cleanUrl).hostname.replace(/^www\./, '');
+        entry = {
+          key: slugKey(cleanLabel, cleanUrl),
+          label: cleanLabel,
+          indexCode: cleanCode,
+          etfs: String(etfs || '').trim().slice(0, 200),
+          primarySourceLabel: String(etfs || '').trim().slice(0, 200) || new URL(cleanUrl).host,
+        };
+      }
+      if (!entry) {
+        throw new Error('Select a catalog index, provide a physical ETF URL, or enter a numeric MSCI index code.');
+      }
+
+      const finalLabel = String(label || '').trim().slice(0, 120) || entry.label;
+      const finalEtfs = String(etfs || '').trim().slice(0, 200) || entry.etfs || null;
+      const finalSourceLabel = cleanUrl
+        ? (String(etfs || '').trim().slice(0, 200) || `Physical ETF (${new URL(cleanUrl).hostname.replace(/^www\./, '')})`)
+        : entry.primarySourceLabel || null;
+
+      const existing = db.prepare('SELECT sort FROM rebalance_watches WHERE key = ?').get(entry.key);
+      const sort = existing ? existing.sort : (db.prepare('SELECT MAX(sort) AS m FROM rebalance_watches').get()?.m ?? -1) + 1;
+      db.prepare(
+        'INSERT OR REPLACE INTO rebalance_watches (key, label, index_code, etfs, source_url, source_label, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      ).run(
         entry.key,
-        entry.label,
-        entry.indexCode,
-        entry.etfs || null,
-        maxSort + 1,
+        finalLabel,
+        cleanCode || entry.indexCode || '',
+        finalEtfs,
+        cleanUrl,
+        finalSourceLabel,
+        sort,
         new Date().toISOString(),
       );
       return this.listWatches();
@@ -568,4 +847,5 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
     },
   };
 }
+
 

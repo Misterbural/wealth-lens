@@ -1188,7 +1188,15 @@ export function createAppServer({
       if (req.method === 'POST' && url.pathname === '/api/rebalances') {
         const body = await readJson(req);
         const reb = await getRebalances();
-        if (body.op === 'add') return send(res, 200, reb.addWatch(body));
+        if (body.op === 'add') {
+          return send(res, 200, reb.addWatch({
+            key: body.key,
+            etfUrl: body.etfUrl,
+            code: body.code,
+            label: body.label,
+            etfs: body.etfs,
+          }));
+        }
         if (body.op === 'remove') return send(res, 200, reb.removeWatch(body.key));
         if (body.op === 'check') return send(res, 200, await reb.checkAll({ onlyKey: body.key || null }));
         throw new Error('Unknown rebalances operation.');

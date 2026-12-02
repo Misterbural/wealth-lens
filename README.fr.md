@@ -2,9 +2,9 @@
 
 # Wealth Lens
 
-**Suivi de patrimoine personnel auto-hébergé et local-first : transparence ETF, budget & flux de trésorerie, suivi des rebalancements MSCI, backtest de stratégies et serveur IA (MCP) — le tout dans un unique fichier SQLite.**
+**Suivi de patrimoine personnel auto-hébergé et local-first : transparence ETF, budget & flux de trésorerie, suivi des rebalancements d’indices, backtest de stratégies et serveur IA (MCP) — le tout dans un unique fichier SQLite.**
 
-Wealth Lens regroupe en un seul endroit l’ensemble de votre patrimoine (PEA, CTO, assurance-vie, ETF, fonds actifs, SCPI/immobilier, livrets, liquidités et crypto), avec un moteur de budget complet, un simulateur de backtest historique, le suivi automatique des rebalancements d’indices MSCI et un serveur [Model Context Protocol (MCP)](./docs/fr/mcp.md) en lecture seule par défaut pour vos assistants IA.
+Wealth Lens regroupe en un seul endroit l’ensemble de votre patrimoine (PEA, CTO, assurance-vie, ETF, fonds actifs, SCPI/immobilier, livrets, liquidités et crypto), avec un moteur de budget complet, un simulateur de backtest historique, le suivi automatique des rebalancements d’indices (en priorité via les ETF physiques) et un serveur [Model Context Protocol (MCP)](./docs/fr/mcp.md) en lecture seule par défaut pour vos assistants IA.
 
 - **100 % auto-hébergé et privé** — fonctionne sur Node.js 22 avec `node:sqlite` intégré, aucune base de données externe, aucune télémétrie, aucun compte tiers requis.
 - **Multi-profils dès le démarrage** — démarre proprement avec 0 profil et vous propose au lancement de créer votre premier profil (ou d’importer une sauvegarde JSON) ; ajoutez, renommez ou supprimez d’autres profils à tout moment dans les Paramètres.
@@ -42,10 +42,10 @@ Définissez vos pondérations cibles par classe d’actifs et par poche Actions 
   </tr>
 </table>
 
-### Suivi des rebalancements d’indices MSCI
-Surveillez les entrées, sorties et rotations de poids des indices MSCI. **MSCI World (`990100`)** est suivi par défaut dès l’installation, et vous pouvez ajouter ou retirer librement d’autres indices (depuis le catalogue ou par code MSCI) directement dans **Allocation → Rebalancements** (interface bureau). Le planificateur intégré vérifie chaque matin les nouveaux rebalancements et conserve les historiques dans SQLite.
+### Suivi des rebalancements d’indices (via ETF physiques en priorité)
+Surveillez les entrées, sorties et rotations de poids sur **tous les indices du catalogue** (MSCI World / ACWI / EM / Quality / Momentum / USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600, CAC 40) ou sur n’importe quel indice personnalisé en ajoutant l’**URL de son ETF physique** (les pages produit iShares sont converties automatiquement en CSV ; les données publiques MSCI restent en repli automatique). **MSCI World** (via iShares SWDA / URTH) est suivi par défaut dès l’installation, et le planificateur intégré vérifie automatiquement 2 fois par mois (1er et 15, configurable via `WEALTH_LENS_REBALANCE_CADENCE`) en conservant les historiques dans SQLite.
 
-![Suivi des rebalancements MSCI](docs/screenshots/desktop-rebalances.png)
+![Suivi des rebalancements d’indices](docs/screenshots/desktop-rebalances.png)
 
 ### Backtest historique de stratégies (Desktop & Mobile)
 Comparez deux stratégies Actions rejouées jour par jour depuis 1999 (en EUR dividendes nets réinvestis), avec prise en charge des ETF à levier journalier (coût de financement €STR), des versements programmés (DCA), des bandes de rééquilibrage, du rééquilibrage calendaire et des frais de courtage.
@@ -177,7 +177,7 @@ Wealth Lens est utilisable directement sur mobile via `/app`, et fournit des **a
 
 - **Exécution :** Node.js >= 22.13 pur ESM (`node:http`, `node:sqlite`), aucun bundler frontend, aucun serveur de base de données externe.
 - **Authentification intégrée, 2FA TOTP & sécurité par défaut :** mot de passe maître optionnel (`scrypt`, extraction IP proxy anti-usurpation, backoff exponentiel par IP + coupe-circuit global anti-botnet, sessions persistantes `HttpOnly` 30 jours en SQLite avec révocation multi-appareils), **double authentification 2FA TOTP (RFC 6238)** sans dépendance avec QR code SVG intégré, 8 codes de secours à usage unique et commande d’urgence `node src/cli.js reset-2fa`, serveur OAuth 2.1 + PKCE + DCR intégré pour `/mcp`, écoute `127.0.0.1` par défaut sauf `ALLOW_NON_LOOPBACK=true`, protection anti-DNS rebinding (`PUBLIC_HOSTS`), vérifications CSRF même origine, vérification JWT Cloudflare Access optionnelle (`CF_ACCESS_*`), assainissement des logos SVG personnalisés et stockage des données hors du dépôt Git.
-- **Planificateur intégré :** gère automatiquement les cours de clôture, les instantanés quotidiens de la courbe, les alertes de seuils, les bilans mensuels par email, la synchronisation bancaire DSP2, la veille quotidienne des rebalancements MSCI, la mise à jour hebdomadaire des séries de backtest, la mise à jour quotidienne des fonds actifs et la veille quotidienne de nouvelles versions (avec notification Push Web).
+- **Planificateur intégré :** gère automatiquement les cours de clôture, les instantanés quotidiens de la courbe, les alertes de seuils, les bilans mensuels par email, la synchronisation bancaire DSP2, la veille bimensuelle des rebalancements d’indices via ETF physique (1er et 15, repli MSCI), la mise à jour hebdomadaire des séries de backtest, la mise à jour quotidienne des fonds actifs et la veille quotidienne de nouvelles versions (avec notification Push Web).
 - **Mises à jour en 1 clic, bandeau mobile & Changelog :** détecte les mises à jour serveur, interface web/PWA et application mobile avec bandeau discret et aperçu du changelog — mise à jour 1 clic en bare-metal (`git` + `systemd`), 1 clic en Docker via webhook (Watchtower / Portainer + images GHCR multi-arch), rechargement PWA 1 clic, téléchargement APK Android 1 clic et bandeau automatique sur navigateur mobile pointant vers GitHub Releases (APK Android direct ou guide PWA Safari iOS + `.ipa` expérimental).
 - **Aucune donnée propriétaire embarquée dans Git :** les jeux de données tiers (séries quotidiennes du backtest, copie pays/secteurs iShares, rapports mensuels des fonds actifs) ne sont **pas** redistribués dans le dépôt — votre instance auto-hébergée les importe et les met en cache localement dans `WEALTH_LENS_DATA_DIR` dès le premier démarrage (désactivable via `WEALTH_LENS_AUTO_HYDRATE=false`).
 - **Rétrocompatibilité :** les bases SQLite existantes, sauvegardes JSON, variables d’environnement `PATRIMOINE_*` et clés MCP `pdm_` issues d’anciennes installations restent lues sans migration manuelle.

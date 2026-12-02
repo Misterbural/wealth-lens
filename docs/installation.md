@@ -311,6 +311,7 @@ Set `WEALTH_LENS_UPDATE_CHECK=false` for fully air-gapped deployments.
 | `WEALTH_LENS_PEOPLE` | *(empty — 0 profiles)* | Optional pre-seeded profiles (`id:Name,id2:Name 2`; legacy `PATRIMOINE_PEOPLE`) |
 | `WEALTH_LENS_DATA_DIR` | `<db-dir>` | Persistent runtime directory for locally hydrated datasets (backtest series, reference snapshot, active-fund reports, custom logos) |
 | `WEALTH_LENS_AUTO_HYDRATE` | `true` | Automatically import missing backtest series, reference snapshot, and active-fund reports on first launch (`false` for offline/air-gapped installs) |
+| `WEALTH_LENS_REBALANCE_CADENCE` | `bimonthly` | Automatic index rebalance check cadence using physical ETF holdings first (`bimonthly` = 1st & 15th, `monthly` = 1st, `daily`) |
 | `WEALTH_LENS_UPDATE_CHECK` | `true` | Check GitHub Releases for server/mobile updates (`false` to disable) |
 | `WEALTH_LENS_SELF_UPDATE` | `true` | Enable 1-click bare-metal `git pull --ff-only` updates from Settings |
 | `WEALTH_LENS_UPDATE_WEBHOOK_URL` / `_TOKEN` | *(unset)* | HTTP webhook (Watchtower / Portainer / Coolify) for 1-click Docker updates |

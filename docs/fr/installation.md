@@ -311,6 +311,7 @@ Définissez `WEALTH_LENS_UPDATE_CHECK=false` pour une installation totalement ho
 | `WEALTH_LENS_PEOPLE` | *(vide — 0 profil)* | Profils pré-créés optionnels (`id:Nom,id2:Nom 2` ; compat `PATRIMOINE_PEOPLE`) |
 | `WEALTH_LENS_DATA_DIR` | `<dossier-db>` | Dossier runtime persistant pour les données hydratées localement (séries de backtest, copie de référence, rapports de fonds actifs, logos personnalisés) |
 | `WEALTH_LENS_AUTO_HYDRATE` | `true` | Importe automatiquement au premier démarrage les séries de backtest, la copie de référence et les rapports de fonds actifs manquants (`false` en mode hors-ligne) |
+| `WEALTH_LENS_REBALANCE_CADENCE` | `bimonthly` | Fréquence de vérification automatique des rebalancements d’indices via ETF physique en priorité (`bimonthly` = 1er & 15, `monthly` = 1er, `daily`) |
 | `WEALTH_LENS_UPDATE_CHECK` | `true` | Vérifie les GitHub Releases (serveur et apps mobiles ; `false` pour désactiver) |
 | `WEALTH_LENS_SELF_UPDATE` | `true` | Active la mise à jour bare-metal en 1 clic (`git pull --ff-only`) depuis Réglages |
 | `WEALTH_LENS_UPDATE_WEBHOOK_URL` / `_TOKEN` | *(non défini)* | Webhook HTTP (Watchtower / Portainer / Coolify) pour la mise à jour Docker en 1 clic |

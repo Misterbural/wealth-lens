@@ -1,4 +1,5 @@
-// Desktop Allocation > Rebalances subtab: self-hosted MSCI index rebalance tracking.
+// Desktop Allocation > Rebalances subtab: self-hosted index rebalance tracking.
+// Prioritizes physical ETF daily holdings (with MSCI public data as automatic fallback).
 // Watched indices are persisted in SQLite (MSCI World by default) and managed directly in-app.
 
 import { askConfirm } from '/confirm-dialog.js';
@@ -9,6 +10,7 @@ export function setupRebalances({ api, esc }) {
     loaded: false,
     loading: false,
     checking: false,
+    cadence: 'bimonthly',
     indices: [],
     availableCatalog: [],
     selected: null,
@@ -16,6 +18,7 @@ export function setupRebalances({ api, esc }) {
     tab: 'entries',
     message: '',
     error: '',
+    draft: { key: '', etfUrl: '', code: '', label: '' },
   };
 
   const nf = (v, d = 2) => Number(v || 0).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -30,6 +33,16 @@ export function setupRebalances({ api, esc }) {
       year: 'numeric',
     });
   };
+  const cadenceLabel = (c) => {
+    if (c === 'monthly') return t('rebalancesCadenceMonthly');
+    if (c === 'daily') return t('rebalancesCadenceDaily');
+    return t('rebalancesCadenceBimonthly');
+  };
+  const sourceKindBadge = (kind) => {
+    if (kind === 'official') return { cls: 'official', label: tr('Official', 'Officiel') };
+    if (kind === 'msci') return { cls: 'msci', label: 'MSCI' };
+    return { cls: 'etf', label: tr('Physical ETF', 'ETF physique') };
+  };
 
   const container = () => document.querySelector('#tab-rebalances');
 
@@ -40,6 +53,7 @@ export function setupRebalances({ api, esc }) {
     render();
     try {
       const r = await api('/api/rebalances');
+      local.cadence = r.cadence || 'bimonthly';
       local.indices = r.indices || [];
       local.availableCatalog = r.availableCatalog || [];
       local.loaded = true;
@@ -78,6 +92,7 @@ export function setupRebalances({ api, esc }) {
     render();
     try {
       const r = await api('/api/rebalances', { op: 'check', ...(onlyKey && { key: onlyKey }) });
+      local.cadence = r.watches?.cadence || local.cadence;
       local.indices = r.watches?.indices || local.indices;
       local.availableCatalog = r.watches?.availableCatalog || local.availableCatalog;
       const errs = (r.results || []).filter((x) => x.status === 'error');
@@ -111,9 +126,14 @@ export function setupRebalances({ api, esc }) {
     local.message = '';
     try {
       const r = await api('/api/rebalances', { op: 'add', ...payload });
+      local.cadence = r.cadence || local.cadence;
       local.indices = r.indices || [];
       local.availableCatalog = r.availableCatalog || [];
-      local.message = tr('Index added to watchlist. Click "Check now" to capture the baseline.', 'Indice ajouté au suivi. Cliquez sur « Vérifier maintenant » pour enregistrer le relevé initial.');
+      local.draft = { key: '', etfUrl: '', code: '', label: '' };
+      local.message = tr(
+        'Index added to watchlist. Click "Check now" to capture the baseline.',
+        'Indice ajouté au suivi. Cliquez sur « Vérifier maintenant » pour enregistrer le relevé initial.',
+      );
       render();
     } catch (e) {
       local.error = e.message;
@@ -131,6 +151,7 @@ export function setupRebalances({ api, esc }) {
     if (!ok) return;
     try {
       const r = await api('/api/rebalances', { op: 'remove', key });
+      local.cadence = r.cadence || local.cadence;
       local.indices = r.indices || [];
       local.availableCatalog = r.availableCatalog || [];
       if (local.selected?.key === key) {
@@ -208,11 +229,16 @@ export function setupRebalances({ api, esc }) {
           .join('')
       : `<tr><td colspan="${curTab.head.length}" class="muted">${esc(t('none'))}</td></tr>`;
 
+    const subText = tr(
+      `Compared ${fmtDate(d.before.date)} → ${fmtDate(d.after.date)}`,
+      `Comparaison du ${fmtDate(d.before.date)} au ${fmtDate(d.after.date)}`,
+    ) + (d.sourceLabel ? ` · ${d.sourceLabel}` : '');
+
     return `<div class="card">
       <div class="card-head">
         <div>
           <h2>${esc(d.label)} · ${esc(fmtDate(d.after.date))}</h2>
-          <p class="muted small">${esc(tr(`Compared ${fmtDate(d.before.date)} → ${fmtDate(d.after.date)}`, `Comparaison du ${fmtDate(d.before.date)} au ${fmtDate(d.after.date)}`))}</p>
+          <p class="muted small">${esc(subText)}</p>
         </div>
       </div>
       <div class="kpis compact-kpis">
@@ -243,6 +269,10 @@ export function setupRebalances({ api, esc }) {
           : !ix.events.length
             ? t('rebalancesNoEvents', { since: fmtDate(ix.since, true), count: ix.latest.count, date: fmtDate(ix.latest.date, true) })
             : t('rebalancesEventsCount', { since: fmtDate(ix.since, true), count: ix.events.length });
+        const badge = sourceKindBadge(ix.sourceKind);
+        const metaParts = [];
+        if (ix.sourceLabel) metaParts.push(ix.sourceLabel);
+        if (ix.indexCode && !(ix.sourceLabel || '').includes(ix.indexCode)) metaParts.push(`MSCI ${ix.indexCode}`);
         const evList = (ix.events || [])
           .map((e) => {
             const active = local.selected?.key === ix.key && local.selected?.date === e.after;
@@ -257,9 +287,15 @@ export function setupRebalances({ api, esc }) {
           <div class="card-head">
             <div>
               <h3>${esc(ix.label)}</h3>
-              <div class="muted small">MSCI ${esc(ix.indexCode)}${ix.etfs ? ` · ${esc(ix.etfs)}` : ''}</div>
+              <div class="reb-watch-meta muted small" title="${esc(ix.etfs || ix.sourceUrl || '')}">
+                <span class="reb-src-pill ${badge.cls}">${esc(badge.label)}</span>
+                <span>${esc(metaParts.join(' · ') || ix.etfs || '')}</span>
+              </div>
             </div>
-            <button type="button" class="icon-btn" data-reb-remove="${esc(ix.key)}" data-reb-label="${esc(ix.label)}" title="${esc(t('rebalancesRemove'))}" aria-label="${esc(t('rebalancesRemove'))}">✕</button>
+            <div class="reb-card-actions">
+              <button type="button" class="icon-btn" data-reb-check="${esc(ix.key)}" title="${esc(t('rebalancesCheckOne'))}" aria-label="${esc(t('rebalancesCheckOne'))}" ${local.checking ? 'disabled' : ''}>↻</button>
+              <button type="button" class="icon-btn" data-reb-remove="${esc(ix.key)}" data-reb-label="${esc(ix.label)}" title="${esc(t('rebalancesRemove'))}" aria-label="${esc(t('rebalancesRemove'))}">✕</button>
+            </div>
           </div>
           <p class="small muted">${esc(statusText)}</p>
           ${evList ? `<ul class="reb-ev-list">${evList}</ul>` : ''}
@@ -268,43 +304,62 @@ export function setupRebalances({ api, esc }) {
       .join('');
 
     const catOpts = local.availableCatalog
-      .map((c) => `<option value="${esc(c.key)}">${esc(c.label)} (MSCI ${esc(c.indexCode)})</option>`)
+      .map((c) => {
+        const suffix = c.primarySourceLabel || (c.indexCode ? `MSCI ${c.indexCode}` : '');
+        const selected = local.draft.key === c.key ? ' selected' : '';
+        return `<option value="${esc(c.key)}"${selected}>${esc(c.label)}${suffix ? ` — ${esc(suffix)}` : ''}</option>`;
+      })
       .join('');
 
     el.innerHTML = `<div class="card">
         <div class="card-head">
           <div>
-            <h2>${esc(t('rebalancesTitle'))}</h2>
+            <div class="reb-title-row">
+              <h2>${esc(t('rebalancesTitle'))}</h2>
+              <span class="reb-cadence-pill">${esc(cadenceLabel(local.cadence))}</span>
+            </div>
             <p class="muted small">${esc(t('rebalancesSub'))}</p>
           </div>
           <button type="button" class="btn-primary" id="reb-check-now" ${local.checking ? 'disabled' : ''}>${esc(local.checking ? t('rebalancesChecking') : t('rebalancesCheckNow'))}</button>
         </div>
         ${local.message ? `<div class="alert info">${esc(local.message)}</div>` : ''}
         ${local.error ? `<div class="alert error">${esc(local.error)}</div>` : ''}
-        <form class="inline-form reb-add-form" id="reb-add-form">
-          <label>${esc(t('rebalancesCatalogSelect'))}
+        <form class="reb-add-form" id="reb-add-form">
+          <label class="reb-field-cat">${esc(t('rebalancesCatalogSelect'))}
             <select id="reb-cat-key"><option value="">— ${esc(tr('Choose catalog index…', 'Choisir un indice du catalogue…'))}</option>${catOpts}</select>
           </label>
-          <label>${esc(t('rebalancesCustomCode'))}
-            <input id="reb-custom-code" placeholder="e.g. 703755" size="12">
+          <label class="reb-field-label">${esc(t('rebalancesCustomLabel'))}
+            <input id="reb-custom-label" value="${esc(local.draft.label)}" placeholder="${esc(tr('Optional display name', 'Nom affiché (facultatif)'))}">
           </label>
-          <label class="grow">${esc(t('rebalancesCustomLabel'))}
-            <input id="reb-custom-label" placeholder="${esc(tr('Optional custom name', 'Nom affiché (facultatif)'))}">
+          <label class="reb-field-url">${esc(t('rebalancesCustomUrl'))}
+            <input id="reb-custom-url" type="url" value="${esc(local.draft.etfUrl)}" placeholder="${esc(tr('https://www.ishares.com/.../products/... or CSV/XLSX URL', 'https://www.ishares.com/.../products/... ou URL CSV/XLSX'))}">
           </label>
-          <button type="submit" class="btn-secondary">${esc(t('rebalancesAddBtn'))}</button>
+          <label class="reb-field-code">${esc(t('rebalancesCustomCode'))}
+            <input id="reb-custom-code" value="${esc(local.draft.code)}" placeholder="${esc(tr('e.g. 703755', 'ex. 703755'))}">
+          </label>
+          <button type="submit" class="btn-secondary reb-field-submit">${esc(t('rebalancesAddBtn'))}</button>
         </form>
+        <p class="muted small reb-form-hint">${esc(tr(
+          'Catalog indices already include a physical ETF source (iShares / Invesco / Euronext). For a custom index, paste a physical ETF holdings link (iShares product pages auto-convert to CSV) or an optional fallback MSCI code.',
+          'Les indices du catalogue intègrent déjà un ETF physique (iShares / Invesco / Euronext). Pour un nouvel indice, collez le lien d’un ETF physique (les pages produit iShares sont converties automatiquement en CSV) ou un code MSCI de repli.',
+        ))}</p>
       </div>
-      <div class="reb-watch-grid">${cards || `<div class="card"><p class="muted small">${esc(tr('No MSCI indices watched yet. Add MSCI World or any MSCI index code above.', 'Aucun indice MSCI suivi pour l’instant. Ajoutez MSCI World ou un code MSCI ci-dessus.'))}</p></div>`}</div>
+      <div class="reb-watch-grid">${cards || `<div class="card"><p class="muted small">${esc(tr('No indices watched yet. Pick a catalog index or paste a physical ETF URL above.', 'Aucun indice suivi pour l’instant. Sélectionnez un indice du catalogue ou collez l’URL d’un ETF physique ci-dessus.'))}</p></div>`}</div>
       ${renderDetailHtml()}`;
 
     el.querySelector('#reb-check-now')?.addEventListener('click', () => checkNow());
     el.querySelector('#reb-add-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const key = el.querySelector('#reb-cat-key')?.value || '';
+      const etfUrl = el.querySelector('#reb-custom-url')?.value.trim() || '';
       const code = el.querySelector('#reb-custom-code')?.value.trim() || '';
       const label = el.querySelector('#reb-custom-label')?.value.trim() || '';
-      addIndex({ ...(key && { key }), ...(code && { code }), ...(label && { label }) });
+      local.draft = { key, etfUrl, code, label };
+      addIndex({ ...(key && { key }), ...(etfUrl && { etfUrl }), ...(code && { code }), ...(label && { label }) });
     });
+    for (const btn of el.querySelectorAll('[data-reb-check]')) {
+      btn.addEventListener('click', () => checkNow(btn.dataset.rebCheck));
+    }
     for (const btn of el.querySelectorAll('[data-reb-remove]')) {
       btn.addEventListener('click', () => removeIndex(btn.dataset.rebRemove, btn.dataset.rebLabel));
     }
@@ -330,3 +385,4 @@ export function setupRebalances({ api, esc }) {
     },
   };
 }
+
