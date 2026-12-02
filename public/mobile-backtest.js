@@ -97,8 +97,81 @@ export function useTarget() {
 
 async function getJson(url) {
   const r = await fetch(url, { credentials: 'same-origin' });
-  if (!r.ok) throw new Error(tr(`History unavailable (${r.status})`, `Historique indisponible (${r.status})`));
+  if (!r.ok) {
+    const err = new Error(tr(`History unavailable (${r.status})`, `Historique indisponible (${r.status})`));
+    err.status = r.status;
+    throw err;
+  }
   return r.json();
+}
+function stopPoll() {
+  if (local.pollTimer) {
+    clearTimeout(local.pollTimer);
+    local.pollTimer = null;
+  }
+}
+function schedulePoll() {
+  stopPoll();
+  local.pollTimer = setTimeout(async () => {
+    local.pollTimer = null;
+    try {
+      const r = await fetch('/api/backtest/status', { credentials: 'same-origin' });
+      if (!r.ok) return;
+      const st = await r.json();
+      local.hydrateStatus = st;
+      if (st.ready) {
+        local.hydrating = false;
+        local.error = null;
+        local.manifest = null;
+        local.rate = null;
+        local.series = {};
+        await load();
+        return;
+      }
+      if (st.loading) {
+        local.hydrating = true;
+        if (visible()) {
+          hooks.render();
+          schedulePoll();
+        }
+      } else {
+        local.hydrating = false;
+        local.error = st.error || '__not_imported__';
+        if (visible()) hooks.render();
+      }
+    } catch {
+      if (visible() && local.hydrating) schedulePoll();
+    }
+  }, 2000);
+}
+async function triggerImport() {
+  local.hydrating = true;
+  local.error = null;
+  hooks.render();
+  try {
+    const r = await fetch('/api/backtest/refresh', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force: true }),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const st = await r.json();
+    local.hydrateStatus = st;
+    if (st.ready) {
+      local.hydrating = false;
+      local.manifest = null;
+      local.rate = null;
+      local.series = {};
+      await load();
+      return;
+    }
+    schedulePoll();
+  } catch (e) {
+    local.hydrating = false;
+    local.error = e.message;
+    hooks.render();
+  }
 }
 async function load(needed) {
   if (local.loading) return;
@@ -110,9 +183,29 @@ async function load(needed) {
     await Promise.all([...new Set(list)].filter((id) => !local.series[id]).map(async (id) => {
       local.series[id] = await getJson(`/data/backtest/${id}.json`);
     }));
+    local.hydrating = false;
     local.error = null;
+    stopPoll();
   } catch (e) {
-    local.error = e.message;
+    if (e.status === 404) {
+      try {
+        const r = await fetch('/api/backtest/status', { credentials: 'same-origin' });
+        const st = r.ok ? await r.json() : null;
+        local.hydrateStatus = st;
+        if (st?.loading) {
+          local.hydrating = true;
+          local.error = null;
+          schedulePoll();
+        } else {
+          local.hydrating = false;
+          local.error = st?.error || '__not_imported__';
+        }
+      } catch {
+        local.error = '__not_imported__';
+      }
+    } else {
+      local.error = e.message;
+    }
   } finally {
     local.loading = false;
   }
@@ -150,7 +243,7 @@ const monthShort = (iso) => new Date(`${iso.slice(0, 7)}-01T00:00:00Z`).toLocale
 
 export function html() {
   syncProfileDefaults();
-  if (!local.manifest && !local.error) load();
+  if (!local.manifest && !local.error && !local.hydrating) load();
   let res = null;
   let err = local.error;
   try {
@@ -167,6 +260,13 @@ export function html() {
     </button>`).join('')}</div>
     <div class="bt-periods">${seg('data-bt-start', PERIODS(), local.cfg.start)}</div>
     <button type="button" class="bt-params" data-bt-params><span>${euro(local.cfg.initial)} ${esc(tr('start', 'au départ'))} · ${euro(local.cfg.monthly)}/${esc(tr('mo', 'mois'))} · ${esc(tr('fees', 'frais'))} ${nf(local.cfg.fees.commissionPct, 2)}% (min ${nf(local.cfg.fees.commissionMin, 2)} €) + ${nf(local.cfg.fees.spreadPct, 2)}%</span><span class="chev" aria-hidden="true">›</span></button>`;
+  if (local.hydrating) {
+    return `${head}<div class="card empty" aria-busy="true"><b>${esc(tr('Importing historical market series…', 'Import des séries historiques en cours…'))}</b><p class="note" style="margin-top:6px">${esc(tr('First launch downloads daily index series (~20–30 s) onto your server. Refreshing automatically.', 'Le premier démarrage télécharge les séries quotidiennes (~20–30 s) sur votre serveur. Actualisation automatique.'))}</p></div></div>`;
+  }
+  if (err === '__not_imported__' || (err && !local.manifest)) {
+    const detail = err && err !== '__not_imported__' ? `<p class="note" style="margin-top:8px">${esc(err)}</p>` : '';
+    return `${head}<div class="card empty"><b>${esc(tr('Historical series not imported yet', 'Séries historiques non importées'))}</b><p class="note" style="margin:6px 0 12px">${esc(tr('Download daily market series directly onto your server to run backtests.', 'Téléchargez les séries quotidiennes directement sur votre serveur pour lancer les backtests.'))}</p><button type="button" class="btn primary block" data-bt-import>${esc(tr('Import historical series', 'Importer les séries historiques'))}</button>${detail}</div></div>`;
+  }
   if (err) return `${head}<div class="card empty">${esc(err)}</div></div>`;
   if (!res) return `${head}<div class="card empty" aria-busy="true">${esc(tr('Loading market history…', 'Chargement de l’historique des marchés…'))}</div></div>`;
   const [a, b] = R().map((r) => r.metrics);
@@ -439,6 +539,7 @@ const editing = () => (local.edit === 0 ? ownA() : (local.cfg.strategies[1] ||= 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('button');
   if (!el || !el.closest('#bt-screen, .sheet')) return;
+  if (el.hasAttribute('data-bt-import')) return triggerImport();
   if (el.dataset.btStrat !== undefined) {
     local.edit = Number(el.dataset.btStrat);
     return openSheet(stratSheet);

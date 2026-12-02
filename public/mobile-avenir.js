@@ -208,12 +208,18 @@ function projectionHtml() {
 
 // Historiques mensuels en euros, chargés une fois (MSCI World net depuis 2000, S&P 500 avant).
 async function loadHistories() {
-  if (local.histories) return;
-  local.histories = { loading: true };
+  if (local.histories?.loading || local.histories?.msci) return;
+  if (local.histories?.triedAt && Date.now() - local.histories.triedAt < 15_000) return;
+  const first = !local.histories;
+  const prevSp = local.histories?.sp || null;
+  local.histories = { loading: first, msci: null, sp: prevSp, triedAt: Date.now() };
   const get = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const [msci, sp] = await Promise.all([get('/data/msci-world-eur-net-monthly.json'), get('/data/sp500-eur-tr-monthly-1971-2000.json')]);
-  local.histories = { msci, sp };
-  if (state.tab === 'avenir' && local.sub === 'projection' && !sheetOpen()) hooks.render();
+  const [msci, sp] = await Promise.all([
+    get('/data/msci-world-eur-net-monthly.json'),
+    prevSp ? Promise.resolve(prevSp) : get('/data/sp500-eur-tr-monthly-1971-2000.json'),
+  ]);
+  local.histories = { msci, sp, triedAt: Date.now() };
+  if ((first || msci) && state.tab === 'avenir' && local.sub === 'projection' && !sheetOpen()) hooks.render();
 }
 function equityHistory(start) {
   const { msci, sp } = local.histories || {};

@@ -2293,13 +2293,23 @@ function renteNeeds() {
 
 // Historiques mensuels en euros, chargés une fois : MSCI World net depuis 12/2000 et,
 // pour remonter à 1971, S&P 500 dividendes réinvestis converti en euros (1971-2000).
-const histories = { msci: null, sp: null };
+const histories = { msci: null, sp: null, inflight: null, triedAt: 0 };
 const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-Promise.all([getJson('/data/msci-world-eur-net-monthly.json'), getJson('/data/sp500-eur-tr-monthly-1971-2000.json')]).then(([msci, sp]) => {
-  histories.msci = msci;
-  histories.sp = sp;
-  if (state.data && state.tab === 'projection') renderMonteCarlo();
-});
+function ensureHistories() {
+  if (histories.msci || histories.inflight) return;
+  if (histories.triedAt && Date.now() - histories.triedAt < 15_000) return;
+  histories.triedAt = Date.now();
+  histories.inflight = Promise.all([
+    getJson('/data/msci-world-eur-net-monthly.json'),
+    histories.sp ? Promise.resolve(histories.sp) : getJson('/data/sp500-eur-tr-monthly-1971-2000.json'),
+  ]).then(([msci, sp]) => {
+    histories.msci = msci;
+    histories.sp = sp;
+    histories.inflight = null;
+    if (msci && state.data && state.tab === 'projection') renderMonteCarlo();
+  });
+}
+ensureHistories();
 /** Rendements mensuels de l'historique choisi, ou null s'il n'est pas chargé. */
 function equityHistoryFor(start) {
   const { msci, sp } = histories;
@@ -2345,6 +2355,7 @@ function scheduleMonteCarlo() {
 
 let mcRun = 0;
 function renderMonteCarlo() {
+  ensureHistories();
   chartTheme();
   const d = state.data;
   const goal = goalMonth();

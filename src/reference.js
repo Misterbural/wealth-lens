@@ -20,23 +20,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-import { PROJECT_ROOT } from './sources.js';
+import { defaultSnapshotPath, PROJECT_ROOT } from './data-dir.js';
 
-export const SNAPSHOT_PATH = process.env.PORTFOLIO_REFERENCE_SNAPSHOT || path.join(PROJECT_ROOT, 'data', 'reference-snapshot.json.gz');
+export const SNAPSHOT_PATH = defaultSnapshotPath();
 
 let cached;
 
-/**
- * Copie intégrée : { generatedAt, sources: [label], rows: [{ name, ticker, isin, country, sector }] },
- * ou null si le fichier est absent ou illisible.
- */
-export function loadSnapshot(file = SNAPSHOT_PATH) {
-  if (cached?.file === file) return cached.value;
-  let value = null;
+function readSnapshotFile(file) {
+  if (!file || !fs.existsSync(file)) return null;
+  const stat = fs.statSync(file);
+  if (cached?.file === file && cached?.mtimeMs === stat.mtimeMs) return cached.value;
   try {
     const raw = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString('utf8'));
     // Stockage en colonnes : [name, ticker, isin, country, sector], chaînes vides pour les valeurs absentes.
-    value = {
+    const value = {
       generatedAt: raw.generatedAt,
       sources: raw.sources,
       rows: raw.rows.map(([name, ticker, isin, country, sector]) => ({
@@ -47,11 +44,25 @@ export function loadSnapshot(file = SNAPSHOT_PATH) {
         sector: sector || null,
       })),
     };
+    cached = { file, mtimeMs: stat.mtimeMs, value };
+    return value;
   } catch {
-    value = null;
+    return null;
   }
-  cached = { file, value };
-  return value;
+}
+
+/**
+ * Copie locale : { generatedAt, sources: [label], rows: [{ name, ticker, isin, country, sector }] },
+ * ou null si le fichier est absent ou illisible.
+ */
+export function loadSnapshot(file = null) {
+  if (file) return readSnapshotFile(file);
+  const runtimeFile = defaultSnapshotPath();
+  const hit = readSnapshotFile(runtimeFile);
+  if (hit) return hit;
+  const legacyFile = path.join(PROJECT_ROOT, 'data', 'reference-snapshot.json.gz');
+  if (legacyFile !== runtimeFile) return readSnapshotFile(legacyFile);
+  return null;
 }
 
 /**
@@ -59,7 +70,7 @@ export function loadSnapshot(file = SNAPSHOT_PATH) {
  * (même nom, ticker et ISIN) sont retirés ; seules les lignes avec un pays ou
  * un secteur sont gardées.
  */
-export function writeSnapshot(rows, sources, file = SNAPSHOT_PATH, now = new Date()) {
+export function writeSnapshot(rows, sources, file = defaultSnapshotPath(), now = new Date()) {
   const seen = new Set();
   const out = [];
   for (const r of rows) {

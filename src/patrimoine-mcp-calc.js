@@ -16,6 +16,7 @@ import {
   ACCOUNT_KINDS, accountList, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, contributionsByEnvelope, CRYPTO_BENCHMARK, groupKeys,
   isBondKey, isCryptoKey, isEquityKey, keyAssetClass, ledger, orderGroups, performance, perfMovements, PERIODS, positionKey, priceIndex, saleTax,
 } from './patrimoine-ledger.js';
+import { readMsciMonthly } from './backtest-data.js';
 import { PROJECT_ROOT } from './sources.js';
 
 const r0 = (v) => (Number.isFinite(v) ? Math.round(v) : null);
@@ -229,7 +230,7 @@ function equityHistory() {
       return null;
     }
   };
-  const msci = read('msci-world-eur-net-monthly.json');
+  const msci = readMsciMonthly();
   const sp = read('sp500-eur-tr-monthly-1971-2000.json');
   if (!msci) return null;
   const tail = monthlyLogReturns(msci.levels);

@@ -21,9 +21,9 @@ import { parseArgs } from 'node:util';
 import { analyze } from './analyze.js';
 import { fileEntry, loadCatalog, msciEntry } from './catalog.js';
 import { amountsFromPercentages } from './portfolio.js';
-import { loadSnapshot, SNAPSHOT_PATH, writeSnapshot } from './reference.js';
-import { isEquityRow } from './normalize.js';
-import { describeSource, fetchHoldings, fetchRaw } from './sources.js';
+import { loadSnapshot } from './reference.js';
+import { refreshReferenceSnapshot } from './hydrate.js';
+import { describeSource, fetchHoldings } from './sources.js';
 import { importPdf, updateFunds } from './fund-update.js';
 import { alertMarkdown, checkRebalances, loadSnapshotOf, rebalanceDetail } from './rebalances.js';
 import { updateBacktestData } from './backtest-data.js';
@@ -200,37 +200,15 @@ async function cmdCompute(args) {
 // de catalog.yaml (à lancer depuis un ordinateur où iShares répond, pas depuis le
 // serveur), soit à partir de fichiers de positions téléchargés à la main.
 async function cmdReference(files) {
-  const { reference } = loadCatalog();
-  const specs = files.length
-    ? files.map((f) => ({ type: 'file', filename: path.basename(f), data: fs.readFileSync(f), label: path.basename(f) }))
-    : reference;
-  const rows = [];
-  const sources = [];
-  for (const spec of specs) {
-    try {
-      // Lignes brutes plutôt que cleanHoldings : les petites positions affichées
-      // à « 0,00 % » sont gardées, seul compte leur pays / secteur.
-      const raw = await fetchRaw(spec);
-      const byClass = raw.some((r) => isEquityRow(r, true));
-      const equities = raw.filter((r) => isEquityRow(r, byClass));
-      if (!equities.length) throw new Error('aucune ligne action');
-      const withCountry = equities.filter((h) => h.country).length;
-      console.log(`  ✓ ${describeSource(spec)} : ${equities.length} titres (${withCountry} avec pays)`);
-      rows.push(...equities);
-      sources.push(describeSource(spec));
-    } catch (e) {
-      console.log(`  ✗ ${e.message.split('\n').at(-1).replace(/^- /, '')}`);
-    }
-  }
-  if (!sources.length) {
+  const res = await refreshReferenceSnapshot({ files, log: console.log });
+  if (!res.ok) {
     const previous = loadSnapshot();
     throw new Error(
-      'Aucune référence téléchargée : copie intégrée inchangée' +
+      'Aucune référence téléchargée : copie locale inchangée' +
         (previous ? ` (celle du ${previous.generatedAt.slice(0, 10)}, ${previous.rows.length} lignes).` : '.'),
     );
   }
-  const { file, rows: count } = writeSnapshot(rows, sources);
-  console.log(`Copie intégrée réécrite : ${count} sociétés → ${path.relative(process.cwd(), file) || SNAPSHOT_PATH}`);
+  console.log(`Copie locale réécrite : ${res.rows} sociétés → ${res.file}`);
 }
 
 // Fonds actifs : cherche les rapports mensuels parus, les lit et les enregistre.

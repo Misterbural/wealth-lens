@@ -19,39 +19,55 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import YAML from 'yaml';
 
 import { countryCode } from './countries.js';
-
-const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import { defaultDataDir, PROJECT_ROOT } from './data-dir.js';
 
 const MIN_WEIGHT = 0.05; // % : plancher d'une ligne estimée (elle est détenue, donc > 0)
 
-const resolvePath = (p) => (path.isAbsolute(p) ? p : path.join(PROJECT_ROOT, p));
-
-/** Rapports enregistrés dans un dossier (fichiers AAAA-MM-JJ.yaml), du plus ancien au plus récent. */
-export function reportFiles(dir) {
-  const full = resolvePath(dir);
-  if (!fs.existsSync(full)) return [];
-  return fs
-    .readdirSync(full)
-    .filter((f) => /^\d{4}-\d{2}-\d{2}\.ya?ml$/.test(f))
-    .sort()
-    .map((f) => path.join(full, f));
+/** Target directory inside runtime WEALTH_LENS_DATA_DIR for storing hydrated active-fund YAML reports. */
+export function targetReportDir(p, dataDir = defaultDataDir()) {
+  if (path.isAbsolute(p)) return p;
+  const rel = String(p).replace(/^\.?\//, '');
+  if (rel.startsWith('data/')) return path.join(dataDir, rel.slice('data/'.length));
+  return path.join(dataDir, rel);
 }
 
-export const latestReportFile = (dir) => reportFiles(dir).at(-1) || null;
+function candidateReportPaths(p, dataDir = defaultDataDir()) {
+  if (path.isAbsolute(p)) return [p];
+  const rel = String(p).replace(/^\.?\//, '');
+  const list = [];
+  if (dataDir) list.push(targetReportDir(rel, dataDir));
+  list.push(path.join(PROJECT_ROOT, rel));
+  return [...new Set(list)];
+}
+
+/** Rapports enregistrés dans un dossier (fichiers AAAA-MM-JJ.yaml), du plus ancien au plus récent. */
+export function reportFiles(dir, { dataDir = defaultDataDir() } = {}) {
+  const byName = new Map();
+  // Read bundled/legacy fallback first so runtime dataDir wins on filename collision.
+  for (const full of candidateReportPaths(dir, dataDir).reverse()) {
+    if (!fs.existsSync(full) || !fs.statSync(full).isDirectory()) continue;
+    for (const f of fs.readdirSync(full)) {
+      if (/^\d{4}-\d{2}-\d{2}\.ya?ml$/.test(f)) byName.set(f, path.join(full, f));
+    }
+  }
+  return [...byName.keys()].sort().map((f) => byName.get(f));
+}
+
+export const latestReportFile = (dir, opts) => reportFiles(dir, opts).at(-1) || null;
 
 /** Rapport d'un fichier, ou le plus récent d'un dossier. */
-export function loadReport(fileOrDir) {
-  let full = resolvePath(fileOrDir);
-  if (fs.statSync(full).isDirectory()) {
-    full = latestReportFile(full);
-    if (!full) throw new Error(`aucun rapport dans ${fileOrDir}`);
+export function loadReport(fileOrDir, { dataDir = defaultDataDir() } = {}) {
+  for (const full of candidateReportPaths(fileOrDir, dataDir)) {
+    if (!fs.existsSync(full)) continue;
+    if (fs.statSync(full).isFile()) return YAML.parse(fs.readFileSync(full, 'utf8'));
   }
-  return YAML.parse(fs.readFileSync(full, 'utf8'));
+  const latest = latestReportFile(fileOrDir, { dataDir });
+  if (!latest) throw new Error(`aucun rapport dans ${fileOrDir}`);
+  return YAML.parse(fs.readFileSync(latest, 'utf8'));
 }
 
 const codeOf = (country) => countryCode(country) || String(country ?? '').trim().toLowerCase();

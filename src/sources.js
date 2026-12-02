@@ -111,16 +111,16 @@ async function fetchNasdaq(symbol, now = new Date()) {
 
 // ------------------------------------------------------------------ dispatch
 
-export function describeSource(spec) {
+export function describeSource(spec, opts = {}) {
   if (spec.label) return spec.label;
   if (spec.type === 'msci') return `MSCI – code ${spec.index_code}`;
   if (spec.type === 'nasdaq') return `Nasdaq Global Indexes – ${spec.symbol}`;
   if (spec.type === 'http') return new URL(spec.url).host;
-  if (spec.type === 'report') return describeReport(loadReport(spec.dir || spec.file));
+  if (spec.type === 'report') return describeReport(loadReport(spec.dir || spec.file, opts));
   return spec.type;
 }
 
-export async function fetchRaw(spec) {
+export async function fetchRaw(spec, opts = {}) {
   switch (spec.type) {
     case 'msci':
       if (!spec.index_code) throw new SourceError('Code MSCI non renseigné (champ index_code dans catalog.yaml).');
@@ -138,7 +138,7 @@ export async function fetchRaw(spec) {
       }
     case 'report':
       try {
-        return holdingsFromReport(loadReport(spec.dir || spec.file));
+        return holdingsFromReport(loadReport(spec.dir || spec.file, opts));
       } catch (e) {
         throw new SourceError(`Rapport illisible (${spec.dir || spec.file}) : ${e.message}`);
       }
@@ -148,13 +148,13 @@ export async function fetchRaw(spec) {
 }
 
 /** Essaie les sources dans l'ordre ; renvoie la première exploitable et les erreurs rencontrées. */
-export async function fetchHoldings(sources) {
+export async function fetchHoldings(sources, opts = {}) {
   const errors = [];
   for (const spec of sources) {
     let label;
     try {
-      label = describeSource(spec);
-      const { holdings, stats } = cleanHoldings(await fetchRaw(spec));
+      label = describeSource(spec, opts);
+      const { holdings, stats } = cleanHoldings(await fetchRaw(spec, opts));
       return {
         holdings,
         stats,
@@ -178,12 +178,12 @@ export async function fetchHoldings(sources) {
 const cache = new Map();
 const CACHE_TTL_MS = 13 * 3_600_000;
 
-export async function fetchHoldingsCached(sources) {
-  if (sources.some((s) => s.type === 'file')) return fetchHoldings(sources);
-  const key = JSON.stringify(sources);
+export async function fetchHoldingsCached(sources, opts = {}) {
+  if (sources.some((s) => s.type === 'file')) return fetchHoldings(sources, opts);
+  const key = JSON.stringify([sources, opts.dataDir || '']);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
-  const value = await fetchHoldings(sources);
+  const value = await fetchHoldings(sources, opts);
   cache.set(key, { at: Date.now(), value });
   return value;
 }

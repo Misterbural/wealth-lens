@@ -1,6 +1,6 @@
-// Séries quotidiennes du backtest (/backtest) : niveaux de clôture en euros depuis 1999,
-// enregistrés dans data/backtest/<id>.json et mis à jour chaque semaine par GitHub Actions
-// (.github/workflows/backtest-data.yml : le VPS et la page ne téléchargent rien).
+// Séries quotidiennes du backtest : niveaux de clôture en euros depuis 1999,
+// importés automatiquement au premier démarrage dans WEALTH_LENS_DATA_DIR/backtest/
+// et mis à jour chaque semaine par le scheduler Node (ou `node src/cli.js backtest-data`).
 //
 // Sources :
 // - indices MSCI : niveaux « net » (dividendes nets réinvestis) en euros, outil public MSCI
@@ -16,9 +16,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { PROJECT_ROOT } from './sources.js';
+import { defaultBacktestDir, PROJECT_ROOT } from './data-dir.js';
 
-export const BACKTEST_DIR = process.env.BACKTEST_DATA_DIR || path.join(PROJECT_ROOT, 'data', 'backtest');
+export const BACKTEST_DIR = defaultBacktestDir();
 export const FIRST_DATE = '1998-12-31';
 
 const MSCI_URL = 'https://app2.msci.com/products/service/index/indexmaster/getLevelDataForGraph';
@@ -182,13 +182,80 @@ async function eurRate(from) {
   return [...eonia.filter((r) => r.date < switchDate), ...estr].map((r) => ({ date: r.date, level: r.value }));
 }
 
-export const filePath = (id, dir = BACKTEST_DIR) => path.join(dir, `${id}.json`);
+export const filePath = (id, dir = defaultBacktestDir()) => path.join(dir, `${id}.json`);
 
-export function readSeries(id, dir = BACKTEST_DIR) {
+export function readSeries(id, dir = defaultBacktestDir()) {
   try {
     return JSON.parse(fs.readFileSync(filePath(id, dir), 'utf8'));
   } catch {
     return null;
+  }
+}
+
+/**
+ * Derive monthly end-of-month MSCI World net levels (from `startMonth` onward)
+ * directly from the locally downloaded daily `msci_world` series so no MSCI
+ * dataset ever needs to be bundled inside the Git repository.
+ */
+export function deriveMsciMonthly(series, { startMonth = '2000-12' } = {}) {
+  const dates = series?.dates;
+  const levels = series?.levels;
+  if (!Array.isArray(dates) || !Array.isArray(levels) || !dates.length) return null;
+  const byMonth = new Map();
+  for (let i = 0; i < dates.length; i++) {
+    const d = String(dates[i] || '');
+    const v = Number(levels[i]);
+    if (d.length < 7 || !Number.isFinite(v) || v <= 0) continue;
+    const ym = d.slice(0, 7);
+    if (ym < startMonth) continue;
+    byMonth.set(ym, round(v, 2));
+  }
+  const months = [...byMonth.keys()].sort();
+  if (!months.length) return null;
+  return {
+    index: 'MSCI World',
+    variant: 'net (dividendes réinvestis)',
+    currency: 'EUR',
+    source: 'MSCI, niveaux de fin de mois dérivés de la série quotidienne locale (code 990100)',
+    start: months[0],
+    end: months[months.length - 1],
+    levels: months.map((m) => byMonth.get(m)),
+  };
+}
+
+/** Read locally derived monthly MSCI World levels (falls back to on-the-fly derivation or manual data/ override). */
+export function readMsciMonthly(dir = defaultBacktestDir()) {
+  if (dir) {
+    try {
+      const f = path.join(dir, 'msci-world-eur-net-monthly.json');
+      if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
+    } catch { /* fall through */ }
+    const daily = readSeries('msci_world', dir);
+    if (daily) {
+      const derived = deriveMsciMonthly(daily);
+      if (derived) return derived;
+    }
+  }
+  try {
+    const legacy = path.join(PROJECT_ROOT, 'data', 'msci-world-eur-net-monthly.json');
+    if (fs.existsSync(legacy)) return JSON.parse(fs.readFileSync(legacy, 'utf8'));
+  } catch { /* absent */ }
+  return null;
+}
+
+/** Returns true when the backtest directory contains a valid manifest, EUR rate, and at least one index series. */
+export function isBacktestHydrated(dir = defaultBacktestDir()) {
+  if (!dir) return false;
+  try {
+    const manifestPath = path.join(dir, 'index.json');
+    if (!fs.existsSync(manifestPath)) return false;
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const series = Array.isArray(manifest?.series) ? manifest.series : [];
+    const hasRate = series.some((s) => s.id === RATE.id) && fs.existsSync(filePath(RATE.id, dir));
+    const hasIndex = series.some((s) => s.kind !== 'rate' && fs.existsSync(filePath(s.id, dir)));
+    return hasRate && hasIndex;
+  } catch {
+    return false;
   }
 }
 
@@ -220,7 +287,7 @@ function toFile(spec, extra, points) {
  * Met à jour chaque série (complète la fin, ou télécharge tout la première fois).
  * Renvoie un résumé par série. `only` limite à certaines séries ; `full` retélécharge tout.
  */
-export async function updateBacktestData({ dir = BACKTEST_DIR, only = null, full = false, dryRun = false, log = console.error } = {}) {
+export async function updateBacktestData({ dir = defaultBacktestDir(), only = null, full = false, dryRun = false, log = console.error } = {}) {
   if (!dryRun) fs.mkdirSync(dir, { recursive: true });
   const results = [];
   for (const spec of [...SERIES, RATE]) {
@@ -270,14 +337,19 @@ export async function updateBacktestData({ dir = BACKTEST_DIR, only = null, full
   return results;
 }
 
-/** data/backtest/index.json : liste des séries disponibles (la page s'en sert pour ses menus). */
-export function writeManifest(dir = BACKTEST_DIR) {
+/** index.json : liste des séries disponibles (la page s'en sert pour ses menus) + msci-world-eur-net-monthly.json dérivé. */
+export function writeManifest(dir = defaultBacktestDir()) {
   const series = [];
   for (const spec of [...SERIES, RATE]) {
     const s = readSeries(spec.id, dir);
     if (!s?.dates?.length) continue;
     series.push({ id: s.id, label: s.label, kind: s.kind, variant: s.variant, source: s.source, first: s.dates[0], last: s.dates[s.dates.length - 1], updated: s.updated });
   }
+  fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'index.json'), `${JSON.stringify({ series }, null, 1)}\n`);
+  const monthly = deriveMsciMonthly(readSeries('msci_world', dir));
+  if (monthly) {
+    fs.writeFileSync(path.join(dir, 'msci-world-eur-net-monthly.json'), `${JSON.stringify(monthly)}\n`);
+  }
   return series;
 }

@@ -16,6 +16,7 @@ import { chromium } from 'playwright';
 
 import { createAppServer } from '../../src/server.js';
 import { demoCompute, demoData, demoQuotes, seedDemoBudget } from './demo-data.js';
+import { writeSyntheticBacktest } from '../helpers/synthetic-datasets.js';
 
 const SHOTS = process.env.SCREENSHOTS || '';
 const PHONE = { width: 412, height: 915 };
@@ -47,10 +48,11 @@ let demo;
 
 before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'app-browser-'));
+  writeSyntheticBacktest(path.join(dir, 'backtest'));
   demo = demoData();
   // Aucune requête vers l'extérieur : cours du jour fictifs, pas d'historique à compléter.
   // Composition calculée d'avance par le serveur : même réponse fictive que /api/compute ci-dessous.
-  server = createAppServer({ patrimoineDb: path.join(dir, 'p.db'), computeLens: async (body) => demoCompute(body), fetchQuotes: demoQuotes(demo.quotes), fetchHistory: async () => [], pushSend: async () => {}, mailSend: async () => {}, access: null, updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } } });
+  server = createAppServer({ patrimoineDb: path.join(dir, 'p.db'), dataDir: dir, computeLens: async (body) => demoCompute(body), fetchQuotes: demoQuotes(demo.quotes), fetchHistory: async () => [], pushSend: async () => {}, mailSend: async () => {}, access: null, updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } } });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
   const post = (url, body) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => {
@@ -2105,6 +2107,84 @@ test('Wealth Lens : In-app update banner, XSS-safe changelog modal, 1-click upda
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Wealth Lens : Backtest unhydrated state shows 1-click import UI and auto-renders once hydrated (Desktop & Mobile)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wealth-lens-bt-hyd-'));
+  const prevPeople = process.env.PATRIMOINE_PEOPLE;
+  delete process.env.PATRIMOINE_PEOPLE;
+  let imports = 0;
+  const btServer = createAppServer({
+    patrimoineDb: path.join(dir, 'bt.db'),
+    dataDir: dir,
+    updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } },
+    hydrateOptions: {
+      log: () => {},
+      backtestUpdater: async ({ dir: btDir }) => {
+        imports++;
+        writeSyntheticBacktest(btDir, { from: '2000-01-03', to: '2025-12-31' });
+        return [{ id: 'msci_world', status: 'ok', added: 500 }];
+      },
+    },
+  });
+  try {
+    await new Promise((r) => btServer.listen(0, '127.0.0.1', r));
+    const bBase = `http://127.0.0.1:${btServer.address().port}`;
+    const store = await btServer.patrimoineStore();
+    store.createPerson({ name: 'Alex' });
+
+    // 1. Desktop: Backtest initially shows clean import card -> 1-click import hydrates & renders KPIs!
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', locale: 'en-US' });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(e.message));
+      try {
+        await page.goto(`${bBase}/`);
+        await page.waitForSelector('#tabs [data-group="avenir"]', { state: 'visible', timeout: 10000 });
+        await page.click('#tabs [data-group="avenir"]');
+        await page.waitForSelector('#subtabs [data-tab="backtest"]', { state: 'visible', timeout: 10000 });
+        await page.click('#subtabs [data-tab="backtest"]');
+        await page.waitForSelector('#tab-backtest [data-bt-import]', { state: 'visible', timeout: 10000 });
+        assert.match(await page.locator('#tab-backtest').innerText(), /not imported yet/i);
+
+        // Trigger 1-click import -> auto-reloads and renders backtest summary KPIs.
+        await page.click('#tab-backtest [data-bt-import]');
+        await page.waitForSelector('#tab-backtest .bt-summary-kpis', { state: 'visible', timeout: 10000 });
+        assert.equal(imports, 1);
+        assert.deepEqual(errs, []);
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 2. Mobile: Backtest now loads hydrated data cleanly with zero overflow!
+    {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US' });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(e.message));
+      try {
+        await page.goto(`${bBase}/app`);
+        await page.waitForSelector('#nav [data-tab="avenir"]', { state: 'visible', timeout: 10000 });
+        await page.click('#nav [data-tab="avenir"]');
+        await page.waitForSelector('[data-av-sub="backtest"]', { state: 'visible', timeout: 10000 });
+        await page.click('[data-av-sub="backtest"]');
+        await page.waitForSelector('#bt-screen .bt-verdict', { state: 'visible', timeout: 10000 });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+        assert.deepEqual(errs, []);
+      } finally {
+        await ctx.close();
+      }
+    }
+  } finally {
+    if (prevPeople !== undefined) process.env.PATRIMOINE_PEOPLE = prevPeople;
+    await new Promise((r) => btServer.close(r));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 
 
 

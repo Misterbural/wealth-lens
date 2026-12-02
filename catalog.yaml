@@ -164,8 +164,8 @@ indices:
           slug: reporting-europe-mid-i-eur-c3-fr
 
 # Reference ETFs used only to enrich country and sector for sources that omit them
-# (MSCI, Nasdaq, Invesco, Slickcharts, Euronext). A compact offline copy is bundled in
-# data/reference-snapshot.json.gz and can be refreshed via `node src/cli.js reference`.
+# (MSCI, Nasdaq, Invesco, Slickcharts, Euronext). Hydrated locally on first boot into
+# WEALTH_LENS_DATA_DIR/reference-snapshot.json.gz (or manually via `node src/cli.js reference`).
 reference:
   - type: http
     label: iShares Core S&P Total U.S. Stock Market ETF (ITOT, daily holdings)

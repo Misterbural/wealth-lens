@@ -9,6 +9,7 @@ import test from 'node:test';
 import { dueLensSlot, lensKeys, lensSignature, openLens } from '../src/lens-cache.js';
 import { createAppServer } from '../src/server.js';
 import { buildModel, exposure } from '../src/target.js';
+import { writeSyntheticActiveFunds } from './helpers/synthetic-datasets.js';
 
 const line = (indexKey, value, extra = {}) => ({ label: indexKey, assetClass: 'Actions', indexKey, value, ...extra });
 
@@ -137,7 +138,8 @@ function request(port, method, url, body) {
 
 test('API : composition des fonds Indépendance AM calculée d’avance (rapport mensuel le plus récent)', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lens-api-'));
-  const server = createAppServer({ patrimoineDb: path.join(dir, 'p.db') });
+  const { asOf } = writeSyntheticActiveFunds(dir);
+  const server = createAppServer({ patrimoineDb: path.join(dir, 'p.db'), dataDir: dir });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   try {
@@ -150,8 +152,8 @@ test('API : composition des fonds Indépendance AM calculée d’avance (rapport
     assert.equal(r.fresh, true);
     assert.deepEqual(r.result.positions.map((p) => p.key).sort(), ['independance_europe_mid', 'independance_europe_small']);
     assert.ok(r.result.rows.length > 50);
-    const latest = (fund) => fs.readdirSync(path.join('data/active-funds', fund)).filter((f) => f.endsWith('.yaml')).sort().at(-1).slice(0, 10).split('-').reverse().join('/');
-    for (const s of r.result.sources) assert.match(s.sourceLabel, new RegExp(latest(s.label.endsWith('Small') ? 'independance-europe-small' : 'independance-europe-mid')));
+    const expectedFrDate = asOf.split('-').reverse().join('/');
+    for (const s of r.result.sources) assert.match(s.sourceLabel, new RegExp(expectedFrDate));
     assert.ok(fs.existsSync(path.join(dir, 'composition-cache.json')));
     // Même exposition que le calcul complet de /api/compute, pour d'autres montants.
     const full = JSON.parse((await request(port, 'POST', '/api/compute', { mode: 'amount', positions: [

@@ -35,8 +35,10 @@ import { createMcpHandler } from './patrimoine-mcp.js';
 import { mcpWriteConfigFromEnv, openMcpStore, WRITE_SCOPES } from './patrimoine-mcp-write.js';
 import { openCustomLogos } from './custom-logos.js';
 import { parseHistoryCurveText } from './history-import.js';
-import { BACKTEST_DIR, updateBacktestData } from './backtest-data.js';
-import { updateFunds } from './fund-update.js';
+import { readMsciMonthly } from './backtest-data.js';
+import { defaultBacktestDir } from './data-dir.js';
+import { createHydrator } from './hydrate.js';
+import { loadSnapshot } from './reference.js';
 import { authConfigFromEnv, clientIp, openAuth, safeNextPath } from './auth.js';
 import { authorizationServerMetadata, openOAuthMcp, protectedResourceMetadata, publicOrigin } from './oauth-mcp.js';
 import { openUpdates, readPackageVersion } from './updates.js';
@@ -105,7 +107,6 @@ const STATIC = {
   '/patrimoine-goals.js': ['src/patrimoine-goals.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-indicators.js': ['src/patrimoine-indicators.js', 'text/javascript; charset=utf-8'],
   '/brand-logos.js': ['src/brand-logos.js', 'text/javascript; charset=utf-8'],
-  '/data/msci-world-eur-net-monthly.json': ['data/msci-world-eur-net-monthly.json', 'application/json; charset=utf-8'],
   '/data/sp500-eur-tr-monthly-1971-2000.json': ['data/sp500-eur-tr-monthly-1971-2000.json', 'application/json; charset=utf-8'],
   '/backtest-engine.js': ['src/backtest-engine.js', 'text/javascript; charset=utf-8'],
   '/vendor/chart.js': ['node_modules/chart.js/dist/chart.umd.min.js', 'text/javascript; charset=utf-8'],
@@ -268,7 +269,7 @@ function resolveEntry(indices, p) {
   return entry;
 }
 
-async function apiCompute(body) {
+async function apiCompute(body, { snapshotFile = null, dataDir = null } = {}) {
   const { indices, reference } = loadCatalog();
   const entries = [];
   const values = {};
@@ -298,7 +299,8 @@ async function apiCompute(body) {
     const entry = resolveEntry(indices, c);
     if (!(values[entry.key] > 0)) candidates.push(entry);
   }
-  return { ...(await analyze(entries, amounts, reference, { benchmark, candidates })), warning };
+  const snapshot = snapshotFile ? (loadSnapshot(snapshotFile) || loadSnapshot()) : loadSnapshot();
+  return { ...(await analyze(entries, amounts, reference, { benchmark, candidates, snapshot, ...(dataDir && { dataDir }) })), warning };
 }
 
 async function apiPatrimoine(req, url, getStore, options) {
@@ -718,6 +720,7 @@ export function createAppServer({
   authNow,
   publicHosts = PUBLIC_HOSTS,
   updatesOptions = null,
+  hydrateOptions = null,
 } = {}) {
   const accessVerifier = access ? createAccessVerifier({ ...access, ...(accessFetch && { fetch: accessFetch }) }) : null;
   const activePublicHosts = Array.isArray(publicHosts) ? publicHosts : PUBLIC_HOSTS;
@@ -727,6 +730,14 @@ export function createAppServer({
     : process.env.WEALTH_LENS_DATA_DIR || (dbFile === ':memory:' ? null : path.dirname(dbFile));
   const customLogos = openCustomLogos(runtimeDir);
   const runtimeBacktestDir = runtimeDir ? path.join(runtimeDir, 'backtest') : null;
+  const runtimeSnapshotPath = runtimeDir ? path.join(runtimeDir, 'reference-snapshot.json.gz') : null;
+  const hydrator = createHydrator({
+    dataDir: runtimeDir,
+    backtestDir: runtimeBacktestDir,
+    snapshotPath: runtimeSnapshotPath,
+    ...(hydrateOptions || {}),
+  });
+  const computeForServer = (body) => apiCompute(body, { snapshotFile: runtimeSnapshotPath, dataDir: runtimeDir });
   const serverBootId = updatesOptions?.bootId || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const serverVersion = String(updatesOptions?.currentVersion || process.env.WEALTH_LENS_VERSION || readPackageVersion()).trim().replace(/^v/i, '');
 
@@ -837,7 +848,7 @@ export function createAppServer({
   }));
   let lensPromise = null;
   const getLens = () => (lensPromise ||= getStore().then((store) => openLens(store, {
-    compute: computeLens || ((body) => apiCompute({ mode: 'amount', ...body })),
+    compute: computeLens || ((body) => computeForServer({ mode: 'amount', ...body })),
     file: lensFile !== undefined ? lensFile : runtimeDir ? path.join(runtimeDir, 'composition-cache.json') : null,
   })).catch((e) => {
     lensPromise = null;
@@ -866,7 +877,7 @@ export function createAppServer({
     getBank,
     getMcpStore,
     refresh: async (id, opts) => refreshPrices(await getStore(), id, { ...(fetchQuotes && { fetchQuotes }), ifStale: opts?.ifStale !== false }),
-    compute: apiCompute,
+    compute: computeForServer,
   });
 
   const server = http.createServer(async (req, res) => {
@@ -1054,13 +1065,31 @@ export function createAppServer({
         const p = url.searchParams.get('p');
         return send(res, 302, '', 'text/plain; charset=utf-8', { Location: `/${p ? `?p=${encodeURIComponent(p)}` : ''}` });
       }
-      // Dynamic backtest JSONs: check runtime data dir first (scheduler-updated), fall back to bundled data/backtest/.
+      // Dynamic backtest JSONs & derived monthly MSCI World (stored in runtime WEALTH_LENS_DATA_DIR/backtest/).
+      if (req.method === 'GET' && url.pathname === '/api/backtest/status') {
+        return send(res, 200, hydrator.status().backtest);
+      }
+      if (req.method === 'POST' && url.pathname === '/api/backtest/refresh') {
+        const body = await readJson(req);
+        const task = hydrator.hydrateBacktest({ force: body.force !== false });
+        if (body.wait === true) await task;
+        return send(res, 200, hydrator.status().backtest);
+      }
+      if (req.method === 'GET' && url.pathname === '/data/msci-world-eur-net-monthly.json') {
+        const monthly = readMsciMonthly(runtimeBacktestDir) || readMsciMonthly(defaultBacktestDir());
+        if (monthly) return send(res, 200, monthly, 'application/json; charset=utf-8', { 'Cache-Control': 'no-cache' });
+        return send(res, 404, { error: 'Historical MSCI monthly series not imported yet' });
+      }
       if (req.method === 'GET' && /^\/data\/backtest\/([a-z0-9_]+\.json)$/.test(url.pathname)) {
         const file = url.pathname.slice('/data/backtest/'.length);
-        const rt = runtimeBacktestDir ? path.join(runtimeBacktestDir, file) : null;
-        if (rt && fs.existsSync(rt)) return sendStaticFile(req, res, rt, 'application/json; charset=utf-8');
-        const bundled = path.join(BACKTEST_DIR, file);
-        if (fs.existsSync(bundled)) return sendStaticFile(req, res, bundled, 'application/json; charset=utf-8');
+        const candidates = [
+          runtimeBacktestDir && path.join(runtimeBacktestDir, file),
+          path.join(defaultBacktestDir(), file),
+          path.join(PROJECT_ROOT, 'data', 'backtest', file),
+        ].filter(Boolean);
+        for (const p of candidates) {
+          if (fs.existsSync(p)) return sendStaticFile(req, res, p, 'application/json; charset=utf-8');
+        }
         return send(res, 404, { error: 'Not found' });
       }
       // Custom uploaded broker logos.
@@ -1109,7 +1138,7 @@ export function createAppServer({
         if (body.op === 'check') return send(res, 200, await reb.checkAll({ onlyKey: body.key || null }));
         throw new Error('Unknown rebalances operation.');
       }
-      if (req.method === 'POST' && url.pathname === '/api/compute') return send(res, 200, await apiCompute(await readJson(req)));
+      if (req.method === 'POST' && url.pathname === '/api/compute') return send(res, 200, await computeForServer(await readJson(req)));
       if (req.method === 'GET' && url.pathname === '/api/widget') {
         try {
           return send(res, 200, await (await getToday()).widget(req.headers['x-widget-key']));
@@ -1160,6 +1189,7 @@ export function createAppServer({
   server.patrimoineToday = getToday;
   server.patrimoineLens = getLens;
   server.runtimeBacktestDir = runtimeBacktestDir;
+  server.hydrator = hydrator;
   return server;
 }
 
@@ -1185,27 +1215,6 @@ export function startLensSchedule(getLens, { log = console.log } = {}) {
   return setInterval(tick, 5 * 60_000).unref();
 }
 
-function makeBacktestRefresher(runtimeBacktestDir) {
-  if (!runtimeBacktestDir) return null;
-  return async () => {
-    if (!fs.existsSync(runtimeBacktestDir) && fs.existsSync(BACKTEST_DIR)) {
-      fs.mkdirSync(runtimeBacktestDir, { recursive: true });
-      for (const f of fs.readdirSync(BACKTEST_DIR)) {
-        if (f.endsWith('.json')) fs.copyFileSync(path.join(BACKTEST_DIR, f), path.join(runtimeBacktestDir, f));
-      }
-    }
-    const res = await updateBacktestData({ dir: runtimeBacktestDir, log: () => {} });
-    return res.reduce((s, r) => s + (r.added || 0), 0);
-  };
-}
-
-function makeActiveFundsRefresher() {
-  return async () => {
-    const res = await updateFunds({ dryRun: false });
-    return res.filter((r) => r.file).length;
-  };
-}
-
 function main() {
   const port = Number(process.env.PORT || 3000);
   const host = process.env.HOST || '127.0.0.1';
@@ -1219,7 +1228,13 @@ function main() {
   }
   const server = createAppServer();
   const schedFlag = process.env.WEALTH_LENS_SCHEDULER ?? process.env.PATRIMOINE_SCHEDULER;
+  const autoHydrate = String(process.env.WEALTH_LENS_AUTO_HYDRATE ?? 'true').trim().toLowerCase() !== 'false';
   if (schedFlag !== 'off') {
+    if (autoHydrate) {
+      setTimeout(() => {
+        server.hydrator.hydrateAll({ force: false }).catch(() => {});
+      }, 1_500).unref();
+    }
     startScheduler(server.patrimoineStore, {
       getAlerts: server.patrimoineAlerts,
       notify: server.notify,
@@ -1229,8 +1244,8 @@ function main() {
       getRebalances: server.patrimoineRebalances,
       getUpdates: server.patrimoineUpdates,
       getPush: server.patrimoinePush,
-      refreshBacktest: makeBacktestRefresher(server.runtimeBacktestDir),
-      refreshActiveFunds: makeActiveFundsRefresher(),
+      refreshBacktest: async () => (await server.hydrator.hydrateBacktest({ force: true }))?.added || 0,
+      refreshActiveFunds: async () => (await server.hydrator.hydrateActiveFunds({ force: true }))?.count || 0,
     });
     startLensSchedule(server.patrimoineLens);
   }

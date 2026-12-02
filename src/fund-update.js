@@ -26,12 +26,13 @@ import YAML from 'yaml';
 
 import { loadCatalog } from './catalog.js';
 import { countryCode } from './countries.js';
+import { defaultDataDir, defaultSnapshotPath, PROJECT_ROOT } from './data-dir.js';
 import { parseFundReport } from './fund-report-pdf.js';
 import { companyKey } from './normalize.js';
 import { loadSnapshot } from './reference.js';
-import { latestReportFile } from './report.js';
+import { latestReportFile, targetReportDir } from './report.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = PROJECT_ROOT;
 export const COMPANIES_PATH = path.join(ROOT, 'data', 'active-funds', 'companies.yaml');
 
 const HEADERS = {
@@ -234,16 +235,31 @@ export function activeFunds(catalog = loadCatalog()) {
     .filter((f) => f.spec);
 }
 
+/** Returns true when every active fund in catalog.yaml has at least one YAML report available locally. */
+export function hasAnyActiveFundReports({ dataDir = defaultDataDir(), catalog = loadCatalog() } = {}) {
+  const funds = activeFunds(catalog);
+  if (!funds.length) return true;
+  return funds.every(({ spec }) => Boolean(latestReportFile(spec.dir, { dataDir })));
+}
+
 /**
  * Cherche, lit et enregistre les nouveaux rapports de chaque fonds actif.
  * Renvoie [{ fund, asOf, url, file, review, error }].
  */
-export async function updateFunds({ dryRun = false, since = null, today = new Date(), log = console.error } = {}) {
+export async function updateFunds({
+  dryRun = false,
+  since = null,
+  today = new Date(),
+  log = console.error,
+  dataDir = defaultDataDir(),
+  snapshotFile = defaultSnapshotPath(),
+} = {}) {
   const companies = loadCompanies();
+  const snapshot = loadSnapshot(snapshotFile);
   const results = [];
   for (const { entry, spec } of activeFunds()) {
-    const dir = path.join(ROOT, spec.dir);
-    const latest = latestReportFile(dir);
+    const dir = targetReportDir(spec.dir, dataDir);
+    const latest = latestReportFile(spec.dir, { dataDir });
     // --since : fait comme si le dernier rapport enregistré datait de ce jour (essai à blanc).
     const latestAsOf = since || (latest ? path.basename(latest, '.yaml') : null);
     log(`${entry.label} : dernier rapport enregistré ${latestAsOf || 'aucun'}`);
@@ -258,9 +274,9 @@ export async function updateFunds({ dryRun = false, since = null, today = new Da
     for (const { asOf, url } of reports) {
       try {
         const parsed = await parseFundReport(await download(url));
-        const { report, review } = buildReport(parsed, { label: entry.label, asOf, url, companies });
+        const { report, review } = buildReport(parsed, { label: entry.label, asOf, url, companies, snapshot });
         const file = dryRun ? null : writeReport(dir, report);
-        log(`  ${asOf} : ${parsed.count} sociétés${parsed.unnamed ? ` (+${parsed.unnamed} sans nom dans le PDF)` : ''}, ${parsed.top.length} poids publiés${parsed.countries ? '' : ', répartition par pays illisible'} → ${file ? path.relative(ROOT, file) : '(non écrit)'}`);
+        log(`  ${asOf} : ${parsed.count} sociétés${parsed.unnamed ? ` (+${parsed.unnamed} sans nom dans le PDF)` : ''}, ${parsed.top.length} poids publiés${parsed.countries ? '' : ', répartition par pays illisible'} → ${file || '(non écrit)'}`);
         results.push({ fund: entry.label, asOf, url, file, review, countries: Boolean(parsed.countries) });
       } catch (e) {
         log(`  ${asOf} : échec (${e.message})`);
@@ -272,13 +288,23 @@ export async function updateFunds({ dryRun = false, since = null, today = new Da
 }
 
 /** Fichier PDF téléchargé à la main : même traitement qu'un rapport trouvé en ligne. */
-export async function importPdf(key, file, { url = null, asOf = null, dryRun = false } = {}) {
+export async function importPdf(
+  key,
+  file,
+  { url = null, asOf = null, dryRun = false, dataDir = defaultDataDir(), snapshotFile = defaultSnapshotPath() } = {},
+) {
   const fund = activeFunds().find((f) => f.entry.key === key);
   if (!fund) throw new Error(`Fonds actif inconnu : ${key}`);
   const date = asOf || dateFromUrl(`/${path.basename(url || file)}`, fund.spec.discovery.slug);
   if (!date) throw new Error('Date du rapport introuvable dans le nom du fichier : précisez --date AAAA-MM-JJ.');
   const parsed = await parseFundReport(fs.readFileSync(file));
-  const { report, review } = buildReport(parsed, { label: fund.entry.label, asOf: date, url: url || path.basename(file), companies: loadCompanies() });
-  return { report, review, file: dryRun ? null : writeReport(path.join(ROOT, fund.spec.dir), report) };
+  const { report, review } = buildReport(parsed, {
+    label: fund.entry.label,
+    asOf: date,
+    url: url || path.basename(file),
+    companies: loadCompanies(),
+    snapshot: loadSnapshot(snapshotFile),
+  });
+  return { report, review, file: dryRun ? null : writeReport(targetReportDir(fund.spec.dir, dataDir), report) };
 }
 

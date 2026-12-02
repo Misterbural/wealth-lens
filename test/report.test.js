@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
+
+import { writeSyntheticActiveFunds } from './helpers/synthetic-datasets.js';
 
 const { analyze } = await import('../src/analyze.js');
 const { loadCatalog } = await import('../src/catalog.js');
@@ -49,38 +54,50 @@ test('rapport : la répartition par pays publiée guide l’estimation', () => {
 });
 
 for (const key of ['independance_europe_small', 'independance_europe_mid']) {
-  test(`catalogue : ${key} se charge sans réseau et respecte le rapport`, async () => {
-    const entry = loadCatalog().indices[key];
-    assert.equal(entry.kind, 'active');
-    const report = loadReport(entry.sources[0].dir);
-    const fund = await fetchHoldings(entry.sources);
-    assert.equal(fund.exact, false);
-    assert.equal(fund.estimated, true);
-    assert.equal(fund.holdings.length, report.holdings.length);
-    // Ligne de liquidités seulement si le fonds n'est pas investi à 100 % ce mois-ci.
-    const cash = Number(report.invested_pct ?? 100) < 100 ? ['Liquidités'] : [];
-    assert.deepEqual(fund.stats.droppedExamples, cash);
-    const published = report.holdings.filter((h) => h.weight != null);
-    const cap = Math.min(...published.map((h) => h.weight));
-    for (const h of fund.holdings) {
-      assert.ok(h.country && h.sector, `${h.name} : pays et secteur renseignés`);
-      if (h.estimated) assert.ok(h.weight * report.invested_pct <= cap + 1e-9, `${h.name} sous la 10e ligne`);
+  test(`catalogue : ${key} se charge depuis WEALTH_LENS_DATA_DIR sans réseau et respecte le rapport`, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-report-'));
+    try {
+      writeSyntheticActiveFunds(dir);
+      const entry = loadCatalog().indices[key];
+      assert.equal(entry.kind, 'active');
+      const report = loadReport(entry.sources[0].dir, { dataDir: dir });
+      const fund = await fetchHoldings(entry.sources, { dataDir: dir });
+      assert.equal(fund.exact, false);
+      assert.equal(fund.estimated, true);
+      assert.equal(fund.holdings.length, report.holdings.length);
+      // Ligne de liquidités seulement si le fonds n'est pas investi à 100 % ce mois-ci.
+      const cash = Number(report.invested_pct ?? 100) < 100 ? ['Liquidités'] : [];
+      assert.deepEqual(fund.stats.droppedExamples, cash);
+      const published = report.holdings.filter((h) => h.weight != null);
+      const cap = Math.min(...published.map((h) => h.weight));
+      for (const h of fund.holdings) {
+        assert.ok(h.country && h.sector, `${h.name} : pays et secteur renseignés`);
+        if (h.estimated) assert.ok(h.weight * report.invested_pct <= cap + 1e-9, `${h.name} sous la 10e ligne`);
+      }
+      // Les 10 premières lignes gardent leur poids publié (rapporté aux actions).
+      const top = fund.holdings.find((h) => h.name === published[0].name);
+      assert.ok(Math.abs(top.weight * report.invested_pct - published[0].weight) < 1e-9);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
-    // Les 10 premières lignes gardent leur poids publié (rapporté aux actions).
-    const top = fund.holdings.find((h) => h.name === published[0].name);
-    assert.ok(Math.abs(top.weight * report.invested_pct - published[0].weight) < 1e-9);
   });
 }
 
 test('analyse : deux fonds actifs, sociétés communes regroupées, sans référence', async () => {
-  const { indices } = loadCatalog();
-  const entries = [indices.independance_europe_small, indices.independance_europe_mid];
-  const r = await analyze(entries, { independance_europe_small: 6000, independance_europe_mid: 4000 }, [], { snapshot: null });
-  assert.ok(!r.byCountry.some((c) => c.label === 'Non renseigné'));
-  const caf = r.rows.find((x) => /CAF/.test(x.company));
-  assert.ok(caf.byPosition['Indépendance AM Europe Small'] > 0 && caf.byPosition['Indépendance AM Europe Mid'] > 0);
-  assert.equal(r.overlap.pairs.length, 1);
-  assert.equal(r.overlap.pairs[0].common, 37); // sociétés présentes dans les deux rapports
-  assert.ok(r.sources.every((s) => s.estimated));
-  assert.ok(r.compositions[0].holdings.some((h) => h.estimated));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-report-analyze-'));
+  try {
+    const { sharedCount } = writeSyntheticActiveFunds(dir);
+    const { indices } = loadCatalog();
+    const entries = [indices.independance_europe_small, indices.independance_europe_mid];
+    const r = await analyze(entries, { independance_europe_small: 6000, independance_europe_mid: 4000 }, [], { snapshot: null, dataDir: dir });
+    assert.ok(!r.byCountry.some((c) => c.label === 'Non renseigné'));
+    const shared = r.rows.find((x) => /Shared EuroCo 1$/i.test(x.company));
+    assert.ok(shared.byPosition['Indépendance AM Europe Small'] > 0 && shared.byPosition['Indépendance AM Europe Mid'] > 0);
+    assert.equal(r.overlap.pairs.length, 1);
+    assert.equal(r.overlap.pairs[0].common, sharedCount);
+    assert.ok(r.sources.every((s) => s.estimated));
+    assert.ok(r.compositions[0].holdings.some((h) => h.estimated));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

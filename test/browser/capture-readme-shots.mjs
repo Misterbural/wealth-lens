@@ -9,6 +9,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { createAppServer } from '../../src/server.js';
 import { demoCompute, demoData, demoQuotes, seedDemoRebalances } from './demo-data.js';
+import { writeSyntheticBacktest } from '../helpers/synthetic-datasets.js';
 
 const OUT_DIR = path.resolve(import.meta.dirname, '../../docs/screenshots');
 fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -160,13 +161,14 @@ async function settle(page, ms = 350) {
 }
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wealth-lens-shots-'));
+writeSyntheticBacktest(path.join(dir, 'backtest'));
 const dbPath = path.join(dir, 'demo.db');
 const demo = buildEnglishDemo();
 
 const prevPeople = process.env.PATRIMOINE_PEOPLE;
 delete process.env.PATRIMOINE_PEOPLE;
 
-const server = createAppServer({ patrimoineDb: dbPath, fetchQuotes: demoQuotes(demo.quotes), updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } } });
+const server = createAppServer({ patrimoineDb: dbPath, dataDir: dir, fetchQuotes: demoQuotes(demo.quotes), updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } } });
 let browser;
 
 try {

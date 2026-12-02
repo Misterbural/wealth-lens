@@ -309,7 +309,8 @@ Définissez `WEALTH_LENS_UPDATE_CHECK=false` pour une installation totalement ho
 | `WEALTH_LENS_AUTH` | *(non défini)* | Mettre `none` pour masquer l’avertissement si vous utilisez un SSO externe |
 | `WEALTH_LENS_DB` | `~/.local/share/wealth-lens/wealth-lens.db` | Chemin de la base SQLite (lit aussi `PATRIMOINE_DB` par compatibilité) |
 | `WEALTH_LENS_PEOPLE` | *(vide — 0 profil)* | Profils pré-créés optionnels (`id:Nom,id2:Nom 2` ; compat `PATRIMOINE_PEOPLE`) |
-| `WEALTH_LENS_DATA_DIR` | `<dossier-db>` | Dossier runtime des logos personnalisés et des séries de backtest mises à jour |
+| `WEALTH_LENS_DATA_DIR` | `<dossier-db>` | Dossier runtime persistant pour les données hydratées localement (séries de backtest, copie de référence, rapports de fonds actifs, logos personnalisés) |
+| `WEALTH_LENS_AUTO_HYDRATE` | `true` | Importe automatiquement au premier démarrage les séries de backtest, la copie de référence et les rapports de fonds actifs manquants (`false` en mode hors-ligne) |
 | `WEALTH_LENS_UPDATE_CHECK` | `true` | Vérifie les GitHub Releases (serveur et apps mobiles ; `false` pour désactiver) |
 | `WEALTH_LENS_SELF_UPDATE` | `true` | Active la mise à jour bare-metal en 1 clic (`git pull --ff-only`) depuis Réglages |
 | `WEALTH_LENS_UPDATE_WEBHOOK_URL` / `_TOKEN` | *(non défini)* | Webhook HTTP (Watchtower / Portainer / Coolify) pour la mise à jour Docker en 1 clic |

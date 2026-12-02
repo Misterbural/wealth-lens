@@ -168,15 +168,16 @@ Wealth Lens est utilisable directement sur mobile via `/app`, et fournit des **a
 - **Authentification intégrée & sécurité par défaut :** mot de passe maître optionnel (`scrypt`, anti-brute-force par IP, sessions persistantes `HttpOnly` 30 jours en SQLite avec révocation multi-appareils), serveur OAuth 2.1 + PKCE + DCR intégré pour `/mcp`, écoute `127.0.0.1` par défaut sauf `ALLOW_NON_LOOPBACK=true`, protection anti-DNS rebinding (`PUBLIC_HOSTS`), vérifications CSRF même origine, vérification JWT Cloudflare Access optionnelle (`CF_ACCESS_*`), assainissement des logos SVG personnalisés et stockage des données hors du dépôt Git.
 - **Planificateur intégré :** gère automatiquement les cours de clôture, les instantanés quotidiens de la courbe, les alertes de seuils, les bilans mensuels par email, la synchronisation bancaire DSP2, la veille quotidienne des rebalancements MSCI, la mise à jour hebdomadaire des séries de backtest, la mise à jour quotidienne des fonds actifs et la veille quotidienne de nouvelles versions (avec notification Push Web).
 - **Mises à jour en 1 clic & Changelog :** détecte les mises à jour serveur, interface web/PWA et application mobile avec bandeau discret et aperçu du changelog — mise à jour 1 clic en bare-metal (`git` + `systemd`), 1 clic en Docker via webhook (Watchtower / Portainer + images GHCR multi-arch), rechargement PWA 1 clic et téléchargement APK Android 1 clic.
+- **Aucune donnée propriétaire embarquée dans Git :** les jeux de données tiers (séries quotidiennes du backtest, copie pays/secteurs iShares, rapports mensuels des fonds actifs) ne sont **pas** redistribués dans le dépôt — votre instance auto-hébergée les importe et les met en cache localement dans `WEALTH_LENS_DATA_DIR` dès le premier démarrage (désactivable via `WEALTH_LENS_AUTO_HYDRATE=false`).
 - **Rétrocompatibilité :** les bases SQLite existantes, sauvegardes JSON, variables d’environnement `PATRIMOINE_*` et clés MCP `pdm_` issues d’anciennes installations restent lues sans migration manuelle.
 
 ### Développement & Tests
 
 ```bash
-# Lancer les tests unitaires et d'intégration (354 tests)
+# Lancer les tests unitaires et d'intégration (358 tests)
 npm test
 
-# Lancer les tests navigateur E2E Desktop & Mobile (23 tests)
+# Lancer les tests navigateur E2E Desktop & Mobile (24 tests)
 CHROME_PATH=/usr/bin/google-chrome npm run test:app
 
 # Générer un hash scrypt pour WEALTH_LENS_PASSWORD_HASH
@@ -188,6 +189,13 @@ CHROME_PATH=/usr/bin/google-chrome npm run screenshots
 
 ---
 
+## Mentions légales & Sources de données
+
+- **Licence MIT limitée au code source :** la [licence MIT](./LICENSE) s’applique exclusivement au code source et à la documentation de Wealth Lens — elle n’accorde **aucun droit** sur les données financières tierces, compositions d’indices, rapports d’émetteurs, cours, marques ou logos. Voir [NOTICE](./NOTICE) pour le détail.
+- **Projet personnel, non commercial et non affilié :** Wealth Lens est un projet open-source indépendant, destiné à un usage personnel auto-hébergé, **sans aucune affiliation ni validation** de la part de MSCI, S&P Dow Jones Indices, Nasdaq, BlackRock / iShares, Amundi, Vanguard, SPDR, Invesco, Euronext, Yahoo Finance, JustETF, CoinGecko, Hyperliquid, Indépendance AM, Enable Banking ou Cloudflare.
+- **Responsabilité de l’auto-hébergeur :** chaque utilisateur qui déploie Wealth Lens est seul responsable du respect des conditions générales d’utilisation des sources de données tierces qu’il choisit d’interroger.
+- **Absence de conseil financier :** les analyses, backtests, simulations Monte-Carlo et estimations fiscales sont fournis uniquement à titre informatif (« en l’état ») et ne constituent en aucun cas un conseil en investissement, fiscal ou juridique.
+
 ## Licence
 
-Distribué sous [licence MIT](./LICENSE).
+Distribué sous [licence MIT](./LICENSE) (code source uniquement — voir [NOTICE](./NOTICE)).

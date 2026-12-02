@@ -55,8 +55,9 @@ export async function analyze(
   entries,
   amounts,
   references = [],
-  { onProgress = () => {}, benchmark = null, snapshot = loadSnapshot(), candidates = [] } = {},
+  { onProgress = () => {}, benchmark = null, snapshot = loadSnapshot(), candidates = [], dataDir } = {},
 ) {
+  const fetchOpts = dataDir ? { dataDir } : {};
   const held = entries.filter((e) => amounts[e.key] > 0);
   if (!held.length) throw new Error('Renseignez un montant pour au moins un indice.');
   // Lignes envisagées (allocation cible) : composition téléchargée, montant nul.
@@ -67,7 +68,7 @@ export async function analyze(
     active.map(async (entry) => {
       onProgress(`Téléchargement : ${entry.label}`);
       try {
-        return { entry, fund: await fetchHoldingsCached(entry.sources) };
+        return { entry, fund: await fetchHoldingsCached(entry.sources, fetchOpts) };
       } catch (e) {
         e.message = `${entry.label} — ${e.message}`;
         throw e;
@@ -79,7 +80,7 @@ export async function analyze(
   if (benchmark) {
     onProgress(`Téléchargement de l'indice de comparaison : ${benchmark.label}`);
     try {
-      benchmarkFund = await fetchHoldingsCached(benchmark.sources);
+      benchmarkFund = await fetchHoldingsCached(benchmark.sources, fetchOpts);
     } catch (e) {
       e.message = `Indice de comparaison ${benchmark.label} — ${e.message}`;
       throw e;

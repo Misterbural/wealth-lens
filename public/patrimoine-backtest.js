@@ -125,8 +125,84 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
 
   async function getJson(url) {
     const r = await fetch(url, { credentials: 'same-origin' });
-    if (!r.ok) throw new Error(`Backtest data unavailable (${r.status})`);
+    if (!r.ok) {
+      const err = new Error(`Backtest data unavailable (${r.status})`);
+      err.status = r.status;
+      throw err;
+    }
     return r.json();
+  }
+
+  function stopPoll() {
+    if (local.pollTimer) {
+      clearTimeout(local.pollTimer);
+      local.pollTimer = null;
+    }
+  }
+
+  function schedulePoll() {
+    stopPoll();
+    local.pollTimer = setTimeout(async () => {
+      local.pollTimer = null;
+      try {
+        const r = await fetch('/api/backtest/status', { credentials: 'same-origin' });
+        if (!r.ok) return;
+        const st = await r.json();
+        local.hydrateStatus = st;
+        if (st.ready) {
+          local.hydrating = false;
+          local.error = null;
+          local.manifest = null;
+          local.rate = null;
+          local.series = {};
+          await loadData();
+          return;
+        }
+        if (st.loading) {
+          local.hydrating = true;
+          if (state.tab === 'backtest') {
+            render();
+            schedulePoll();
+          }
+        } else {
+          local.hydrating = false;
+          local.error = st.error || '__not_imported__';
+          if (state.tab === 'backtest') render();
+        }
+      } catch {
+        if (state.tab === 'backtest' && local.hydrating) schedulePoll();
+      }
+    }, 2000);
+  }
+
+  async function triggerImport() {
+    local.hydrating = true;
+    local.error = null;
+    render();
+    try {
+      const r = await fetch('/api/backtest/refresh', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force: true }),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const st = await r.json();
+      local.hydrateStatus = st;
+      if (st.ready) {
+        local.hydrating = false;
+        local.manifest = null;
+        local.rate = null;
+        local.series = {};
+        await loadData();
+        return;
+      }
+      schedulePoll();
+    } catch (e) {
+      local.hydrating = false;
+      local.error = e.message;
+      render();
+    }
   }
 
   async function loadData(needed = null) {
@@ -143,9 +219,29 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
             local.series[id] = await getJson(`/data/backtest/${id}.json`);
           }),
       );
+      local.hydrating = false;
       local.error = null;
+      stopPoll();
     } catch (e) {
-      local.error = e.message;
+      if (e.status === 404) {
+        try {
+          const r = await fetch('/api/backtest/status', { credentials: 'same-origin' });
+          const st = r.ok ? await r.json() : null;
+          local.hydrateStatus = st;
+          if (st?.loading) {
+            local.hydrating = true;
+            local.error = null;
+            schedulePoll();
+          } else {
+            local.hydrating = false;
+            local.error = st?.error || '__not_imported__';
+          }
+        } catch {
+          local.error = '__not_imported__';
+        }
+      } else {
+        local.error = e.message;
+      }
     } finally {
       local.loading = false;
     }
@@ -422,7 +518,7 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
     const el = document.querySelector('#tab-backtest');
     if (!el || !state.data) return;
     syncProfileDefaults(false);
-    if (!local.manifest && !local.error) loadData();
+    if (!local.manifest && !local.error && !local.hydrating) loadData();
 
     let res = null;
     let err = local.error;
@@ -447,7 +543,20 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
     const eqAmt = rawEquityBase();
 
     let resultsHtml = '';
-    if (err) {
+    if (local.hydrating) {
+      resultsHtml = `<div class="card" aria-busy="true">
+        <p style="margin:0 0 6px;font-weight:600">${esc(tr('Importing historical market series…', 'Import des séries historiques en cours…'))}</p>
+        <p class="muted small" style="margin:0">${esc(tr('First launch downloads daily index series (~20–30 s) into your local data directory. This view updates automatically once ready.', 'Le premier démarrage télécharge les séries quotidiennes d’indices (~20–30 s) dans votre dossier local. Cette vue s’actualisera automatiquement.'))}</p>
+      </div>`;
+    } else if (err === '__not_imported__' || (err && !local.manifest)) {
+      const detail = err && err !== '__not_imported__' ? `<p class="muted small" style="margin:6px 0 0">${esc(err)}</p>` : '';
+      resultsHtml = `<div class="card">
+        <p style="margin:0 0 6px;font-weight:600">${esc(tr('Historical backtest series not imported yet', 'Séries historiques du backtest non importées'))}</p>
+        <p class="muted small" style="margin:0 0 12px">${esc(tr('Wealth Lens fetches historical index series directly onto your server on first launch instead of bundling third-party datasets.', 'Wealth Lens télécharge les séries historiques directement sur votre serveur au démarrage plutôt que d’embarquer des données tierces.'))}</p>
+        <button type="button" class="primary" data-bt-import>${esc(tr('Import historical series', 'Importer les séries historiques'))}</button>
+        ${detail}
+      </div>`;
+    } else if (err) {
       resultsHtml = `<div class="card"><div class="alert error">${esc(err)}</div></div>`;
     } else if (!res) {
       resultsHtml = `<div class="card"><p class="muted">${esc(t('loading'))}</p></div>`;
@@ -623,6 +732,9 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
     el.querySelector('#bt-log')?.addEventListener('change', (e) => { local.log = e.target.checked; render(); });
     for (const r of el.querySelectorAll('input[name="bt-unit"]')) r.addEventListener('change', () => { local.unit = r.value; render(); });
     for (const r of el.querySelectorAll('input[name="bt-roll"]')) r.addEventListener('change', () => { local.roll = Number(r.value); render(); });
+    el.querySelector('[data-bt-import]')?.addEventListener('click', () => {
+      triggerImport();
+    });
     el.querySelector('#bt-sync-target')?.addEventListener('click', () => {
       local.cfg.fromTarget = true;
       local.cfg.strategies[0] = null;
