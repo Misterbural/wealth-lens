@@ -1,0 +1,51 @@
+name: Active fund reports check (temporary)
+
+# One-off check that the Indépendance AM monthly reports are found and parsed from a server.
+# Runs on pushes of this file only; removed once checked.
+on:
+  push:
+    branches: [claude/project-thread-l9qtyo]
+    paths:
+      - ".github/workflows/fund-reports-check.yml"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Download and parse the latest reports
+        env:
+          WEALTH_LENS_DATA_DIR: ${{ runner.temp }}/data
+        run: node src/cli.js update-funds --summary "$RUNNER_TEMP/summary.json"
+      - name: Summary of the stored reports
+        env:
+          WEALTH_LENS_DATA_DIR: ${{ runner.temp }}/data
+        run: |
+          cat "$RUNNER_TEMP/summary.json"
+          node --input-type=module -e "
+          import { activeFunds, listFunds, newReportMoves } from './src/fund-history.js';
+          import { loadReport, holdingsFromReport } from './src/report.js';
+          import fs from 'node:fs';
+          const dataDir = process.env.WEALTH_LENS_DATA_DIR;
+          for (const f of listFunds({ dataDir })) {
+            console.log('FUND', f.label, 'reports:', f.reports.map((r) => r.asOf + ' (' + r.count + ' lignes' + (r.entries != null ? ', +' + r.entries + ' / -' + r.exits : '') + ')').join(' | '));
+          }
+          const results = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/summary.json', 'utf8'));
+          console.log('MOVES', JSON.stringify(newReportMoves(results.map((r) => ({ ...r, key: r.key })), { dataDir })));
+          for (const fund of activeFunds()) {
+            const dir = fund.report.dir;
+            try {
+              const rep = loadReport(dir, { dataDir });
+              const h = holdingsFromReport(rep);
+              const top = [...rep.holdings].filter((x) => x.weight != null).sort((a, b) => b.weight - a.weight).slice(0, 3);
+              console.log('LATEST', dir, rep.as_of, rep.holdings.length, 'sociétés, investi', rep.invested_pct, '%, top:', top.map((x) => x.name + ' ' + x.weight + '%').join(', '),
+                ', sans pays:', h.filter((x) => !x.country && x.name !== 'Liquidités').length, ', sans secteur:', h.filter((x) => !x.sector && x.name !== 'Liquidités').length,
+                ', pays:', JSON.stringify(rep.countries));
+            } catch (e) { console.log('LATEST', dir, 'ERROR', e.message); }
+          }
+          "
