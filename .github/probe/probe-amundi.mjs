@@ -10,21 +10,15 @@ async function hit(label, url, init = {}) {
   } catch (e) { console.log(`\n### ${label}\nERR ${e.cause?.message || e.message}`); return {}; }
 }
 const FIELDS = ['date', 'type', 'bbg', 'isin', 'name', 'weight', 'quantity', 'currency', 'sector', 'country', 'countryOfRisk'];
-for (const [site, cc, lang] of [['www.amundietf.fr', 'FRA', 'fr'], ['www.amundietf.co.uk', 'GBR', 'en'], ['www.amundietf.de', 'DEU', 'de']]) {
-  for (const id of ['LU1829221024', 'LU2197908721', 'FR0013412269']) {
-    const body = { context: { countryCode: cc, languageCode: lang, userProfileName: 'INSTIT' }, productIds: [id], productType: 'PRODUCT', composition: { compositionFields: FIELDS } };
-    const { b } = await hit(`amundi ${site} ${id}`, `https://${site}/mapi/ProductAPI/getProductsData`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
-    if (b) {
-      try {
-        const j = JSON.parse(b.toString('utf8'));
-        const comp = j.products?.[0]?.composition?.compositionData || [];
-        console.log('ROWS', comp.length, JSON.stringify(comp.slice(0, 2)).slice(0, 600));
-      } catch {}
-    }
-    if (site !== 'www.amundietf.fr') break;
-  }
+for (const id of ['LU0908500753', 'FR0007054358', 'IE000BI8OT95', 'LU1681043599', 'IE000QIF5N15', 'LU1829221024', 'XX0000000000']) {
+  const body = { context: { countryCode: 'FRA', languageCode: 'fr', userProfileName: 'INSTIT' }, productIds: [id], productType: 'PRODUCT', composition: { compositionFields: FIELDS } };
+  try {
+    const r = await fetch('https://www.amundietf.fr/mapi/ProductAPI/getProductsData', { method: 'POST', headers: { 'User-Agent': UA, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(25000) });
+    const j = await r.json();
+    const p = j.products?.[0];
+    const comp = p?.composition?.compositionData || [];
+    const w = comp.reduce((s, c) => s + (c.weight || 0), 0);
+    const types = [...new Set(comp.map((c) => c.compositionCharacteristics?.type))];
+    console.log(`AMUNDI ${id} -> ${r.status} product=${p?.productId} n=${comp.length} sumW=${w.toFixed(3)} types=${types.join(',')} top=${comp.slice(0, 3).map((c) => c.compositionCharacteristics?.name + ' ' + (c.weight * 100).toFixed(2)).join(' | ')} noSector=${comp.filter((c) => !c.compositionCharacteristics?.sector).length} noCountry=${comp.filter((c) => !c.compositionCharacteristics?.countryOfRisk).length}`);
+  } catch (e) { console.log(`AMUNDI ${id} ERR ${e.message}`); }
 }
-await hit('nasdaq api nasdaq100', 'https://api.nasdaq.com/api/quote/list-type/nasdaq100', { headers: { Accept: 'application/json' } });
-await hit('globalx qqqm? (QYLD holdings page)', 'https://www.globalxetfs.com/funds/qyld/?download_full_holdings=true', { headers: { Accept: '*/*' } });
-await hit('hsbc hndx', 'https://www.assetmanagement.hsbc.co.uk/api/v1/download/document/ie00bg0tqb32/gb/en/holdings', { headers: { Accept: '*/*' } });
-await hit('invesco eqqq uk', 'https://www.invesco.com/uk/en/financial-products/etfs/invesco-eqqq-nasdaq-100-ucits-etf-acc.html', { headers: { Accept: 'text/html' } });
