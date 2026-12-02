@@ -229,6 +229,22 @@ try {
   const store = await server.patrimoineStore();
   store.renamePerson('alex', 'Alex');
 
+  // Synthetic MSCI World benchmark series (~11 %/yr with noise) so the Performance tab
+  // can show the "vs index" columns and curve without any network call.
+  {
+    const pts = [];
+    const start = new Date(Date.UTC(new Date().getUTCFullYear() - 4, 0, 1));
+    let v = 70;
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5;
+    for (let d = new Date(start); d <= new Date(); d.setUTCDate(d.getUTCDate() + 1)) {
+      if ([0, 6].includes(d.getUTCDay())) continue;
+      v *= 1 + 0.11 / 252 + rnd() * 0.018;
+      pts.push({ key: 'indice|msci-world', date: d.toISOString().slice(0, 10), price: Math.round(v * 100) / 100, source: 'indice' });
+    }
+    store.addPrices('alex', pts);
+  }
+
   await seedEnglishBudget(server);
   await seedDemoRebalances(server);
 
@@ -272,6 +288,27 @@ try {
     await page.screenshot({ path: path.join(OUT_DIR, 'desktop-rebalances.png') });
     console.log('✓ desktop-rebalances.png');
     await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Performance (TWR vs benchmark, curve of the first fund)
+    await page.setViewportSize({ width: 1440, height: 1500 });
+    await page.click('#tabs [data-group="performance"]');
+    await page.waitForSelector('#perf-table tr[data-chart]', { state: 'visible', timeout: 20000 });
+    await page.click('#perf-table tr[data-chart]');
+    await page.waitForSelector('#perf-chart-wrap', { state: 'visible', timeout: 10000 }).catch(() => {});
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page, 700);
+    await page.screenshot({ path: path.join(OUT_DIR, 'desktop-performance.png') });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    console.log('✓ desktop-performance.png');
+
+    // Portfolio > Transactions (ledger of buys, sells, contributions, dividends)
+    await page.click('#tabs [data-group="portefeuille"]');
+    await page.waitForSelector('#subtabs [data-tab="mouvements"]', { state: 'visible' });
+    await page.click('#subtabs [data-tab="mouvements"]');
+    await page.waitForSelector('#mv-table tr', { state: 'visible', timeout: 10000 });
+    await settle(page, 500);
+    await page.screenshot({ path: path.join(OUT_DIR, 'desktop-movements.png') });
+    console.log('✓ desktop-movements.png');
 
     // Budget > Cashflow & Spending (Sankey SVG)
     await page.click('#tabs [data-group="budget"]');

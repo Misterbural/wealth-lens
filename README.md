@@ -14,49 +14,65 @@ Wealth Lens gives you a unified view of your net worth across brokerage accounts
 
 ## Feature Showcase
 
-### Net Worth Overview & Live Intraday Tracking
-Track your total net worth over time against your personal expected growth curve, monitor live intraday performance with the **Today** chip & breakdown drawer, inspect effective market exposure (including daily leveraged ETFs), run instant crash stress tests (`-10%` to `-50%`), and surface allocation drift alerts.
+### 1. Net Worth Overview & Expected Curve
+Track your total net worth over time **against your theoretical expected curve** (return weighted by your target allocation, plus planned contributions): gap in euros and %, year-by-year review, and projection to your goal. The overview also shows live intraday performance (the **Today** chip & breakdown drawer), your effective market exposure (including daily leveraged ETFs), one-click crash stress tests (`-10%` to `-50%`), and allocation drift alerts.
 
 <table>
   <tr>
     <td width="72%">
-      <img src="docs/screenshots/desktop-overview.png" alt="Wealth Lens Desktop Overview" />
+      <img src="docs/screenshots/desktop-overview.png" alt="Net worth overview vs expected curve (Desktop)" />
     </td>
     <td width="28%">
-      <img src="docs/screenshots/mobile-overview.png" alt="Wealth Lens Mobile Overview" />
+      <img src="docs/screenshots/mobile-overview.png" alt="Net worth overview (Mobile)" />
     </td>
   </tr>
 </table>
 
-### Target Allocation, Drift Guardrails & Look-Through ETF Composition
-Define target weights by asset class and equity sleeve with custom alert bands, plan rebalancing contributions, and see right through your ETFs and active funds (including Indépendance AM funds) to your **true underlying companies, countries, economic zones, and GICS sectors** — weighted by both capital and effective levered exposure.
+### 2. Allocation Tracking by Asset Class & Sleeve
+Set target weights at three levels (asset classes, equity sleeves, bond sleeve) with your own alert bands. Wealth Lens continuously compares the long-term portfolio with the target, quantifies drifts in points and euros, warns you when a sleeve leaves its band, and works out **where to put your next contribution** to move back toward target without selling anything. Safety savings and goal-based savings are tracked separately, outside the target.
+
+<p align="center">
+  <img src="docs/screenshots/desktop-allocation.png" alt="Allocation by asset class and sleeve" />
+</p>
+
+### 3. Look-Through Composition of an ETF Portfolio
+See right through your ETFs and active funds (including Indépendance AM funds) to the **true composition of your portfolio**: underlying companies, countries, economic zones, GICS sectors, and overlap between funds, weighted by capital or by effective exposure (leverage included). Compositions come from the holdings files published by physical ETFs, with MSCI classification taking precedence so countries and sectors stay consistent across indices.
+
+<p align="center">
+  <img src="docs/screenshots/desktop-composition.png" alt="Look-through composition of an ETF portfolio" />
+</p>
+
+### 4. Performance (TWR) vs. a Benchmark Index
+Measure net-of-fee performance for each fund, account, or sleeve: **TWR** (time-weighted return), **IRR** (money-weighted return), and unrealized vs. realized gains. Each line is compared with a benchmark (MSCI World, S&P 500, Nasdaq-100, or Stoxx Europe 600 for equities, Bitcoin for crypto, euro government bonds for bond funds) by replaying **the same amounts on the same dates in the index**, so you see in euros what you gained or lost versus a plain index ETF.
+
+<p align="center">
+  <img src="docs/screenshots/desktop-performance.png" alt="TWR performance vs MSCI World" />
+</p>
+
+These figures are built from the **transaction ledger** (buys, sells, contributions, withdrawals, dividends, fees), entered under **Portfolio → Transactions**:
+
+<p align="center">
+  <img src="docs/screenshots/desktop-movements.png" alt="Portfolio transaction ledger" />
+</p>
+
+> [!TIP]
+> **Don’t feel like typing a transaction?** Just describe it to your AI assistant ("yesterday I bought 12 shares of Amundi MSCI World at €98.40 in my PEA, €1 fee") or hand it your broker’s trade confirmation or statement: through the MCP server (`add_movement` tool, `portefeuille:write` scope) it creates the transactions itself, with a `dry_run` preview first if you want one.
+
+### 5. Cashflow Budget, Sankey Diagram & Open Banking (PSD2)
+Understand where every euro goes with interactive Sankey cashflow charts (net or gross), automatic internal transfer cancellation, recurring subscription detection, monthly spending envelopes, customizable categorization rules, and optional Open Banking sync via **Enable Banking (PSD2)**.
 
 <table>
   <tr>
-    <td width="50%">
-      <img src="docs/screenshots/desktop-allocation.png" alt="Target Allocation & Drift Guardrails" />
+    <td width="72%">
+      <img src="docs/screenshots/desktop-budget.png" alt="Desktop Budget Sankey Cashflow" />
     </td>
-    <td width="50%">
-      <img src="docs/screenshots/desktop-composition.png" alt="Equity Look-Through Composition" />
-    </td>
-  </tr>
-</table>
-
-### Index Rebalance Tracker, Index Data Explorer & Two-Index Comparator (Physical ETF-First)
-Keep an eye on constituent additions, removals, and index weight turnover across **all catalog indices** (MSCI World / ACWI / EM / Quality / Momentum / USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600, CAC 40) or any custom index by pasting a **physical ETF holdings URL** (iShares product pages auto-convert to CSV; MSCI public data is kept as an automatic fallback). **MSCI World** (via iShares SWDA / URTH) is watched out of the box, and the built-in scheduler automatically checks twice a month (1st & 15th, configurable via `WEALTH_LENS_REBALANCE_CADENCE`) and stores snapshot diffs in SQLite. From **Settings → Index Data & Sources** (Desktop & Mobile), open a dedicated page for any index or active fund to inspect its active source & fallback chain, last sync date, interactive composition donuts (companies, countries/zones, sectors), rebalance history or **month-over-month active-fund manager movements** (entries, exits, Top 10 shifts, countries/sectors), or **compare any two indices side by side** (weight overlap, active share, common vs. unique companies, and country/zone/sector gaps).
-
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/screenshots/desktop-rebalances.png" alt="Index Rebalances Tracker" />
-    </td>
-    <td width="50%">
-      <img src="docs/screenshots/desktop-index-compare.png" alt="Two-Index Comparator" />
+    <td width="28%">
+      <img src="docs/screenshots/mobile-budget.png" alt="Mobile Budget Overview" />
     </td>
   </tr>
 </table>
 
-### Historical Strategy Backtester (Desktop & Mobile)
+### 6. Historical Strategy Backtester
 Compare two daily-replayed equity strategies going back to 1999 in EUR net total return — complete with daily leveraged ETFs (€STR financing), recurring DCA contributions, rebalancing bands, calendar rebalancing, and brokerage fees.
 
 On launch and on profile switch, **Starting Capital automatically defaults to your profile's long-term equity sleeve** (editable for the session with a one-click reset), and Strategy A syncs directly with your target equity allocation.
@@ -72,28 +88,38 @@ On launch and on profile switch, **Starting Capital automatically defaults to yo
   </tr>
 </table>
 
-### Cashflow Budget, Sankey Diagram & Open Banking (PSD2)
-Understand where every euro goes with interactive Sankey cashflow charts (net or gross), automatic internal transfer cancellation, recurring subscription detection, monthly spending envelopes, customizable categorization rules, and optional Open Banking sync via **Enable Banking (PSD2)**.
+### 7. AI Assistant (MCP)
+Wealth Lens includes a built-in Streamable HTTP **Model Context Protocol** endpoint at `POST /mcp`, so **Claude.ai (Web & Mobile)**, **ChatGPT**, **Claude Code**, **Claude Desktop**, or **Cursor** can query your net worth, allocation drift, performance, projections, and budget, with the same figures as the app.
+
+- **40 English-named tools** (`get_summary`, `get_performance`, `get_budget_cashflow`, `plan_contribution`…): 24 read tools and 16 write tools. Legacy French names are still accepted, so existing prompts keep working.
+- **Read-only by default** — write tools (logging a transaction, categorizing or renaming bank transactions, creating budget rules, managing tasks and notes, triggering a bank sync or a quote refresh) require a **double lock**: `MCP_WRITE_ENABLED=true` with explicit `MCP_WRITE_SCOPES` on the server *and* per-scope activation in **Settings → AI Access (MCP)**. Most accept `dry_run=true`, and every write is recorded in an audit log.
+- **Built-in OAuth 2.1 + PKCE (`S256`) & Dynamic Client Registration** — connect Claude.ai Web/Mobile or ChatGPT directly to `https://<your-domain>/mcp` with an in-app consent screen and revocable 30-day rotating tokens, **no Cloudflare Access required**. For CLI clients, create scoped per-profile Bearer keys (`wlm_...`) in Settings (Cloudflare Access remains an optional layer).
+
+→ Full setup and tool reference in [docs/mcp.md](./docs/mcp.md).
+
+### And Also
+
+#### Index Rebalance Tracker, Index Data Explorer & Two-Index Comparator
+Keep an eye on constituent additions, removals, and index weight turnover across the default indices (MSCI World / ACWI / EM / World Momentum / USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600), or any other index you add yourself with a name and its **physical ETF holdings URL** (plus its MSCI code for an MSCI index). Sources are Xtrackers, SPDR, and Invesco, which answer from servers, with MSCI public data last; no iShares, which blocks servers (see [docs/indices.md](./docs/indices.md)). **MSCI World** (via Xtrackers XDWD / SPDR SPPW) is watched out of the box, and the built-in scheduler automatically checks twice a month (1st & 15th, configurable via `WEALTH_LENS_REBALANCE_CADENCE`) and stores snapshot diffs in SQLite. From **Settings → Index Data & Sources** (Desktop & Mobile), open a dedicated page for any index or active fund to inspect its active source & fallback chain, last sync date, interactive composition donuts (companies, countries/zones, sectors), rebalance history or **month-over-month active-fund manager movements** (entries, exits, Top 10 shifts, countries/sectors), or **compare any two indices side by side** (weight overlap, active share, common vs. unique companies, and country/zone/sector gaps).
 
 <table>
   <tr>
-    <td width="72%">
-      <img src="docs/screenshots/desktop-budget.png" alt="Desktop Budget Sankey Cashflow" />
+    <td width="50%">
+      <img src="docs/screenshots/desktop-rebalances.png" alt="Index Rebalances Tracker" />
     </td>
-    <td width="28%">
-      <img src="docs/screenshots/mobile-budget.png" alt="Mobile Budget Overview" />
+    <td width="50%">
+      <img src="docs/screenshots/desktop-index-compare.png" alt="Two-Index Comparator" />
     </td>
   </tr>
 </table>
 
-### Portfolio Ledger, Performance, Projections, Tax & More
-- **Portfolio & Ledger** — Group positions by account, asset class, sleeve, or goal; log buys, sells, dividends, and cash transfers; view multi-period returns (`1D` to `All`); assign any broker and built-in or uploaded custom SVG/PNG logos.
-- **Performance & Attribution** — Track TWR/MWR returns, monthly performance heatmaps, benchmark comparisons, and unrealized vs. realized gains.
+#### Portfolio, Projections, Tax & Automation
+- **Portfolio** — Group positions by account, asset class, sleeve, or goal; view multi-period returns (`1D` to `All`); assign any broker and built-in or uploaded custom SVG/PNG logos.
 - **Goals, Projections, Monte Carlo & Retirement** — Model savings goals, deterministic growth curves, 10,000-path Monte Carlo simulations, retirement withdrawal horizons, and French tax estimates (PFU / PEA / life insurance).
-- **Advice & Automation** — Guided contribution planner, personal notes & tasks, rule checks, automated email reports (SMTP), Web Push notifications (VAPID), and off-site encrypted backups to Cloudflare R2.
+- **Advice & Automation** — Guided contribution planner, personal notes & tasks, rule checks, automated email reports (SMTP), Web Push notifications (VAPID), and off-site backups to Cloudflare R2.
 
 <p align="center">
-  <img src="docs/screenshots/mobile-portfolio.png" alt="Mobile Portfolio Ledger" width="320" />
+  <img src="docs/screenshots/mobile-portfolio.png" alt="Mobile Portfolio" width="320" />
 </p>
 
 ---
@@ -157,18 +183,6 @@ All detailed setup and operational guides are available in both English and Fren
 
 ---
 
-## AI Assistant Integration (MCP)
-
-Wealth Lens includes a built-in Streamable HTTP **Model Context Protocol** endpoint at `POST /mcp` so AI assistants (**Claude.ai Web & Mobile**, **ChatGPT**, **Claude Code**, **Claude Desktop**, **Cursor**) can query your portfolio, analyze allocation drift, inspect cashflow budgets, and run backtests on demand.
-
-- **Built-in OAuth 2.1 + PKCE (`S256`) & Dynamic Client Registration** — connect Claude.ai Web/Mobile or ChatGPT directly to `https://<your-domain>/mcp` with an in-app consent screen and revocable 30-day rotating tokens — **no Cloudflare Access required**.
-- **Scoped Bearer keys (`wlm_...`) & optional Cloudflare Access** — create static per-profile keys in Settings for CLI clients or keep Cloudflare Access if preferred.
-- **Read-only by default** — write tools (creating transactions, logging movements, updating todos, triggering bank sync) require a **double lock**: both `MCP_WRITE_ENABLED=true` with explicit `MCP_WRITE_SCOPES` on the server *and* per-scope activation in **Settings → AI Access (MCP)**.
-
-→ Full setup instructions in [docs/mcp.md](./docs/mcp.md).
-
----
-
 ## Mobile Apps & Home-Screen Widget
 
 Wealth Lens runs natively on mobile browsers via `/app`, and ships **universal companion apps** (no fork or compilation required):
@@ -190,13 +204,13 @@ Wealth Lens runs natively on mobile browsers via `/app`, and ships **universal c
 - **Built-in Auth, 2FA TOTP & Security defaults:** Optional master password (`scrypt`, anti-spoof proxy IP extraction, per-IP exponential backoff + global anti-botnet circuit breaker, sliding 30-day `HttpOnly` SQLite sessions with multi-device revocation), built-in zero-dependency **2FA TOTP (RFC 6238)** with inline SVG QR enrollment, 8 single-use recovery codes, and emergency `node src/cli.js reset-2fa` CLI recovery, built-in OAuth 2.1 + PKCE + DCR for `/mcp`, strict `127.0.0.1` loopback bind unless `ALLOW_NON_LOOPBACK=true`, anti-DNS rebinding `Host` validation (`PUBLIC_HOSTS`), same-origin CSRF checks, optional Cloudflare Access JWT verification (`CF_ACCESS_*`), sanitized SVG logo uploads, and all private data stored outside the repository.
 - **Built-in Scheduler:** Runs closing quote refreshes, weekday net-worth snapshots, threshold alerts, monthly email digests, PSD2 bank syncs, bimonthly physical-ETF index rebalance checks (1st & 15th, with MSCI fallback), weekly backtest dataset refreshes, daily active-fund refreshes, and daily GitHub release checks (with Web Push notification) automatically inside the Node process.
 - **1-Click Updates, Mobile Install Banner & Changelog:** Detects server, web/PWA, and mobile app updates with a discreet in-app banner and changelog viewer — supporting 1-click bare-metal `git` updates, 1-click Docker webhook updates (Watchtower / Portainer + multi-arch GHCR images), 1-click PWA cache reloads, 1-click Android APK downloads, and an automatic mobile-browser banner pointing to GitHub Releases (direct Android APK or iOS Safari PWA + experimental `.ipa` guide).
-- **No Bundled Proprietary Market Data:** Proprietary third-party datasets (daily backtest series, iShares country/sector reference snapshot, active-fund monthly reports) are **not** committed in Git — your self-hosted instance automatically fetches and caches them locally into `WEALTH_LENS_DATA_DIR` on first launch (disableable with `WEALTH_LENS_AUTO_HYDRATE=false`).
+- **No Bundled Proprietary Market Data:** Proprietary third-party datasets (daily backtest series, ETF country/sector reference snapshot, active-fund monthly reports) are **not** committed in Git — your self-hosted instance automatically fetches and caches them locally into `WEALTH_LENS_DATA_DIR` on first launch (disableable with `WEALTH_LENS_AUTO_HYDRATE=false`).
 - **Backwards Compatibility:** Existing SQLite databases, JSON backups, `PATRIMOINE_*` environment variables, and `pdm_` MCP keys from legacy installations remain readable seamlessly.
 
 ### Development & Testing
 
 ```bash
-# Run unit & integration tests (369 tests)
+# Run unit & integration tests (373 tests)
 npm test
 
 # Run headless Chromium desktop & mobile E2E suite (27 tests)
@@ -219,7 +233,7 @@ See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for pull request guidelines and [`SEC
 ## Legal Notice & Data Sources
 
 - **Source Code License Only:** The [MIT License](./LICENSE) applies strictly to the Wealth Lens source code and documentation — it does **not** grant any rights over third-party market data, index compositions, issuer reports, quotes, trademarks, or logos. See [NOTICE](./NOTICE) for full details.
-- **Personal, Non-Commercial & Non-Affiliated:** Wealth Lens is an independent, self-hosted personal project and is **not** affiliated with or endorsed by MSCI, S&P Dow Jones Indices, Nasdaq, BlackRock / iShares, Amundi, Vanguard, SPDR, Invesco, Euronext, Yahoo Finance, JustETF, CoinGecko, Hyperliquid, Indépendance AM, Enable Banking, or Cloudflare.
+- **Personal, Non-Commercial & Non-Affiliated:** Wealth Lens is an independent, self-hosted personal project and is **not** affiliated with or endorsed by MSCI, S&P Dow Jones Indices, Nasdaq, BlackRock / iShares, DWS / Xtrackers, Amundi, Vanguard, SPDR, Invesco, Euronext, Yahoo Finance, JustETF, CoinGecko, Hyperliquid, Indépendance AM, Enable Banking, or Cloudflare.
 - **Operator Responsibility:** Each self-hoster is solely responsible for complying with the Terms of Service of any external data sources they choose to query.
 - **Not Financial Advice:** All analytics, backtests, Monte Carlo projections, and tax estimates are provided strictly for personal informational use ("AS IS") and do not constitute investment, tax, or legal advice.
 
