@@ -187,6 +187,7 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'check') event.waitUntil(refreshShell());
   if (event.data?.type === 'logout') event.waitUntil(caches.delete(API));
+  if (event.data?.type === 'purge-all') event.waitUntil(Promise.all([caches.delete(SHELL), caches.delete(API)]));
   if (event.data?.type === 'shell' && Array.isArray(event.data.urls)) event.waitUntil(addShell(event.data.urls.filter((u) => typeof u === 'string' && u.startsWith('/') && !u.startsWith('/api/')).slice(0, 200)));
 });
 

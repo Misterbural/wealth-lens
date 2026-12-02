@@ -268,6 +268,31 @@ REPORT_EMAIL_TO=you@example.com
 
 Wealth Lens automatically generates and stores its VAPID key pair inside SQLite on first use. Simply configure `PUBLIC_HOSTS` (or `PUSH_CONTACT=mailto:you@example.com`) in `.env` and enable notifications from **Settings → Alerts & notifications** (works on desktop browsers, Android Chrome, and iOS 16.4+ Safari PWA added to Home Screen).
 
+### Automatic Update Detection & 1-Click Updates
+
+Wealth Lens checks GitHub Releases automatically (cached 6 hours + daily check at 09:00 Europe/Paris) and notifies you via:
+- A **discreet in-app banner** (Desktop `/` and Mobile `/app`) with a **Changelog** preview modal and 1-click action;
+- An optional **Web Push notification** (once per new release) linking straight to **Settings → Updates & Version**;
+- **Frontend / PWA freshness detection**: if the server restarts on a newer build while a browser tab is open, a 1-click **Reload** button purges Service Worker caches and reloads cleanly;
+- **Mobile app version detection**: the universal Android & iOS companion apps advertise `WealthLensApp/<version>` in their User-Agent so `/app` offers a 1-click **Download APK** link whenever a newer release is published.
+
+#### 1-Click Server Updates
+- **Bare-metal Node.js + `systemd`:** Enabled automatically on clean `git` checkouts (`WEALTH_LENS_SELF_UPDATE=true`). Clicking **Update in 1 click** runs `git fetch --tags && git pull --ff-only` (plus `npm ci --omit=dev` if `package-lock.json` changed) and exits with code `75`, triggering an immediate `systemd` restart (`Restart=on-failure` or `Restart=always`). The UI polls `/healthz` and reloads automatically once the new version is live.
+- **Docker Compose (pre-built multi-arch GHCR image + optional Watchtower 1-click):**
+  Every `v*` release publishes `ghcr.io/misterbural/wealth-lens:latest` (`linux/amd64` + `linux/arm64`).
+  - **Without webhook:** Wealth Lens provides a 1-click copy command (`docker compose pull && docker compose up -d`).
+  - **True 1-click in Docker via Watchtower HTTP API:** set these two variables in `.env` and launch the optional `watchtower` profile included in `docker-compose.yml`:
+    ```env
+    WEALTH_LENS_UPDATE_WEBHOOK_URL=http://watchtower:8080/v1/update
+    WEALTH_LENS_UPDATE_WEBHOOK_TOKEN=<generate-a-long-random-token>
+    ```
+    ```bash
+    docker compose --profile watchtower up -d
+    ```
+    *(Works with Portainer, Coolify, and Dockge webhooks too! Watchtower runs in on-demand HTTP mode only—no blind background updates.)*
+
+Set `WEALTH_LENS_UPDATE_CHECK=false` for fully air-gapped deployments.
+
 ---
 
 ## Environment Variables Reference
@@ -285,6 +310,9 @@ Wealth Lens automatically generates and stores its VAPID key pair inside SQLite 
 | `WEALTH_LENS_DB` | `~/.local/share/wealth-lens/wealth-lens.db` | SQLite database path (also reads legacy `PATRIMOINE_DB`) |
 | `WEALTH_LENS_PEOPLE` | *(empty — 0 profiles)* | Optional pre-seeded profiles (`id:Name,id2:Name 2`; legacy `PATRIMOINE_PEOPLE`) |
 | `WEALTH_LENS_DATA_DIR` | `<db-dir>` | Runtime directory for custom logos & refreshed backtest series |
+| `WEALTH_LENS_UPDATE_CHECK` | `true` | Check GitHub Releases for server/mobile updates (`false` to disable) |
+| `WEALTH_LENS_SELF_UPDATE` | `true` | Enable 1-click bare-metal `git pull --ff-only` updates from Settings |
+| `WEALTH_LENS_UPDATE_WEBHOOK_URL` / `_TOKEN` | *(unset)* | HTTP webhook (Watchtower / Portainer / Coolify) for 1-click Docker updates |
 | `CF_ACCESS_TEAM_DOMAIN` / `CF_ACCESS_AUD` | *(unset)* | Optional Cloudflare Access JWT verification |
 | `MCP_WRITE_ENABLED` | `false` | Master server switch for MCP write tools (see [MCP Guide](./mcp.md)) |
 | `MCP_WRITE_SCOPES` | *(empty)* | Comma-separated allowed write scopes (`budget:write,suivi:write,portefeuille:write,sync:trigger`) |

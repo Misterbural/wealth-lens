@@ -11,6 +11,9 @@ import {
 } from '/mobile-core.js';
 import { projectionSheet } from '/mobile-avenir.js';
 import { profileSheet } from '/mobile-indicators.js';
+import { createMobileUpdatesClient, reloadFreshApp, renderChangelogHtml, waitForRestart } from '/updates-ui.js';
+
+const updatesClient = createMobileUpdatesClient();
 
 const local = {
   widgetKey: null, widget: null, widgetDetail: null, widgetMsg: '', widgetBusy: false,
@@ -22,6 +25,7 @@ const local = {
   profilesBusy: false, profilesErr: '',
   mcp: null, mcpError: '', mcpBusy: false, mcpToken: null,
   auth: null, authError: '', authOk: '', authBusy: false,
+  updates: null, updatesBusy: false, updatesMsg: '', updatesErr: '',
 };
 
 // ------------------------------------------------------------------ page
@@ -91,6 +95,7 @@ export function render() {
       ${own ? row('widget', esc(tr('Mobile widget', 'Widget mobile')), !local.widget || local.widget.loading ? t('loading') : local.widget.linked ? `${esc(tr('Paired', 'Relié le'))} ${dateTime(local.widget.createdAt)}${local.widget.lastUsedAt ? ` · ${esc(tr('read', 'lu'))} ${dateTime(local.widget.lastUsedAt)}` : ''}` : esc(tr('Not paired', 'Non relié')), ICON('<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="12" y="3" width="7" height="7" rx="2"/><rect x="3" y="12" width="16" height="7" rx="2"/>')) : ''}
       ${row('thresholds', esc(tr('Alert thresholds', 'Seuils d’alerte')), a.enabled === false ? esc(tr('Alerts disabled', 'Alertes désactivées')) : `${esc(tr('Session', 'Séance'))} −${a.dayDrop ?? '—'}\u00A0%, ${esc(tr('drawdown', 'plus haut'))} −${a.drawdown ?? '—'}\u00A0%, ${esc(tr('line', 'ligne'))} −${a.lineDrop ?? '—'}\u00A0%`, ICON('<path d="M11 3l9 16H2z"/><path d="M11 9v4M11 16v.5"/>'))}
       ${row('mcp', esc(tr('AI Access (MCP)', 'Accès IA (MCP)')), esc(tr('Read access, write scopes, Bearer keys & audit', 'Lecture, scopes d’écriture, clés Bearer et audit')), ICON('<rect x="4" y="6" width="14" height="11" rx="2"/><path d="M8 6V4h6v2M9 11h.01M13 11h.01M8 14h6"/>'))}
+      ${row('updates', esc(tr('Updates & Version', 'Mises à jour & Version')), esc(updatesRowSub()), ICON('<path d="M11 3v10"/><path d="M7 9l4 4 4-4"/><path d="M4 17h14"/>'))}
     </div>
     <h2>${esc(tr('Wealth & Portfolio', 'Patrimoine'))}</h2>
     <div class="menu card flush">
@@ -712,17 +717,163 @@ function securitySheet() {
 
 // ------------------------------------------------------------------ events
 
+// ------------------------------------------------------------------ updates
+
+function updatesRowSub() {
+  const u = local.updates;
+  if (!u) return tr('Check for server & app updates', 'Vérifier les mises à jour');
+  const s = u.server;
+  if (u.mobile?.updateAvailable) return tr(`App v${u.mobile.currentVersion} → v${u.mobile.latestVersion} available`, `Appli v${u.mobile.currentVersion} → v${u.mobile.latestVersion} dispo`);
+  if (s?.updateAvailable) return tr(`v${s.currentVersion} → v${s.latestVersion} available`, `v${s.currentVersion} → v${s.latestVersion} disponible`);
+  if (u.frontend?.updateAvailable) return tr(`v${s.currentVersion} · reload ready`, `v${s.currentVersion} · rechargement prêt`);
+  return `v${s?.currentVersion || '1.0.0'} · ${tr('Up to date', 'À jour')}`;
+}
+
+function renderMobileUpdateBanner() {
+  const el = $('#m-update-banner');
+  if (!el) return;
+  const u = local.updates;
+  if (!u || !u.anyUpdate || updatesClient.isDismissed(u)) {
+    el.hidden = true;
+    el.innerHTML = '';
+    return;
+  }
+  const s = u.server;
+  let txt = '';
+  let action = '';
+  if (u.frontend?.updateAvailable) {
+    txt = tr(`Interface v${s.currentVersion} ready`, `Interface v${s.currentVersion} prête`);
+    action = `<button type="button" class="m-upd-btn primary" data-m-upd-reload>${esc(tr('Reload', 'Recharger'))}</button>`;
+  } else if (u.mobile?.updateAvailable) {
+    txt = tr(`App v${u.mobile.latestVersion} available`, `Appli v${u.mobile.latestVersion} dispo`);
+    action = u.mobile.downloadUrl
+      ? `<a class="m-upd-btn primary" href="${esc(u.mobile.downloadUrl)}" target="_blank" rel="noopener noreferrer">${esc(u.mobile.platform === 'android' ? tr('APK', 'APK') : tr('Get', 'Télécharger'))}</a>`
+      : `<button type="button" class="m-upd-btn primary" data-m-upd-open>${esc(tr('Details', 'Voir'))}</button>`;
+  } else if (s?.updateAvailable) {
+    txt = tr(`v${s.latestVersion} available`, `v${s.latestVersion} disponible`);
+    action = `<button type="button" class="m-upd-btn primary" data-m-upd-open>${esc(s.canOneClick ? tr('Update', 'Mettre à jour') : tr('Changelog', 'Nouveautés'))}</button>`;
+  }
+  el.hidden = false;
+  el.innerHTML = `<span class="m-upd-dot" aria-hidden="true"></span>
+    <button type="button" class="m-upd-txt" data-m-upd-open>${esc(txt)}</button>
+    ${action}
+    <button type="button" class="m-upd-x" data-m-upd-dismiss aria-label="${esc(tr('Dismiss', 'Masquer'))}">✕</button>`;
+}
+
+export async function initUpdates(force = false) {
+  const st = await updatesClient.load(force);
+  if (st) {
+    local.updates = st;
+    renderMobileUpdateBanner();
+    if (state.tab === 'reglages' && !sheetOpen()) hooks.render();
+    refreshSheet();
+  }
+  return st;
+}
+
+export function checkUpdatesOnResume() {
+  if (Date.now() - updatesClient.lastFetchAt() > 15 * 60_000) initUpdates(false).catch(() => {});
+}
+
+function updatesSheet() {
+  const u = local.updates;
+  if (!u) return `<h3>${esc(tr('Updates & Version', 'Mises à jour & Version'))}</h3><p class="empty">${esc(t('loading'))}</p>`;
+  const s = u.server;
+  const rel = u.release;
+  const mob = u.mobile;
+  const busy = local.updatesBusy ? 'disabled' : '';
+  return `<h3>${esc(tr('Updates & Version', 'Mises à jour & Version'))}</h3>
+    <div class="sub">${esc(updatesClient.modeLabel(s.mode))}</div>
+    <div class="srow"><span>${esc(tr('Server version', 'Version serveur'))}</span><b>v${esc(s.currentVersion)}</b></div>
+    <div class="srow"><span>${esc(tr('Latest release', 'Dernière version'))}</span><b class="${s.updateAvailable ? 'pos' : ''}">${s.latestVersion ? `v${esc(s.latestVersion)}` : esc(tr('No release yet', 'Aucune release'))}</b></div>
+    ${mob ? `<div class="srow"><span>${esc(tr('Mobile app', 'Application mobile'))}</span><b class="${mob.updateAvailable ? 'pos' : ''}">v${esc(mob.currentVersion)}${mob.updateAvailable ? ` → v${esc(mob.latestVersion)}` : ''}</b></div>` : ''}
+    <div class="srow"><span>${esc(tr('Last checked', 'Dernière vérif.'))}</span><b>${esc(updatesClient.fmtDateTime(u.checkedAt))}</b></div>
+    ${u.error ? `<p class="errmsg">${esc(u.error)}</p>` : ''}
+    ${local.updatesMsg ? `<p class="okmsg">${esc(local.updatesMsg)}</p>` : ''}
+    ${local.updatesErr ? `<p class="errmsg">${esc(local.updatesErr)}</p>` : ''}
+    ${u.frontend?.updateAvailable ? `<button type="button" class="btn block primary" data-m-upd-reload>${esc(tr('Reload interface now', 'Recharger l’interface'))}</button>` : ''}
+    ${mob?.updateAvailable && mob.downloadUrl ? `<a class="btn block primary" href="${esc(mob.downloadUrl)}" target="_blank" rel="noopener noreferrer">${esc(mob.platform === 'android' ? tr(`Download Android APK (v${mob.latestVersion})`, `Télécharger l’APK Android (v${mob.latestVersion})`) : tr(`Download iOS IPA (v${mob.latestVersion})`, `Télécharger l’IPA iOS (v${mob.latestVersion})`))}</a>` : ''}
+    ${s.updateAvailable && s.canOneClick ? `<button type="button" class="btn block primary" data-m-upd-apply ${busy}>${esc(local.updatesBusy ? tr('Updating server…', 'Mise à jour en cours…') : tr(`Update server to v${s.latestVersion}`, `Mettre à jour vers v${s.latestVersion}`))}</button>` : ''}
+    ${!s.canOneClick && s.updateAvailable ? `<div class="m-upd-cmd"><code>${esc(s.updateCommand)}</code><button type="button" class="btn" data-m-upd-copy="${esc(s.updateCommand)}">${esc(tr('Copy', 'Copier'))}</button></div>` : ''}
+    <div class="btn-row" style="margin-top:10px">
+      <button type="button" class="btn" data-m-upd-check ${busy}>${esc(local.updatesBusy ? tr('Checking…', 'Vérification…') : tr('Check now', 'Vérifier'))}</button>
+      <a class="btn" href="${esc(rel?.url || u.releasesUrl)}" target="_blank" rel="noopener noreferrer">${esc(tr('GitHub Releases ↗', 'Releases ↗'))}</a>
+    </div>
+    ${rel?.changelog ? `<h3 class="sub-h">${esc(tr(`Changelog · ${rel.tagName}`, `Nouveautés · ${rel.tagName}`))}</h3>
+      <div class="m-upd-changelog">${renderChangelogHtml(rel.changelog)}</div>` : ''}`;
+}
+
 const SHEETS = {
   security: securitySheet, profiles: profilesSheet, bank: bankSheet, push: pushSheet, report: reportSheet,
-  thresholds: thresholdsSheet, accounts: accountsSheet, widget: widgetSheet, mcp: mcpSheet,
+  thresholds: thresholdsSheet, accounts: accountsSheet, widget: widgetSheet, mcp: mcpSheet, updates: updatesSheet,
 };
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('button, a');
   if (!el) return;
+  if (el.hasAttribute('data-m-upd-open')) {
+    if (!local.updates) initUpdates(false);
+    return openSheet(updatesSheet);
+  }
+  if (el.hasAttribute('data-m-upd-dismiss')) {
+    updatesClient.dismiss(local.updates);
+    renderMobileUpdateBanner();
+    return;
+  }
+  if (el.hasAttribute('data-m-upd-reload')) {
+    reloadFreshApp();
+    return;
+  }
+  if (el.hasAttribute('data-m-upd-copy')) {
+    navigator.clipboard?.writeText(el.dataset.mUpdCopy || '').catch(() => {});
+    toast(tr('Command copied', 'Commande copiée'));
+    return;
+  }
+  if (el.hasAttribute('data-m-upd-check')) {
+    local.updatesBusy = true;
+    local.updatesMsg = '';
+    local.updatesErr = '';
+    refreshSheet();
+    initUpdates(true).finally(() => {
+      local.updatesBusy = false;
+      refreshSheet();
+    });
+    return;
+  }
+  if (el.hasAttribute('data-m-upd-apply')) {
+    local.updatesBusy = true;
+    local.updatesErr = '';
+    local.updatesMsg = tr('Applying update…', 'Application de la mise à jour…');
+    refreshSheet();
+    updatesClient.apply()
+      .then(async (res) => {
+        local.updatesMsg = res.message || tr('Waiting for server restart…', 'En attente du redémarrage…');
+        refreshSheet();
+        if (res.restarting) {
+          const ok = await waitForRestart({ prevBootId: res.prevBootId });
+          if (!ok) local.updatesMsg = tr('Update applied. Restart your server or reload.', 'Mise à jour appliquée. Redémarrez le serveur ou rechargez.');
+        } else {
+          await initUpdates(true);
+        }
+      })
+      .catch((err) => {
+        local.updatesErr = err.message;
+        local.updatesMsg = '';
+      })
+      .finally(() => {
+        local.updatesBusy = false;
+        refreshSheet();
+      });
+    return;
+  }
   if (el.dataset.rgOpen) {
     if (el.dataset.rgOpen === 'projection') return openSheet(projectionSheet);
     if (el.dataset.rgOpen === 'profile') return openSheet(profileSheet);
+    if (el.dataset.rgOpen === 'updates') {
+      local.updatesErr = '';
+      local.updatesMsg = '';
+      if (!local.updates) initUpdates(false);
+    }
     if (el.dataset.rgOpen === 'mcp') {
       local.mcpToken = null;
       loadMcp();

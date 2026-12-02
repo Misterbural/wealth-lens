@@ -24,7 +24,9 @@ struct WealthLensWebView: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
-        config.applicationNameForUserAgent = "WealthLensApp/1.0"
+        let appVer = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        config.applicationNameForUserAgent = "WealthLensApp/\(appVer.isEmpty ? "1.0.0" : appVer)"
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator

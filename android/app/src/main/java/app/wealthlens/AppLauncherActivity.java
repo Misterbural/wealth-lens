@@ -175,7 +175,14 @@ public class AppLauncherActivity extends Activity {
         s.setSupportMultipleWindows(false);
         String ua = s.getUserAgentString();
         if (ua != null && !ua.contains("WealthLensApp/")) {
-            s.setUserAgentString(ua + " WealthLensApp/1.0");
+            String appVer = "1.0.0";
+            try {
+                String vn = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                if (vn != null && !vn.trim().isEmpty()) appVer = vn.trim();
+            } catch (Exception ignored) {
+                // Keep default version string if PackageManager lookup fails.
+            }
+            s.setUserAgentString(ua + " WealthLensApp/" + appVer);
         }
 
         CookieManager cookies = CookieManager.getInstance();

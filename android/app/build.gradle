@@ -26,7 +26,13 @@ android {
         minSdk 21
         targetSdk 34
         versionCode Integer.parseInt(System.getenv('VERSION_CODE') ?: '1')
-        versionName System.getenv('VERSION_NAME') ?: "1.${System.getenv('VERSION_CODE') ?: '0'}"
+        def defaultVer = '1.0.0'
+        def pkgFile = file('../../package.json')
+        if (pkgFile.exists()) {
+            def m = (pkgFile.text =~ /"version"\s*:\s*"([^"]+)"/)
+            if (m.find()) defaultVer = m.group(1)
+        }
+        versionName System.getenv('VERSION_NAME') ?: defaultVer
         manifestPlaceholders = [
             hostName: site ?: 'app.wealthlens.local',
             launcherName: 'Wealth Lens',

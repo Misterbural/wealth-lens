@@ -39,6 +39,7 @@ import { BACKTEST_DIR, updateBacktestData } from './backtest-data.js';
 import { updateFunds } from './fund-update.js';
 import { authConfigFromEnv, clientIp, openAuth, safeNextPath } from './auth.js';
 import { authorizationServerMetadata, openOAuthMcp, protectedResourceMetadata, publicOrigin } from './oauth-mcp.js';
+import { openUpdates, readPackageVersion } from './updates.js';
 
 const MAX_BODY = 25 * 1024 * 1024;
 
@@ -70,6 +71,7 @@ const STATIC = {
   '/patrimoine-indicators-ui.js': ['public/patrimoine-indicators-ui.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-mcp-ui.js': ['public/patrimoine-mcp-ui.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-auth-ui.js': ['public/patrimoine-auth-ui.js', 'text/javascript; charset=utf-8'],
+  '/updates-ui.js': ['public/updates-ui.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-backtest.js': ['public/patrimoine-backtest.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-rebalances.js': ['public/patrimoine-rebalances.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-history-import.js': ['public/patrimoine-history-import.js', 'text/javascript; charset=utf-8'],
@@ -715,6 +717,7 @@ export function createAppServer({
   authConfig = authConfigFromEnv(),
   authNow,
   publicHosts = PUBLIC_HOSTS,
+  updatesOptions = null,
 } = {}) {
   const accessVerifier = access ? createAccessVerifier({ ...access, ...(accessFetch && { fetch: accessFetch }) }) : null;
   const activePublicHosts = Array.isArray(publicHosts) ? publicHosts : PUBLIC_HOSTS;
@@ -724,6 +727,8 @@ export function createAppServer({
     : process.env.WEALTH_LENS_DATA_DIR || (dbFile === ':memory:' ? null : path.dirname(dbFile));
   const customLogos = openCustomLogos(runtimeDir);
   const runtimeBacktestDir = runtimeDir ? path.join(runtimeDir, 'backtest') : null;
+  const serverBootId = updatesOptions?.bootId || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const serverVersion = String(updatesOptions?.currentVersion || process.env.WEALTH_LENS_VERSION || readPackageVersion()).trim().replace(/^v/i, '');
 
   let storePromise = null;
   const getStore = () => {
@@ -739,6 +744,15 @@ export function createAppServer({
     ...(authNow && { now: authNow }),
   })).catch((e) => {
     authPromise = null;
+    throw e;
+  }));
+  let updatesPromise = null;
+  const getUpdates = () => (updatesPromise ||= getStore().then((store) => openUpdates(store, {
+    bootId: serverBootId,
+    currentVersion: serverVersion,
+    ...(updatesOptions || {}),
+  })).catch((e) => {
+    updatesPromise = null;
     throw e;
   }));
   let rebalancesPromise = null;
@@ -1004,7 +1018,38 @@ export function createAppServer({
         }
         return send(res, 200, reply, undefined, cors);
       }
-      if (req.method === 'GET' && url.pathname === '/healthz') return send(res, 200, { ok: true });
+      if (req.method === 'GET' && url.pathname === '/healthz') {
+        return send(res, 200, { ok: true, version: serverVersion, bootId: serverBootId });
+      }
+      if (url.pathname === '/api/updates') {
+        const up = await getUpdates();
+        if (req.method === 'GET') {
+          const force = url.searchParams.get('force') === '1' || url.searchParams.get('force') === 'true';
+          const st = await up.status({
+            userAgent: req.headers['user-agent'] || '',
+            clientVersion: url.searchParams.get('clientVersion') || null,
+            clientBootId: url.searchParams.get('clientBootId') || null,
+            force,
+          });
+          return send(res, 200, st);
+        }
+        if (req.method === 'POST') {
+          const body = await readJson(req);
+          if (body.op === 'check') {
+            const st = await up.status({
+              userAgent: req.headers['user-agent'] || '',
+              clientVersion: body.clientVersion || null,
+              clientBootId: body.clientBootId || null,
+              force: true,
+            });
+            return send(res, 200, st);
+          }
+          if (body.op === 'apply') {
+            return send(res, 200, await up.applyUpdate());
+          }
+          throw new Error('Unknown updates operation.');
+        }
+      }
       if (req.method === 'GET' && url.pathname === '/app' && url.searchParams.has(OPEN_PARAM) && !isMobileAgent(req.headers['user-agent'])) {
         const p = url.searchParams.get('p');
         return send(res, 302, '', 'text/plain; charset=utf-8', { Location: `/${p ? `?p=${encodeURIComponent(p)}` : ''}` });
@@ -1103,6 +1148,8 @@ export function createAppServer({
   server.patrimoineStore = getStore;
   server.patrimoineAuth = getAuth;
   server.patrimoineOAuth = getOAuth;
+  server.patrimoineUpdates = getUpdates;
+  server.patrimoinePush = getPush;
   server.patrimoineRebalances = getRebalances;
   server.patrimoineAlerts = getAlerts;
   server.notify = notify;
@@ -1180,6 +1227,8 @@ function main() {
       getBank: server.patrimoineBank,
       getToday: server.patrimoineToday,
       getRebalances: server.patrimoineRebalances,
+      getUpdates: server.patrimoineUpdates,
+      getPush: server.patrimoinePush,
       refreshBacktest: makeBacktestRefresher(server.runtimeBacktestDir),
       refreshActiveFunds: makeActiveFundsRefresher(),
     });

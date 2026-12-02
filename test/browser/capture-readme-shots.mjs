@@ -166,7 +166,7 @@ const demo = buildEnglishDemo();
 const prevPeople = process.env.PATRIMOINE_PEOPLE;
 delete process.env.PATRIMOINE_PEOPLE;
 
-const server = createAppServer({ patrimoineDb: dbPath, fetchQuotes: demoQuotes(demo.quotes) });
+const server = createAppServer({ patrimoineDb: dbPath, fetchQuotes: demoQuotes(demo.quotes), updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } } });
 let browser;
 
 try {

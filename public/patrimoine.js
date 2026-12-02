@@ -21,6 +21,7 @@ import { initBudget } from '/patrimoine-budget.js';
 import { initIndicators } from '/patrimoine-indicators-ui.js';
 import { initMcpUi } from '/patrimoine-mcp-ui.js';
 import { initAuthUi } from '/patrimoine-auth-ui.js';
+import { initDesktopUpdatesUi } from '/updates-ui.js';
 import { askConfirm, confirmDelete } from '/confirm-dialog.js';
 import { allocLines, parisDate, EURO_FUND_RE, repartitionLabel, looksLikeCurrentAccount, isValueClass, bondSleeve, BOND_SLEEVES, isClosedLine, isLongTerm, kindBase, linkToGoal, monthsBetween, normalizeScope, SCOPES, sortPocketsByClass } from '/patrimoine-model.js';
 import { describeRequired, goalAllocation, goalAllocationAdvice, goalsOverview, requiredReturn } from '/patrimoine-goals.js';
@@ -144,6 +145,7 @@ const authUi = initAuthUi({
     $('#security-section')?.scrollIntoView({ behavior: 'smooth' });
   },
 });
+const updatesUi = initDesktopUpdatesUi();
 
 const backtestUi = setupBacktest({
   state,
@@ -2816,7 +2818,7 @@ const RENDER = {
   'budget-abos': () => budgetUi.render('budget-abos'),
   'budget-envelopes': () => budgetUi.render('budget-envelopes'),
   'budget-rules': () => budgetUi.render('budget-rules'),
-  reglages: () => (authUi.renderCard(), renderProfilesCard(), indicatorsUi.renderProfileCard(), alertsUi.renderCard(), bankUi.renderCard(), renderWidgetCard(), mcpUi.renderCard()),
+  reglages: () => (authUi.renderCard(), renderProfilesCard(), indicatorsUi.renderProfileCard(), alertsUi.renderCard(), bankUi.renderCard(), renderWidgetCard(), mcpUi.renderCard(), updatesUi.renderCard()),
 };
 
 const GROUPS = {
@@ -3724,6 +3726,7 @@ window.addEventListener('themechange', () => {
     applyStaticI18n();
     const lang = getLang();
     for (const r of $$('input[name="wl-lang"]')) r.checked = r.value === lang;
+    updatesUi.load(false).catch(() => null);
     const [meta, catalog] = await Promise.all([
       api('/api/patrimoine'),
       api('/api/catalog').catch(() => ({ indices: [] })),
@@ -3751,6 +3754,10 @@ window.addEventListener('themechange', () => {
       ? wanted
       : (state.defaultPerson && state.people.some((p) => p.id === state.defaultPerson) ? state.defaultPerson : state.people[0].id);
     await loadPerson(targetId);
+    if (location.hash === '#updates' || location.hash === '#updates-section') {
+      showTab('reglages');
+      $('#updates-section')?.scrollIntoView({ behavior: 'smooth' });
+    }
   } catch (e) {
     showError(e);
   }

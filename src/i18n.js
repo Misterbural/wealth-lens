@@ -586,6 +586,8 @@ export const UI = {
     // Security & Auth
     securityTitle: 'Security & Password',
     securitySub: 'Master password & persistent sessions (no Cloudflare Access required)',
+    updatesTitle: 'Updates & Version',
+    updatesSub: 'server, web interface & mobile companion apps',
     signOut: 'Sign out',
     onboardingProtectToggle: 'Protect this instance with a password (optional)',
     onboardingPasswordLabel: 'Password (min 8 characters)',
@@ -858,6 +860,8 @@ export const UI = {
     importJsonBtn: 'Importer une sauvegarde (JSON)…',
     securityTitle: 'Sécurité & Mot de passe',
     securitySub: 'Mot de passe maître et sessions persistantes (sans Cloudflare Access)',
+    updatesTitle: 'Mises à jour & Version',
+    updatesSub: 'serveur, interface web et applications mobiles',
     signOut: 'Se déconnecter',
     onboardingProtectToggle: 'Protéger cette instance par mot de passe (optionnel)',
     onboardingPasswordLabel: 'Mot de passe (8 caractères min.)',

@@ -346,17 +346,18 @@ export async function offsiteBackup(store, date, log = console.log, { config = r
   }
 }
 
-const periodicState = { rebalanceDate: null, backtestWeek: null, activeFundsDate: null };
+const periodicState = { rebalanceDate: null, backtestWeek: null, activeFundsDate: null, updateCheckDate: null };
 
 /**
  * Executes Wealth Lens periodic maintenance jobs inside the Node scheduler:
  * - Daily MSCI rebalance check (from 07:00 Europe/Paris) + notification on change
  * - Weekly backtest dataset refresh (Saturday from 07:00 Europe/Paris)
  * - Daily active-funds monthly report check (from 06:30 Europe/Paris)
+ * - Daily GitHub Release update check (from 09:00 Europe/Paris) + Web Push notification once per new version
  */
 export async function runPeriodicJobs(
   store,
-  { now = new Date(), getRebalances = null, refreshBacktest = null, refreshActiveFunds = null, notify = null, log = () => {}, state = periodicState } = {},
+  { now = new Date(), getRebalances = null, refreshBacktest = null, refreshActiveFunds = null, getUpdates = null, getPush = null, notify = null, log = () => {}, state = periodicState } = {},
 ) {
   const t = parisNow(now);
   const done = [];
@@ -412,12 +413,25 @@ export async function runPeriodicJobs(
     }
   }
 
+  // Daily Wealth Lens release check (from 09:00 Europe/Paris) + optional Web Push notification once per version.
+  if (getUpdates && t.time >= '09:00' && state.updateCheckDate !== t.date) {
+    state.updateCheckDate = t.date;
+    try {
+      const updates = await getUpdates();
+      const push = getPush ? await getPush() : null;
+      const res = await updates.checkAndNotify({ push, now });
+      if (res.notified && res.latestVersion) done.push(`update push sent (v${res.latestVersion})`);
+    } catch (e) {
+      log(`wealth-lens: update check failed (${e.message})`);
+    }
+  }
+
   return done;
 }
 
 export function startScheduler(
   getStore,
-  { log = console.log, getAlerts = null, notify = null, getReports = null, getBank = null, getToday = null, getRebalances = null, refreshBacktest = null, refreshActiveFunds = null } = {},
+  { log = console.log, getAlerts = null, notify = null, getReports = null, getBank = null, getToday = null, getRebalances = null, getUpdates = null, getPush = null, refreshBacktest = null, refreshActiveFunds = null } = {},
 ) {
   const days = String(process.env.WEALTH_LENS_SNAPSHOT_DAYS || process.env.PATRIMOINE_SNAPSHOT_DAYS || SNAPSHOT_DAYS.join(','))
     .split(',')
@@ -433,7 +447,7 @@ export function startScheduler(
       const done = getBank ? await (await getBank()).tick() : [];
       done.push(...await runSchedule(store, { days, log, fetchHistory: defaultFetchHistory, alerts: getAlerts ? await getAlerts() : null, notify, today: getToday ? await getToday() : null }));
       if (getReports) done.push(...(await (await getReports()).tick()));
-      done.push(...await runPeriodicJobs(store, { getRebalances, refreshBacktest, refreshActiveFunds, notify, log }));
+      done.push(...await runPeriodicJobs(store, { getRebalances, refreshBacktest, refreshActiveFunds, getUpdates, getPush, notify, log }));
 
       const saved = store.backup?.({ date: now.date });
       if (saved) done.push(`backup ${saved}`);

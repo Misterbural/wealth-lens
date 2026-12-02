@@ -1023,6 +1023,7 @@ document.addEventListener('visibilitychange', () => {
     lastCheck = resumedAt = Date.now();
     navigator.serviceWorker?.controller?.postMessage({ type: 'check' });
   }
+  reglages.checkUpdatesOnResume();
   if (!state.data || pending.size || sheetOpen() || (state.live && Date.now() - state.loadedAt < 60_000)) return;
   load().catch(() => {});
 });
@@ -1034,6 +1035,7 @@ if (PERSON && (params.has('banque') || params.has('banque_erreur'))) {
   reglages.bankReturned(params.get('banque'), params.get('banque_erreur'));
   history.replaceState(null, '', '/app#reglages');
 }
+reglages.initUpdates().catch(() => {});
 
 const startedAt = Date.now();
 let lastCheck = startedAt;

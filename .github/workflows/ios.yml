@@ -53,7 +53,8 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
         run: |
-          MARKETING_VER="1.0"
+          MARKETING_VER="$(node -p "require('../package.json').version" 2>/dev/null || echo 1.0.0)"
+          MARKETING_VER="${MARKETING_VER%%-*}"
           if [ "$REF_TYPE" = "tag" ]; then
             TAG_VER="${REF_NAME#v}"
             TAG_VER="${TAG_VER%%-*}"

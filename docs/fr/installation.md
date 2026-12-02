@@ -268,6 +268,31 @@ REPORT_EMAIL_TO=vous@exemple.fr
 
 Wealth Lens génère et stocke automatiquement sa paire de clés VAPID dans SQLite au premier usage. Renseignez simplement `PUBLIC_HOSTS` (ou `PUSH_CONTACT=mailto:vous@exemple.fr`) dans `.env`, puis activez les notifications dans **Réglages → Alertes & notifications** (compatible navigateur desktop, Chrome Android et PWA Safari iOS 16.4+ ajoutée à l’écran d’accueil).
 
+### Détection de mises à jour et mise à jour en 1 clic
+
+Wealth Lens vérifie automatiquement les GitHub Releases (cache de 6 h + vérification quotidienne à 09 h 00 heure de Paris) et vous prévient via :
+- Un **bandeau discret dans l’interface** (Desktop `/` et Mobile `/app`) avec aperçu du **Changelog** et action en 1 clic ;
+- Une **notification Push Web** optionnelle (une fois par nouvelle version) renvoyant vers **Réglages → Mises à jour & Version** ;
+- **Détection de fraîcheur front / PWA** : si le serveur redémarre sur une nouvelle version pendant qu’un onglet est ouvert, un bouton **Recharger** en 1 clic purge le cache Service Worker et recharge l’interface ;
+- **Détection de version mobile** : les applications compagnons universelles Android & iOS envoient `WealthLensApp/<version>` dans leur User-Agent afin de proposer un téléchargement **APK en 1 clic** dès qu’une release plus récente est publiée.
+
+#### Mise à jour serveur en 1 clic
+- **Node.js en direct + `systemd` :** Activé automatiquement sur un dépôt `git` propre (`WEALTH_LENS_SELF_UPDATE=true`). Le bouton **Mettre à jour en 1 clic** exécute `git fetch --tags && git pull --ff-only` (plus `npm ci --omit=dev` si `package-lock.json` a changé) puis quitte avec le code `75`, déclenchant immédiatement le redémarrage par `systemd` (`Restart=on-failure` ou `Restart=always`). L’interface surveille `/healthz` et se recharge automatiquement dès que la nouvelle version répond.
+- **Docker Compose (image multi-arch GHCR + Watchtower 1 clic optionnel) :**
+  Chaque tag `v*` publie `ghcr.io/misterbural/wealth-lens:latest` (`linux/amd64` + `linux/arm64`).
+  - **Sans webhook :** Wealth Lens affiche la commande `docker compose pull && docker compose up -d` copiable en 1 clic.
+  - **Vrai 1 clic en Docker via l’API HTTP Watchtower :** définissez ces deux variables dans `.env` et lancez le profil `watchtower` inclus dans `docker-compose.yml` :
+    ```env
+    WEALTH_LENS_UPDATE_WEBHOOK_URL=http://watchtower:8080/v1/update
+    WEALTH_LENS_UPDATE_WEBHOOK_TOKEN=<jeton-aleatoire-long>
+    ```
+    ```bash
+    docker compose --profile watchtower up -d
+    ```
+    *(Compatible également avec les webhooks Portainer, Coolify et Dockge. Watchtower tourne uniquement à la demande via HTTP, sans mise à jour aveugle en arrière-plan.)*
+
+Définissez `WEALTH_LENS_UPDATE_CHECK=false` pour une installation totalement hors-ligne.
+
 ---
 
 ## Référence des variables d’environnement
@@ -285,6 +310,9 @@ Wealth Lens génère et stocke automatiquement sa paire de clés VAPID dans SQLi
 | `WEALTH_LENS_DB` | `~/.local/share/wealth-lens/wealth-lens.db` | Chemin de la base SQLite (lit aussi `PATRIMOINE_DB` par compatibilité) |
 | `WEALTH_LENS_PEOPLE` | *(vide — 0 profil)* | Profils pré-créés optionnels (`id:Nom,id2:Nom 2` ; compat `PATRIMOINE_PEOPLE`) |
 | `WEALTH_LENS_DATA_DIR` | `<dossier-db>` | Dossier runtime des logos personnalisés et des séries de backtest mises à jour |
+| `WEALTH_LENS_UPDATE_CHECK` | `true` | Vérifie les GitHub Releases (serveur et apps mobiles ; `false` pour désactiver) |
+| `WEALTH_LENS_SELF_UPDATE` | `true` | Active la mise à jour bare-metal en 1 clic (`git pull --ff-only`) depuis Réglages |
+| `WEALTH_LENS_UPDATE_WEBHOOK_URL` / `_TOKEN` | *(non défini)* | Webhook HTTP (Watchtower / Portainer / Coolify) pour la mise à jour Docker en 1 clic |
 | `CF_ACCESS_TEAM_DOMAIN` / `CF_ACCESS_AUD` | *(non défini)* | Vérification optionnelle des jetons JWT Cloudflare Access |
 | `MCP_WRITE_ENABLED` | `false` | Verrou serveur global des outils d’écriture MCP (voir [Guide MCP](./mcp.md)) |
 | `MCP_WRITE_SCOPES` | *(vide)* | Scopes d’écriture autorisés (`budget:write,suivi:write,portefeuille:write,sync:trigger`) |

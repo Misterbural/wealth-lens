@@ -50,7 +50,7 @@ before(async () => {
   demo = demoData();
   // Aucune requête vers l'extérieur : cours du jour fictifs, pas d'historique à compléter.
   // Composition calculée d'avance par le serveur : même réponse fictive que /api/compute ci-dessous.
-  server = createAppServer({ patrimoineDb: path.join(dir, 'p.db'), computeLens: async (body) => demoCompute(body), fetchQuotes: demoQuotes(demo.quotes), fetchHistory: async () => [], pushSend: async () => {}, mailSend: async () => {}, access: null });
+  server = createAppServer({ patrimoineDb: path.join(dir, 'p.db'), computeLens: async (body) => demoCompute(body), fetchQuotes: demoQuotes(demo.quotes), fetchHistory: async () => [], pushSend: async () => {}, mailSend: async () => {}, access: null, updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } } });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
   const post = (url, body) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => {
@@ -1680,7 +1680,7 @@ test('Wealth Lens : 0-profile onboarding on Desktop (/) and Mobile (/app)', asyn
   const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wealth-lens-empty-'));
   const prevPeople = process.env.PATRIMOINE_PEOPLE;
   delete process.env.PATRIMOINE_PEOPLE;
-  const emptyServer = createAppServer({ patrimoineDb: path.join(emptyDir, 'empty.db') });
+  const emptyServer = createAppServer({ patrimoineDb: path.join(emptyDir, 'empty.db'), updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } } });
   let emptyBase;
   try {
     await new Promise((r) => emptyServer.listen(0, '127.0.0.1', r));
@@ -1736,7 +1736,7 @@ test('Wealth Lens : Built-in password auth (onboarding lock, /login, Desktop & M
   const authDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wealth-lens-auth-'));
   const prevPeople = process.env.PATRIMOINE_PEOPLE;
   delete process.env.PATRIMOINE_PEOPLE;
-  const authServer = createAppServer({ patrimoineDb: path.join(authDir, 'auth.db') });
+  const authServer = createAppServer({ patrimoineDb: path.join(authDir, 'auth.db'), updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } } });
   let authBase;
   try {
     await new Promise((r) => authServer.listen(0, '127.0.0.1', r));
@@ -1808,6 +1808,7 @@ test('Wealth Lens : Universal mobile app WebView hooks (/login, /app#reglages se
   const nativeServer = createAppServer({
     patrimoineDb: path.join(dir, 'native.db'),
     authConfig: { password: 'native-app-password', passwordHash: null, disabled: false, sessionDays: 30 },
+    updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } },
   });
   try {
     await new Promise((r) => nativeServer.listen(0, '127.0.0.1', r));
@@ -1995,5 +1996,115 @@ test('Wealth Lens : Layout, margin & styling guard across ALL Desktop (1440×900
     }
   }
 });
+
+test('Wealth Lens : In-app update banner, XSS-safe changelog modal, 1-click update, and Mobile APK banner', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wealth-lens-upd-'));
+  const prevPeople = process.env.PATRIMOINE_PEOPLE;
+  delete process.env.PATRIMOINE_PEOPLE;
+  let webhookHits = 0;
+  const mockRel = {
+    tag_name: 'v1.4.0',
+    name: 'Wealth Lens v1.4.0',
+    html_url: 'https://github.com/Misterbural/wealth-lens/releases/tag/v1.4.0',
+    published_at: '2026-12-01T10:00:00Z',
+    body: '## What is new\n- Added 1-click updates\n- Safe <script>window.__xss=1</script> escaping',
+    assets: [
+      { name: 'wealth-lens-android.apk', browser_download_url: 'https://github.com/Misterbural/wealth-lens/releases/download/v1.4.0/wealth-lens-android.apk' },
+    ],
+  };
+  const updServer = createAppServer({
+    patrimoineDb: path.join(dir, 'upd.db'),
+    updatesOptions: {
+      currentVersion: '1.0.0',
+      bootId: 'upd-boot-1',
+      inDocker: true,
+      isGitRepo: false,
+      env: { WEALTH_LENS_UPDATE_WEBHOOK_URL: 'http://watchtower:8080/v1/update', WEALTH_LENS_UPDATE_WEBHOOK_TOKEN: 'tok' },
+      fetchFn: async (url) => {
+        if (String(url).includes('api.github.com')) return { ok: true, status: 200, json: async () => mockRel };
+        webhookHits++;
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      },
+    },
+  });
+  try {
+    await new Promise((r) => updServer.listen(0, '127.0.0.1', r));
+    const uBase = `http://127.0.0.1:${updServer.address().port}`;
+    const store = await updServer.patrimoineStore();
+    store.createPerson({ name: 'Alex' });
+
+    // 1. Desktop: banner appears, changelog modal renders markdown safely (no XSS), 1-click update hits webhook, Settings card works.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', locale: 'en-US' });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(e.message));
+      try {
+        await page.goto(`${uBase}/`);
+        await page.waitForSelector('#update-banner', { state: 'visible', timeout: 10000 });
+        assert.match(await page.locator('#update-banner').innerText(), /v1\.4\.0/);
+
+        // Open Changelog modal and verify safe HTML rendering (no script execution).
+        await page.click('#update-banner [data-upd-changelog]');
+        await page.waitForSelector('#update-modal', { state: 'visible', timeout: 10000 });
+        assert.match(await page.locator('#update-modal .updates-changelog').innerText(), /Added 1-click updates/);
+        assert.equal(await page.evaluate(() => Boolean(window.__xss)), false);
+        await page.click('#update-modal [data-upd-close]');
+
+        // Dismiss banner -> hidden on reload, while Settings > Updates still shows the release.
+        await page.click('#update-banner [data-upd-dismiss]');
+        assert.equal(await page.locator('#update-banner').isVisible(), false);
+        await page.click('#tabs [data-group="reglages"]');
+        await page.waitForSelector('#updates-card [data-upd-apply]', { state: 'visible', timeout: 10000 });
+        assert.match(await page.locator('#updates-card').innerText(), /v1\.4\.0/);
+
+        // Trigger 1-click update via Settings button -> calls webhook.
+        await page.click('#updates-card [data-upd-apply]');
+        await page.waitForFunction(() => document.querySelector('#updates-card')?.innerText.includes('Waiting for container restart'), { timeout: 10000 });
+        assert.equal(webhookHits, 1);
+        assert.deepEqual(errs, []);
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 2. Mobile native Android UA (WealthLensApp/1.0.0): shows APK download banner + Updates sheet with zero overflow.
+    {
+      const ctx = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        colorScheme: 'dark',
+        locale: 'en-US',
+        userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 WealthLensApp/1.0.0',
+      });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(e.message));
+      try {
+        await page.goto(`${uBase}/app`);
+        await page.waitForSelector('#m-update-banner', { state: 'visible', timeout: 10000 });
+        const apkHref = await page.locator('#m-update-banner a[href$=".apk"]').getAttribute('href');
+        assert.equal(apkHref, mockRel.assets[0].browser_download_url);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+
+        // Open Updates bottom sheet directly by tapping the banner text.
+        await page.click('#m-update-banner .m-upd-txt');
+        await page.waitForSelector('.sheet.open .m-upd-changelog', { state: 'visible', timeout: 10000 });
+        assert.match(await page.locator('.sheet.open').innerText(), /Added 1-click updates/);
+        assert.deepEqual(errs, []);
+      } finally {
+        await ctx.close();
+      }
+    }
+  } finally {
+    if (prevPeople !== undefined) process.env.PATRIMOINE_PEOPLE = prevPeople;
+    await new Promise((r) => updServer.close(r));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 
 
