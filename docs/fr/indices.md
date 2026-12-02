@@ -33,14 +33,16 @@ d'abord désactiver le suivi. Un indice personnalisé peut être relié à une p
 
 Pour chaque indice, les sources sont essayées dans l'ordre et la première qui répond est utilisée :
 
-1. **Positions du jour d'un ETF physique Xtrackers (DWS), SPDR (State Street) ou Invesco.** Elles répondent
-   depuis un serveur et donnent le pays et le secteur de chaque société. Quand deux fournisseurs répliquent
-   l'indice, le second sert de secours.
+1. **Positions du jour d'un ETF physique Xtrackers (DWS) ou SPDR (State Street).** Elles répondent depuis un
+   serveur et donnent le pays et le secteur de chaque société. Quand deux fournisseurs répliquent l'indice, le
+   second sert de secours. L'API Invesco refuse souvent les serveurs (HTTP 406) : Invesco ne sert donc que de
+   secours pour le Nasdaq-100.
 2. **L'outil public des constituants MSCI**, en dernier : nom et poids seulement, avec parfois plusieurs mois de
    retard sur les rebalancements.
 
 Il n'y a aucune source iShares : iShares bloque les requêtes venant d'un serveur / VPS (HTTP 403, les plages
-d'adresses des hébergeurs sont refusées par sa protection anti-bot). Pour tester toutes les sources depuis le serveur : `node src/cli.js check`.
+d'adresses des hébergeurs sont refusées par sa protection anti-bot). Slickcharts (HTTP 403) et le service de
+pondérations Nasdaq (réponses vides) ont été retirés pour la même raison. Pour tester toutes les sources depuis le serveur : `node src/cli.js check`.
 
 ## Alertes de source
 

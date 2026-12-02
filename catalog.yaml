@@ -8,8 +8,10 @@
 #    (name + weight only, and it can lag live rebalances by months).
 # 2. No iShares source: iShares refuses requests coming from servers/VPS (HTTP 403,
 #    datacenter IP ranges are blocked by its anti-bot protection). Use physical ETFs whose
-#    providers answer from servers: Xtrackers (DWS), SPDR (State Street), Invesco.
-#    The "Add an index" form warns against iShares links for the same reason.
+#    providers answer from servers: Xtrackers (DWS) and SPDR (State Street). The Invesco API
+#    often refuses servers too (HTTP 406), so it only comes as a fallback; Slickcharts (HTTP 403)
+#    and the Nasdaq weighting service (empty answers) were dropped for the same reason.
+#    The "Add an index" form warns against iShares links.
 # 3. `classification: msci` marks a source whose country / sector are MSCI's (an ETF
 #    replicating an MSCI index). When two sources disagree on a company's country or
 #    sector, the MSCI one wins everywhere (see src/classification.js).
@@ -108,23 +110,17 @@ indices:
       - type: http
         label: SPDR S&P 500 ETF Trust (SPY, daily holdings)
         url: https://www.ssga.com/us/en/intermediary/etfs/library-content/products/fund-data/etfs/us/holdings-daily-us-en-spy.xlsx
-      - type: http
-        label: Slickcharts S&P 500
-        url: https://www.slickcharts.com/sp500
 
   nasdaq100:
     label: Nasdaq-100
-    etfs: Invesco QQQ / EQQQ, iShares Nasdaq 100 (CNDX), Amundi PEA Nasdaq-100
+    etfs: Xtrackers Nasdaq 100 (XNAS), Invesco QQQ / EQQQ, iShares Nasdaq 100 (CNDX), Amundi PEA Nasdaq-100
     sources:
       - type: http
-        label: Invesco QQQ Trust (daily holdings)
-        url: https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasses/QQQ/holdings/fund?idType=ticker&interval=monthly&productType=ETF&loadType=initial
+        label: Xtrackers Nasdaq 100 UCITS ETF 1C (XNAS, daily holdings)
+        url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/IE00BMFKG444/
       - type: http
         label: Invesco QQQ Trust (daily holdings, by CUSIP)
         url: https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasses/46090E103/holdings/fund?idType=cusip&productType=ETF
-      - type: nasdaq
-        symbol: NDX
-        label: Nasdaq Global Indexes (official NDX weights)
 
   euro_stoxx_50:
     label: EURO STOXX 50

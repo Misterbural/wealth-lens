@@ -31,13 +31,14 @@ positions for look-through.
 
 For each index, sources are tried in order and the first one that answers is used:
 
-1. **Physical ETF daily holdings from Xtrackers (DWS), SPDR (State Street) or Invesco.** They answer from
-   servers and carry each company's country and sector. Where two providers replicate the index, the second one
-   is the fallback.
+1. **Physical ETF daily holdings from Xtrackers (DWS) or SPDR (State Street).** They answer from servers and
+   carry each company's country and sector. Where two providers replicate the index, the second one is the
+   fallback. The Invesco API often refuses servers (HTTP 406), so Invesco only comes as a Nasdaq-100 fallback.
 2. **MSCI's public constituents tool**, last: name and weight only, and it can lag live rebalances by months.
 
 There is no iShares source: iShares blocks requests from servers / VPS (HTTP 403, datacenter IP ranges
-are refused by its anti-bot protection). Check every source from the server with `node src/cli.js check`.
+are refused by its anti-bot protection). Slickcharts (HTTP 403) and the Nasdaq weighting service (empty
+answers) were dropped for the same reason. Check every source from the server with `node src/cli.js check`.
 
 ## Source alerts
 
