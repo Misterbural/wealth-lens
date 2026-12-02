@@ -3,38 +3,101 @@ import { test } from 'node:test';
 
 const { parseFundReport } = await import('../src/fund-report-pdf.js');
 const { buildReport, candidateUrls, dateFromUrl, findNewReports, loadCompanies, monthsToCheck, reportDates } = await import('../src/fund-update.js');
-const { fixture, mockFetch } = await import('./helpers.js');
+const { mockFetch } = await import('./helpers.js');
+const { buildSyntheticFundReportPdf } = await import('./helpers/synthetic-datasets.js');
 
 const SITE = 'https://www.independance-am.com';
 const SMALL = 'reporting-europe-small-x-eur-c2-fr';
 const MID = 'reporting-europe-mid-i-eur-c3-fr';
 
-test('rapport PDF Europe Mid : taux, 10 premières lignes, liste complète, pays', async () => {
-  const r = await parseFundReport(fixture('independance_mid_260930.pdf'));
-  assert.equal(r.investedPct, 99.24);
-  assert.equal(r.count, 56);
-  assert.equal(r.names.length, 56);
+const SYNTH_MID_LIST = [
+  'Publicis', 'Caf', 'Capgemini', 'Elis', 'Nexans', 'Metlen Energy & Metals Plc',
+  'Buzzi', 'Danieli', 'Krones', 'Technip Energies', 'Vicat', 'Ksb Se & Co',
+];
+const SYNTH_MID_PDF = buildSyntheticFundReportPdf({
+  investedPct: 98.45,
+  listed: SYNTH_MID_LIST,
+  top: [
+    { name: 'Caf', weight: 4.5 },
+    { name: 'Publicis', weight: 3.9 },
+    { name: 'Capgemini', weight: 3.6 },
+    { name: 'Elis', weight: 3.2 },
+    { name: 'Nexans', weight: 3.0 },
+    // nom écrit sur deux lignes dans le tableau
+    { name: 'Metlen Energy & Metals Plc', lines: ['Metlen Energy &', 'Metals Plc'], weight: 2.8 },
+    { name: 'Buzzi', weight: 2.6 },
+    { name: 'Danieli', weight: 2.4 },
+    { name: 'Krones', weight: 2.2 },
+    { name: 'Vicat', weight: 2.0 },
+  ],
+  countries: [
+    ['France', 27.1],
+    ['Espagne', 14.1],
+    ['Pays-Bas', 9.1],
+    ['Italie', 8.1],
+    ['Royaume-Uni', 7.9],
+    ["Reste de l'Europe", 33.7],
+  ],
+});
+
+const SYNTH_SMALL_LIST = [
+  'Alten', 'Aubay', 'Befesa', 'Cairn Homes', 'Campine', 'Cenergy Holdings',
+  'Clinica Baviera', 'Derichebourg', 'Fountaine Pajot', 'Hanza', 'Heijmans', 'Scanfil',
+];
+const SYNTH_SMALL_PDF = buildSyntheticFundReportPdf({
+  investedPct: 99.12,
+  announcedCount: SYNTH_SMALL_LIST.length + 1, // 1 case vide dans la colonne (trou d'espacement)
+  holeAfterIndex: 3,
+  listed: SYNTH_SMALL_LIST,
+  top: [
+    { name: 'Alten', weight: 4.8 },
+    { name: 'Aubay', weight: 4.1 },
+    { name: 'Befesa', weight: 3.4 },
+    { name: 'Cairn Homes', weight: 3.3 },
+    { name: 'Campine', weight: 3.3 },
+    { name: 'Cenergy Holdings', weight: 3 },
+    { name: 'Clinica Baviera', weight: 2.5 },
+    { name: 'Derichebourg', weight: 2.5 },
+    { name: 'Fountaine Pajot', weight: 2.5 },
+    { name: 'Hanza', weight: 2.5 },
+  ],
+  countries: [
+    ['France', 20.8],
+    ['Espagne', 12.8],
+    ['Italie', 9.7],
+    ['Grèce', 9],
+    ['Allemagne', 7.9],
+    ["Reste de l'Europe", 39.8],
+  ],
+});
+
+test('rapport PDF synthétique Europe Mid : taux, 10 premières lignes (nom sur 2 lignes), liste complète, pays', async () => {
+  const r = await parseFundReport(SYNTH_MID_PDF);
+  assert.equal(r.investedPct, 98.45);
+  assert.equal(r.count, 12);
+  assert.equal(r.unnamed, 0);
+  assert.equal(r.names.length, 12);
   assert.equal(r.top.length, 10);
   assert.deepEqual(r.top[0], { name: 'Caf', weight: 4.5 });
-  // nom écrit sur deux lignes dans le tableau
   assert.deepEqual(r.top[5], { name: 'Metlen Energy & Metals Plc', weight: 2.8 });
   assert.deepEqual(r.countries, { France: 27.1, Espagne: 14.1, 'Pays-Bas': 9.1, Italie: 8.1, 'Royaume-Uni': 7.9, rest: 33.7 });
   assert.equal(r.names[0], 'Publicis');
   assert.equal(r.names.at(-1), 'Ksb Se & Co');
 });
 
-test('rapport PDF Europe Small', async () => {
-  const r = await parseFundReport(fixture('independance_small_260930.pdf'));
-  assert.equal(r.investedPct, 99.92);
-  assert.equal(r.names.length, 66);
+test('rapport PDF synthétique Europe Small (avec case vide récupérée par espacement)', async () => {
+  const r = await parseFundReport(SYNTH_SMALL_PDF);
+  assert.equal(r.investedPct, 99.12);
+  assert.equal(r.names.length, 12);
+  assert.equal(r.unnamed, 1);
   assert.deepEqual(r.top.map((t) => t.weight), [4.8, 4.1, 3.4, 3.3, 3.3, 3, 2.5, 2.5, 2.5, 2.5]);
   assert.deepEqual(r.countries, { France: 20.8, Espagne: 12.8, Italie: 9.7, 'Grèce': 9, Allemagne: 7.9, rest: 39.8 });
 });
 
-test('toutes les sociétés des rapports sont connues (pays et secteur)', async () => {
+test('toutes les sociétés des rapports synthétiques sont connues (pays et secteur)', async () => {
   const companies = loadCompanies();
-  for (const f of ['independance_mid_260930.pdf', 'independance_small_260930.pdf']) {
-    const parsed = await parseFundReport(fixture(f));
+  for (const pdf of [SYNTH_MID_PDF, SYNTH_SMALL_PDF]) {
+    const parsed = await parseFundReport(pdf);
     const { report, review } = buildReport(parsed, { label: 'x', asOf: '2026-09-30', url: 'u', companies, snapshot: null });
     assert.deepEqual(review, []);
     assert.ok(report.holdings.every((h) => h.country && h.sector));

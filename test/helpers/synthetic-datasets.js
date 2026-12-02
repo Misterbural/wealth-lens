@@ -167,3 +167,145 @@ export function writeSyntheticActiveFunds(dataDir, { asOf = '2026-10-30' } = {})
   const midFile = writeReport(targetReportDir('data/active-funds/independance-europe-mid', dataDir), midReport);
   return { asOf, smallFile, midFile, sharedCount: shared.length };
 }
+
+function encodePdfWinAnsi(str) {
+  let out = '';
+  for (const ch of String(str)) {
+    const cp = ch.codePointAt(0);
+    if (ch === '\\' || ch === '(' || ch === ')') {
+      out += `\\${ch}`;
+    } else if (cp === 0x20ac) {
+      out += '\\200'; // Euro sign in WinAnsiEncoding
+    } else if (cp >= 0x20 && cp <= 0x7e) {
+      out += ch;
+    } else if (cp >= 0xa0 && cp <= 0xff) {
+      out += `\\${cp.toString(8).padStart(3, '0')}`;
+    } else {
+      out += '?';
+    }
+  }
+  return out;
+}
+
+function buildMinimalPdf(pageItemsList) {
+  const objects = [];
+  const addObj = (body) => {
+    objects.push(body);
+    return objects.length;
+  };
+  const catalogId = addObj(''); // 1
+  const pagesId = addObj(''); // 2
+  const fontId = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'); // 3
+
+  const pageIds = [];
+  for (const items of pageItemsList) {
+    const stream = items
+      .map(({ x, y, text, size = 9 }) => `BT /F1 ${size} Tf 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm (${encodePdfWinAnsi(text)}) Tj ET`)
+      .join('\n');
+    const streamBytes = Buffer.byteLength(stream, 'latin1');
+    const contentId = addObj(`<< /Length ${streamBytes} >>\nstream\n${stream}\nendstream`);
+    const pageId = addObj(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${contentId} 0 R >>`);
+    pageIds.push(pageId);
+  }
+
+  objects[catalogId - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
+  objects[pagesId - 1] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
+
+  const chunks = [Buffer.from('%PDF-1.4\n', 'latin1')];
+  let offset = chunks[0].length;
+  const offsets = [0];
+  for (let i = 0; i < objects.length; i++) {
+    offsets.push(offset);
+    const part = Buffer.from(`${i + 1} 0 obj\n${objects[i]}\nendobj\n`, 'latin1');
+    chunks.push(part);
+    offset += part.length;
+  }
+  const xrefPos = offset;
+  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i++) {
+    xref += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  xref += `trailer\n<< /Size ${objects.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  chunks.push(Buffer.from(xref, 'latin1'));
+  return Buffer.concat(chunks);
+}
+
+/**
+ * Generates an in-memory 2-page synthetic active-fund PDF matching the geometric layout parsed by
+ * src/fund-report-pdf.js, with zero proprietary third-party PDF files committed in Git.
+ */
+export function buildSyntheticFundReportPdf({
+  investedPct = 98.5,
+  announcedCount = null,
+  top = [],
+  listed = [],
+  holeAfterIndex = null,
+  countries = [],
+} = {}) {
+  const fmtPct = (v) => `${String(v).replace('.', ',')} %`;
+  const count = announcedCount ?? listed.length;
+
+  const p1 = [
+    { x: 40, y: 780, text: 'Synthetic Monthly Fund Report (Test Fixture)', size: 12 },
+    { x: 40, y: 740, text: "Taux d'investissement" },
+    { x: 240, y: 740, text: fmtPct(investedPct) },
+    { x: 40, y: 720, text: 'Nombre de titres en portefeuille' },
+    { x: 240, y: 720, text: String(count) },
+  ];
+
+  const p2 = [
+    { x: 40, y: 760, text: 'Répartition géographique' },
+    { x: 40, y: 560, text: 'Répartition par capitalisation' },
+    { x: 280, y: 760, text: 'Ratios clés' },
+    { x: 40, y: 500, text: 'Principaux investissements' },
+    { x: 40, y: 484, text: 'Titres' },
+    { x: 210, y: 484, text: 'Pondération' },
+    { x: 350, y: 760, text: 'Capitalisation des sociétés du portefeuille' },
+  ];
+
+  // Pie-chart percentage labels positioned clockwise from 12 o'clock around (cx, cy).
+  const cx = 110;
+  const cy = 665;
+  const r = 42;
+  let cum = 0;
+  countries.forEach(([label, pct], idx) => {
+    const midDeg = (cum + pct / 2) * 3.6;
+    const rad = (midDeg * Math.PI) / 180;
+    const txt = fmtPct(pct);
+    const approxW = txt.length * 4.5;
+    p2.push({
+      x: cx + r * Math.sin(rad) - approxW / 2,
+      y: cy + r * Math.cos(rad),
+      text: txt,
+    });
+    p2.push({ x: 185, y: 724 - idx * 16, text: label });
+    cum += pct;
+  });
+
+  // Top 10 holdings (supports optional 2-line wrapped names).
+  top.forEach((entry, idx) => {
+    const y = 462 - idx * 24;
+    p2.push({ x: 210, y, text: fmtPct(entry.weight) });
+    if (Array.isArray(entry.lines)) {
+      p2.push({ x: 40, y: y + 4, text: entry.lines[0] });
+      p2.push({ x: 40, y: y - 4, text: entry.lines[1] });
+    } else {
+      p2.push({ x: 40, y, text: entry.name });
+    }
+  });
+
+  // Complete holdings column with bucket headers to exercise BUCKET filtering and optional hole detection.
+  let yCur = 730;
+  const step = 16;
+  const midIdx = Math.floor(listed.length / 2);
+  listed.forEach((name, idx) => {
+    if (idx === 0) p2.push({ x: 355, y: yCur, text: '> 5 Mds€' });
+    if (idx === midIdx) p2.push({ x: 355, y: yCur, text: '1 - 5 Mds€' });
+    if (idx === listed.length - 1) p2.push({ x: 355, y: yCur, text: '< 1 Md€' });
+    p2.push({ x: 430, y: yCur, text: name });
+    yCur -= holeAfterIndex === idx ? step * 2 : step;
+  });
+
+  return buildMinimalPdf([p1, p2]);
+}
+
