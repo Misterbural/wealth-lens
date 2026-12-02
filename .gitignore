@@ -1,0 +1,22 @@
+node_modules/
+config/captures/
+.cache/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.local
+backups/
+custom-logos/
+ios/WealthLens.xcodeproj/
+ios/build/
+ios/*.ipa
+*.apk
+captures/
+shots/
+# Locally hydrated third-party market datasets (kept outside Git by default in WEALTH_LENS_DATA_DIR)
+data/backtest/
+data/msci-world-eur-net-monthly.json
+data/reference-snapshot.json.gz
+data/active-funds/*/*.yaml
+

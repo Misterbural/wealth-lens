@@ -1,0 +1,13 @@
+Fund Ticker,Security Identifier,Holding Ticker,Shares/Par Value,MarketValue,Weight,Name,Class of Shares,Sector,Date
+QQQ,67066G104,NVDA    ,1000,1000,9.80,NVIDIA Corp,Common Stock,Information Technology,09/26/2026
+QQQ,594918104,MSFT    ,1000,1000,8.50,Microsoft Corp,Common Stock,Information Technology,09/26/2026
+QQQ,037833100,AAPL    ,1000,1000,7.90,Apple Inc,Common Stock,Information Technology,09/26/2026
+QQQ,023135106,AMZN    ,1000,1000,5.40,Amazon.com Inc,Common Stock,Consumer Discretionary,09/26/2026
+QQQ,11135F101,AVGO    ,1000,1000,5.10,Broadcom Inc,Common Stock,Information Technology,09/26/2026
+QQQ,30303M102,META    ,1000,1000,3.60,Meta Platforms Inc,Class A,Communication Services,09/26/2026
+QQQ,02079K305,GOOGL   ,1000,1000,2.90,Alphabet Inc,Class A,Communication Services,09/26/2026
+QQQ,02079K107,GOOG    ,1000,1000,2.70,Alphabet Inc,Class C,Communication Services,09/26/2026
+QQQ,88160R101,TSLA    ,1000,1000,2.60,Tesla Inc,Common Stock,Consumer Discretionary,09/26/2026
+QQQ,N07059210,ASML    ,1000,1000,0.90,ASML Holding NV,ADR,Information Technology,09/26/2026
+QQQ,G0R25W104,ARM     ,1000,1000,0.40,Arm Holdings PLC,ADR,Information Technology,09/26/2026
+QQQ,000000000,CASH    ,1000,1000,0.00,US Dollar,Cash,Cash,09/26/2026

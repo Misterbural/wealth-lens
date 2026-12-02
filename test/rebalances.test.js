@@ -1,0 +1,516 @@
+import './people.js';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-rebal-'));
+process.env.PORTFOLIO_INDEX_HISTORY = path.join(tmp, 'history');
+const CACHE = path.join(tmp, 'cache');
+
+const { mockFetch } = await import('./helpers.js');
+const { loadCatalog } = await import('../src/catalog.js');
+const {
+  alertMarkdown,
+  checkRebalances,
+  listEvents,
+  listSnapshots,
+  loadSnapshotOf,
+  normalizeEtfHoldingsUrl,
+  openRebalances,
+  prioritizeRebalanceSources,
+  rebalanceDetail,
+  rebalanceSlotKey,
+  resolveRebalanceCadence,
+  serializeSnapshot,
+  watchedIndices,
+} = await import('../src/rebalances.js');
+const { openStore } = await import('../src/patrimoine-store.js');
+const { createAppServer } = await import('../src/server.js');
+const { runPeriodicJobs } = await import('../src/patrimoine-sync.js');
+
+const KEY = 'msci_world_momentum';
+const catalog = loadCatalog();
+const rawEntry = catalog.indices[KEY];
+const entry = { ...rawEntry, msci: rawEntry.sources.find((s) => s.type === 'msci') };
+const at = (d) => new Date(`${d}T06:00:00Z`);
+
+let current = [];
+const msci = (list) => {
+  current = list;
+};
+const respond = () => ({
+  body: JSON.stringify({ constituents: current.map(([n, w]) => ({ security_name: n, security_weight: String(w) })) }),
+  type: 'application/json',
+});
+
+const BASE = [
+  ['NVIDIA', 30],
+  ['APPLE', 25],
+  ['MICROSOFT', 20],
+  ['ALPHABET A', 10],
+  ['ALPHABET C', 8],
+  ['EXXON MOBIL CORP', 4],
+  ['JOHNSON & JOHNSON', 3],
+];
+
+test('default watched index is MSCI World with physical ETF prioritized and MSCI 990100 fallback', () => {
+  const watched = watchedIndices();
+  assert.deepEqual(watched.map((e) => e.key), ['msci_world']);
+  assert.equal(watched[0].sources[0].type, 'http');
+  assert.match(watched[0].sources[0].label, /SWDA|URTH/i);
+  assert.deepEqual(watched.map((e) => e.msci.index_code), ['990100']);
+  assert.equal(entry.msci.index_code, '703755');
+
+  // Every major index in catalog.yaml has a physical ETF / official primary source ahead of MSCI fallback.
+  for (const key of ['msci_world', 'msci_world_quality', 'msci_world_momentum', 'msci_acwi', 'msci_em', 'msci_usa', 'msci_usa_quality', 'sp500', 'nasdaq100', 'euro_stoxx_50', 'stoxx_europe_600', 'cac40']) {
+    const ordered = prioritizeRebalanceSources(catalog.indices[key]?.sources);
+    assert.ok(ordered.length >= 1, `${key} should have at least 1 rebalance source`);
+    assert.notEqual(ordered[0].type, 'msci', `${key} should prioritize physical ETF or official source over delayed MSCI tool`);
+  }
+});
+
+test('normalizeEtfHoldingsUrl: converts iShares product pages to CSV and blocks SSRF/private targets', () => {
+  assert.equal(
+    normalizeEtfHoldingsUrl('https://www.ishares.com/us/products/256101/ishares-msci-usa-quality-factor-etf'),
+    'https://www.ishares.com/us/products/256101/ishares-msci-usa-quality-factor-etf/1467271812596.ajax?fileType=csv&fileName=holdings&dataType=fund',
+  );
+  assert.equal(
+    normalizeEtfHoldingsUrl('https://www.ishares.com/fr/particuliers/fr/products/270054/ishares-msci-world-quality-factor-ucits-etf/'),
+    'https://www.ishares.com/uk/individual/en/products/270054/ishares-msci-world-quality-factor-ucits-etf/1506575576011.ajax?fileType=csv&fileName=holdings&dataType=fund',
+  );
+  const directCsv = 'https://www.ssga.com/us/en/intermediary/library-content/products/fund-data/etfs/us/holdings-daily-us-en-spy.xlsx';
+  assert.equal(normalizeEtfHoldingsUrl(directCsv), directCsv);
+
+  for (const bad of [
+    'http://www.ishares.com/us/products/256101',
+    'https://user:pass@example.com/holdings.csv',
+    'https://localhost/holdings.csv',
+    'https://127.0.0.1/holdings.csv',
+    'https://169.254.169.254/latest/meta-data',
+    'https://10.0.0.5/holdings.csv',
+    'https://192.168.1.10/holdings.csv',
+    'https://[::1]/holdings.csv',
+    'ftp://example.com/holdings.csv',
+  ]) {
+    assert.throws(() => normalizeEtfHoldingsUrl(bad), `should reject ${bad}`);
+  }
+});
+
+test('relevés successifs : départ, jours sans changement, puis rebalancement avec la veille comme « avant »', async (t) => {
+  mockFetch(t, { 'msci.com': respond });
+  const opts = { indices: [entry], cacheDir: CACHE };
+
+  msci(BASE);
+  let [r] = await checkRebalances({ ...opts, now: at('2026-11-02') });
+  assert.equal(r.status, 'baseline');
+  assert.equal(listSnapshots(KEY)[0].role, 'baseline');
+
+  msci(BASE.map(([n, w], i) => [n, w * (i === 0 ? 1.02 : 0.99)]));
+  [r] = await checkRebalances({ ...opts, now: at('2026-11-30') });
+  assert.equal(r.status, 'unchanged');
+  assert.equal(listSnapshots(KEY).length, 1);
+  assert.ok(fs.existsSync(path.join(CACHE, `${KEY}.json`)));
+
+  [r] = await checkRebalances({ ...opts, now: at('2026-11-30') });
+  assert.equal(r.status, 'unchanged');
+
+  msci([
+    ['NVIDIA', 18],
+    ['APPLE', 22],
+    ['MICROSOFT', 20],
+    ['ALPHABET A', 10],
+    ['ALPHABET C', 8],
+    ['ADVANCED MICRO DEVICES', 9],
+    ['MICRON TECHNOLOGY', 8],
+    ['BROADCOM', 5],
+  ]);
+  [r] = await checkRebalances({ ...opts, now: at('2026-12-01') });
+  assert.equal(r.status, 'changed');
+  assert.equal(r.kind, 'rebalancement');
+  assert.equal(r.previous, '2026-11-30');
+  assert.equal(r.previousRole, 'before');
+  assert.deepEqual([r.entries, r.exits], [3, 2]);
+  assert.deepEqual(listSnapshots(KEY).map((s) => [s.date, s.role]), [
+    ['2026-11-02', 'baseline'],
+    ['2026-11-30', 'before'],
+    ['2026-12-01', 'after'],
+  ]);
+
+  const [event] = listEvents(KEY);
+  assert.equal(event.before, '2026-11-30');
+  assert.equal(event.after, '2026-12-01');
+
+  const detail = await rebalanceDetail(loadSnapshotOf(KEY, event.before), loadSnapshotOf(KEY, event.after));
+  assert.deepEqual(detail.entries.map((x) => x.company).sort(), ['Advanced Micro Devices', 'Broadcom', 'Micron Technology'].sort());
+  assert.equal(detail.exits.length, 2);
+  assert.equal(detail.rows.filter((x) => /alphabet/i.test(x.company)).length, 1);
+  assert.ok(Math.abs(detail.entriesPct - 22) < 1e-6);
+  const nvidia = detail.changes.find((x) => /nvidia/i.test(x.company));
+  assert.ok(nvidia.diffPct < -10);
+  assert.ok(detail.turnoverPct > 20 && detail.turnoverPct < 40);
+  assert.ok(detail.bySector.length > 0);
+
+  const md = alertMarkdown(detail, { pageUrl: 'https://example.com/#rebalances' });
+  assert.match(md, /3 /);
+  assert.match(md, /Micron Technology/);
+  assert.match(md, /https:\/\/example\.com\/#rebalances/);
+});
+
+test('poids revus sans entrée ni sortie : détecté sur intervalle consécutif (≤ 18 j), ignoré au-delà', async (t) => {
+  mockFetch(t, { 'msci.com': respond });
+  const dir = path.join(tmp, 'weights');
+  const cacheDir = path.join(tmp, 'weights-cache');
+  const opts = { indices: [entry], dir, cacheDir };
+  msci(BASE);
+  await checkRebalances({ ...opts, now: at('2026-05-01') });
+  await checkRebalances({ ...opts, now: at('2026-05-15') });
+  msci(BASE.map(([n], i) => [n, [10, 15, 20, 20, 15, 10, 10][i]]));
+  // 17 days after 2026-05-15 (bimonthly consecutive interval <= 18 days) -> detected!
+  const [r] = await checkRebalances({ ...opts, now: at('2026-06-01') });
+  assert.equal(r.status, 'changed');
+  assert.equal(r.entries + r.exits, 0);
+  assert.equal(r.kind, 'rebalancement');
+
+  const dir2 = path.join(tmp, 'weights-nocache');
+  msci(BASE);
+  await checkRebalances({ indices: [entry], dir: dir2, now: at('2026-05-01') });
+  msci(BASE.map(([n], i) => [n, [10, 15, 20, 20, 15, 10, 10][i]]));
+  // 31 days without intermediate snapshot (> 18 days) -> weight drift alone ignored.
+  const [r2] = await checkRebalances({ indices: [entry], dir: dir2, now: at('2026-06-01') });
+  assert.equal(r2.status, 'unchanged');
+});
+
+test('garde-fous : réponse partielle ignorée, essai à blanc sans écriture', async (t) => {
+  mockFetch(t, { 'msci.com': respond });
+  const dir = path.join(tmp, 'guard');
+  msci(BASE);
+  const [dry] = await checkRebalances({ indices: [entry], dir, now: at('2026-05-01'), dryRun: true });
+  assert.equal(dry.status, 'baseline');
+  assert.equal(fs.existsSync(dir), false);
+  await checkRebalances({ indices: [entry], dir, now: at('2026-05-01') });
+  msci(BASE.slice(0, 2));
+  const [r] = await checkRebalances({ indices: [entry], dir, now: at('2026-05-02') });
+  assert.equal(r.status, 'error');
+  assert.match(r.error, /2 /);
+  assert.equal(listSnapshots(KEY, dir).length, 1);
+});
+
+test('physical ETF priority, ETF micro-noise filtering, country/sector preservation, and MSCI fallback', async () => {
+  const store = await openStore(':memory:');
+  const calls = [];
+  let failEtf = false;
+  let etfHoldings = [
+    { name: 'NVIDIA', weight: 30, country: 'United States', sector: 'Information Technology' },
+    { name: 'APPLE', weight: 25, country: 'United States', sector: 'Information Technology' },
+    { name: 'MICROSOFT', weight: 20, country: 'United States', sector: 'Information Technology' },
+    { name: 'NOVO NORDISK', weight: 15, country: 'Denmark', sector: 'Health Care' },
+    { name: 'ASML HOLDING', weight: 10, country: 'Netherlands', sector: 'Information Technology' },
+  ];
+  const fetchRawFn = async (spec) => {
+    calls.push(spec.type);
+    if (spec.type === 'http' && failEtf) throw new Error('ETF CSV 503');
+    return etfHoldings;
+  };
+  try {
+    const reb = openRebalances(store, { fetchRawFn });
+
+    // 1. Baseline uses physical ETF (http) FIRST without ever calling MSCI.
+    const { results: [r1] } = await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-10-01') });
+    assert.equal(r1.status, 'baseline');
+    assert.equal(r1.sourceKind, 'etf');
+    assert.deepEqual(calls, ['http']);
+
+    // 2. Tiny physical ETF sampling dust (1 line at 0.004%) on Oct 15 is ignored as noise.
+    etfHoldings = [...etfHoldings, { name: 'TINY SPINOFF', weight: 0.004, country: 'United States', sector: 'Industrials' }];
+    const { results: [r2] } = await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-10-15') });
+    assert.equal(r2.status, 'unchanged');
+
+    // 3. Real rebalance on Nov 1 (new significant constituents) is detected and preserves country/sector + sourceLabel.
+    etfHoldings = [
+      { name: 'NVIDIA', weight: 28, country: 'United States', sector: 'Information Technology' },
+      { name: 'APPLE', weight: 24, country: 'United States', sector: 'Information Technology' },
+      { name: 'MICROSOFT', weight: 20, country: 'United States', sector: 'Information Technology' },
+      { name: 'ASML HOLDING', weight: 10, country: 'Netherlands', sector: 'Information Technology' },
+      { name: 'BROADCOM', weight: 10, country: 'United States', sector: 'Information Technology' },
+      { name: 'PALANTIR TECHNOLOGIES', weight: 8, country: 'United States', sector: 'Information Technology' },
+    ];
+    const { results: [r3] } = await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-11-01') });
+    assert.equal(r3.status, 'changed');
+    assert.equal(r3.sourceKind, 'etf');
+    const det = await reb.detail('msci_world', '2026-11-01');
+    assert.ok(det.sourceLabel);
+    assert.ok(det.entries.some((e) => /Palantir/i.test(e.company) && e.country === 'États-Unis'));
+    assert.ok(det.exits.some((e) => /Novo Nordisk/i.test(e.company) && e.country === 'Danemark'));
+    assert.ok(det.byCountry.some((c) => c.label === 'Danemark' && c.diffPct < 0));
+    assert.ok(det.bySector.length >= 2);
+
+    // 4. Automatic MSCI fallback when all physical ETF CSV endpoints fail.
+    calls.length = 0;
+    failEtf = true;
+    const { results: [r4] } = await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-11-15') });
+    assert.equal(r4.status, 'unchanged');
+    assert.equal(r4.sourceKind, 'msci');
+    assert.equal(calls.at(-1), 'msci');
+    assert.ok(calls.includes('http'));
+  } finally {
+    store.close();
+  }
+});
+
+test('fichier de relevé : une ligne par société, relu à l’identique', () => {
+  const s = { index: 'x', date: '2026-01-02', role: 'after', constituents: [['A B', 1.5], ['C "D"', 2]] };
+  const text = serializeSnapshot(s);
+  assert.deepEqual(JSON.parse(text), s);
+  assert.match(text, /\n {4}\["A B",1\.5\],\n/);
+});
+
+test('SQLite openRebalances & API : full catalog indices, custom physical ETF URL, anti-SSRF, check & detail', async () => {
+  const fetchRawFn = async () => current.map(([name, weight]) => ({ name, weight }));
+  const server = createAppServer({ patrimoineDb: ':memory:', rebalanceFetchRaw: fetchRawFn });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    // Standalone /rebalancements page is removed (managed inside Allocation > Rebalances).
+    assert.equal((await fetch(`${base}/rebalancements`)).status, 404);
+
+    // Default seeded with MSCI World + exposes bimonthly cadence and ALL non-active catalog indices.
+    const initial = await (await fetch(`${base}/api/rebalances`)).json();
+    assert.deepEqual(initial.indices.map((x) => x.key), ['msci_world']);
+    assert.equal(initial.cadence, 'bimonthly');
+    assert.equal(initial.indices[0].sourceKind, 'etf');
+    const availKeys = new Set(initial.availableCatalog.map((c) => c.key));
+    for (const expectedKey of ['sp500', 'nasdaq100', 'msci_world_quality', 'msci_usa', 'msci_usa_quality', 'euro_stoxx_50', 'stoxx_europe_600', 'cac40']) {
+      assert.ok(availKeys.has(expectedKey), `availableCatalog should include ${expectedKey}`);
+    }
+
+    // Add non-MSCI catalog index (S&P 500 via physical ETF IVV/SPY).
+    const addedSp = await (await fetch(`${base}/api/rebalances`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'add', key: 'sp500' }),
+    })).json();
+    const spWatch = addedSp.indices.find((x) => x.key === 'sp500');
+    assert.ok(spWatch);
+    assert.equal(spWatch.sourceKind, 'etf');
+
+    // Add a custom index with a physical iShares ETF product URL (auto-converted to CSV).
+    const addedEtf = await (await fetch(`${base}/api/rebalances`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        op: 'add',
+        etfUrl: 'https://www.ishares.com/us/products/239726/ishares-core-sp-500-etf',
+        label: 'My Custom ETF Index',
+      }),
+    })).json();
+    const etfWatch = addedEtf.indices.find((x) => x.label === 'My Custom ETF Index');
+    assert.ok(etfWatch);
+    assert.match(etfWatch.sourceUrl, /1467271812596\.ajax\?fileType=csv/);
+    assert.equal(etfWatch.sourceKind, 'etf');
+
+    // SSRF attempt (including attempted allowInsecure smuggling) is rejected with HTTP 400.
+    const ssrfRes = await fetch(`${base}/api/rebalances`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'add', etfUrl: 'https://169.254.169.254/latest/meta-data', allowInsecure: true }),
+    });
+    assert.equal(ssrfRes.status, 400);
+
+    // Add MSCI World Momentum watch via catalog key.
+    const added = await (await fetch(`${base}/api/rebalances`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'add', key: KEY }),
+    })).json();
+    assert.ok(added.indices.some((x) => x.key === KEY));
+
+    // Add a custom MSCI index by numeric code + display name via HTTP API.
+    const addedCustom = await (await fetch(`${base}/api/rebalances`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'add', code: '984000', label: 'MSCI USA' }),
+    })).json();
+    const customWatch = addedCustom.indices.find((x) => x.indexCode === '984000');
+    assert.ok(customWatch);
+    assert.equal(customWatch.label, 'MSCI USA');
+
+    // Invalid MSCI index code is rejected with HTTP 400.
+    const badCode = await fetch(`${base}/api/rebalances`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'add', code: 'not-a-code' }),
+    });
+    assert.equal(badCode.status, 400);
+
+    // Trigger manual check via HTTP API (`op: 'check'`) on the newly added custom index.
+    msci(BASE);
+    const check1 = await (await fetch(`${base}/api/rebalances`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'check', key: customWatch.key }),
+    })).json();
+    assert.equal(check1.results[0].status, 'baseline');
+
+    // Remove the custom index via HTTP API (`op: 'remove'`).
+    const afterRemove = await (await fetch(`${base}/api/rebalances`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'remove', key: customWatch.key }),
+    })).json();
+    assert.ok(!afterRemove.indices.some((x) => x.key === customWatch.key));
+
+    // Record baseline, unchanged day, and rebalance change via SQLite manager.
+    const store = await openStore(':memory:');
+    const reb = openRebalances(store, { fetchRawFn });
+    assert.deepEqual(reb.listWatches().indices.map((w) => w.key), ['msci_world']);
+    reb.addWatch({ key: KEY });
+
+    msci(BASE);
+    await reb.checkAll({ onlyKey: KEY, now: at('2026-11-02') });
+    await reb.checkAll({ onlyKey: KEY, now: at('2026-11-30') });
+    msci([
+      ['NVIDIA', 18], ['APPLE', 22], ['MICROSOFT', 20], ['ALPHABET A', 10], ['ALPHABET C', 8],
+      ['ADVANCED MICRO DEVICES', 9], ['MICRON TECHNOLOGY', 8], ['BROADCOM', 5],
+    ]);
+    const { results: [chg] } = await reb.checkAll({ onlyKey: KEY, now: at('2026-12-01') });
+    assert.equal(chg.status, 'changed');
+    const det = await reb.detail(KEY, '2026-12-01');
+    assert.equal(det.entries.length, 3);
+    assert.equal(det.exits.length, 2);
+
+    // Unknown index returns 400 on detail endpoint.
+    const unknown = await fetch(`${base}/api/rebalances/detail?indice=nonexistent_idx`);
+    assert.equal(unknown.status, 400);
+    store.close();
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('rebalanceSlotKey & resolveRebalanceCadence support bimonthly (1st & 15th), monthly, and daily', () => {
+  assert.equal(resolveRebalanceCadence({}), 'bimonthly');
+  assert.equal(resolveRebalanceCadence({ WEALTH_LENS_REBALANCE_CADENCE: 'monthly' }), 'monthly');
+  assert.equal(resolveRebalanceCadence({ WEALTH_LENS_REBALANCE_CADENCE: 'daily' }), 'daily');
+  assert.equal(resolveRebalanceCadence({ WEALTH_LENS_REBALANCE_CADENCE: 'invalid' }), 'bimonthly');
+
+  assert.equal(rebalanceSlotKey('2026-12-01', 'bimonthly'), '2026-12-H1');
+  assert.equal(rebalanceSlotKey('2026-12-14', 'bimonthly'), '2026-12-H1');
+  assert.equal(rebalanceSlotKey('2026-12-15', 'bimonthly'), '2026-12-H2');
+  assert.equal(rebalanceSlotKey('2026-12-31', 'bimonthly'), '2026-12-H2');
+  assert.equal(rebalanceSlotKey('2026-12-15', 'monthly'), '2026-12');
+  assert.equal(rebalanceSlotKey('2026-12-15', 'daily'), '2026-12-15');
+});
+
+test('Node scheduler runPeriodicJobs: bimonthly rebalances (1st & 15th) + notify, monthly/daily override, Saturday backtest, daily active funds', async () => {
+  const store = await openStore(':memory:', { people: [{ id: 'alex', name: 'Alex' }] });
+  const state = { rebalanceSlot: null, backtestWeek: null, activeFundsDate: null };
+  let rebCalls = 0;
+  let btCalls = 0;
+  let fundCalls = 0;
+  const notifications = [];
+  const logs = [];
+  let nextRebResult = { results: [{ status: 'baseline' }], changes: [] };
+
+  const opts = (extra = {}) => ({
+    state,
+    rebalanceCadence: 'bimonthly',
+    getRebalances: async () => ({
+      checkAll: async () => {
+        rebCalls++;
+        return nextRebResult;
+      },
+    }),
+    refreshBacktest: async () => {
+      btCalls++;
+      return 3;
+    },
+    refreshActiveFunds: async () => {
+      fundCalls++;
+      return 1;
+    },
+    notify: async (person, alerts) => {
+      notifications.push({ person, alerts });
+    },
+    log: (m) => logs.push(m),
+    ...extra,
+  });
+
+  try {
+    // 1. Before 06:30 Paris time (05:00 UTC = 06:00 CET on Tuesday 2026-12-01) -> nothing runs.
+    const early = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-01T05:00:00Z') });
+    assert.deepEqual(early, []);
+    assert.deepEqual([rebCalls, btCalls, fundCalls], [0, 0, 0]);
+
+    // 2. Dec 1 08:00 CET -> runs bimonthly H1 rebalance check + daily active funds, skips Saturday backtest.
+    const dec1 = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-01T07:00:00Z') });
+    assert.deepEqual([rebCalls, btCalls, fundCalls], [1, 0, 1]);
+    assert.ok(dec1.some((s) => /baseline/i.test(s)));
+    assert.ok(dec1.some((s) => /active funds/i.test(s)));
+
+    // 3. Dec 2 08:00 CET -> skips rebalances (same 2026-12-H1 slot), still runs daily active funds.
+    const dec2 = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-02T07:30:00Z') });
+    assert.deepEqual([rebCalls, btCalls, fundCalls], [1, 0, 2]);
+    assert.ok(!dec2.some((s) => /rebalances/i.test(s)));
+
+    // 4. Dec 15 08:00 CET -> runs bimonthly H2 rebalance check + triggers notify() on detected rebalance!
+    nextRebResult = {
+      results: [{ status: 'changed' }],
+      changes: [{ label: 'MSCI World', kind: 'rebalancement', entries: 3, exits: 2, turnoverPct: 1.8 }],
+    };
+    const dec15 = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-15T07:30:00Z') });
+    assert.equal(rebCalls, 2);
+    assert.ok(dec15.some((s) => /rebalances \(1 change\)/.test(s)));
+    assert.equal(notifications.length, 1);
+    assert.equal(notifications[0].person, 'alex');
+    assert.match(notifications[0].alerts[0].title, /MSCI World/);
+
+    // 5. Dec 16 -> skips rebalances (still 2026-12-H2).
+    await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-16T07:30:00Z') });
+    assert.equal(rebCalls, 2);
+
+    // 6. Monthly cadence runs once per month (Dec 1 runs, Dec 15 skipped, Jan 1 runs).
+    const monthlyState = { rebalanceSlot: null, backtestWeek: null, activeFundsDate: null };
+    let monthlyRebCalls = 0;
+    const mOpts = {
+      ...opts({
+        state: monthlyState,
+        rebalanceCadence: 'monthly',
+        getRebalances: async () => ({
+          checkAll: async () => {
+            monthlyRebCalls++;
+            return { results: [{ status: 'unchanged' }], changes: [] };
+          },
+        }),
+      }),
+    };
+    await runPeriodicJobs(store, { ...mOpts, now: new Date('2026-12-01T07:00:00Z') });
+    await runPeriodicJobs(store, { ...mOpts, now: new Date('2026-12-15T07:00:00Z') });
+    await runPeriodicJobs(store, { ...mOpts, now: new Date('2027-01-01T07:00:00Z') });
+    assert.equal(monthlyRebCalls, 2);
+
+    // 7. Saturday 08:00 CET (2026-12-05 is Saturday) -> runs weekly backtest refresh + idempotent same week.
+    const sat = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-05T07:00:00Z') });
+    assert.equal(btCalls, 1);
+    assert.ok(sat.some((s) => /backtest data refreshed \(\+3\)/.test(s)));
+    await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-05T11:00:00Z') });
+    assert.equal(btCalls, 1);
+
+    // 8. Thrown error in a job is logged without crashing the scheduler.
+    await runPeriodicJobs(store, {
+      state: { rebalanceSlot: null, backtestWeek: null, activeFundsDate: null },
+      rebalanceCadence: 'bimonthly',
+      now: new Date('2026-12-05T08:00:00Z'),
+      getRebalances: async () => { throw new Error('ETF source offline'); },
+      refreshBacktest: async () => { throw new Error('Yahoo 503'); },
+      refreshActiveFunds: async () => { throw new Error('PDF unreachable'); },
+      log: (m) => logs.push(m),
+    });
+    assert.equal(logs.length, 3);
+  } finally {
+    store.close();
+  }
+});
+
+

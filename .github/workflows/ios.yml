@@ -1,0 +1,93 @@
+name: iOS IPA (Experimental)
+
+# Experimental & untested workflow: generates a universal unsigned .ipa from
+# ios/project.yml on macOS for sideloading via AltStore / SideStore / Xcode.
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      app_host:
+        description: "Optional fixed server hostname (leave empty for universal app)"
+        required: false
+        default: ""
+      ios_bundle_id:
+        description: "iOS bundle identifier (default: app.wealthlens)"
+        required: false
+        default: ""
+      app_group_id:
+        description: "Shared App Group ID (default: group.app.wealthlens)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build universal unsigned iOS app
+        working-directory: ios
+        env:
+          APP_HOST: ${{ inputs.app_host || vars.APP_HOST || '' }}
+          IOS_BUNDLE_ID: ${{ inputs.ios_bundle_id || vars.IOS_BUNDLE_ID || 'app.wealthlens' }}
+          APP_GROUP_ID: ${{ inputs.app_group_id || vars.APP_GROUP_ID || 'group.app.wealthlens' }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          MARKETING_VER="$(node -p "require('../package.json').version" 2>/dev/null || echo 1.0.0)"
+          MARKETING_VER="${MARKETING_VER%%-*}"
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG_VER="${REF_NAME#v}"
+            TAG_VER="${TAG_VER%%-*}"
+            if [[ "$TAG_VER" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+              MARKETING_VER="$TAG_VER"
+            fi
+          fi
+          xcodebuild \
+            -project WealthLens.xcodeproj \
+            -scheme WealthLens \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            APP_HOST="$APP_HOST" \
+            IOS_BUNDLE_ID="$IOS_BUNDLE_ID" \
+            APP_GROUP_ID="$APP_GROUP_ID" \
+            MARKETING_VERSION="$MARKETING_VER" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package experimental unsigned .ipa
+        working-directory: ios
+        run: |
+          mkdir -p Payload dist
+          cp -R build/Build/Products/Release-iphoneos/WealthLens.app Payload/
+          zip -qry dist/wealth-lens-ios-experimental-unsigned.ipa Payload
+
+      - name: Upload experimental unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: wealth-lens-ios-unsigned-ipa
+          path: ios/dist/wealth-lens-ios-experimental-unsigned.ipa
+          if-no-files-found: error

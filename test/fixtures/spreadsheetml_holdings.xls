@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Worksheet ss:Name="Holdings">
+  <Table>
+   <Row><Cell><Data ss:Type="String">Fund holdings as of 26.09.2026</Data></Cell></Row>
+   <Row></Row>
+   <Row>
+    <Cell><Data ss:Type="String">Security Name</Data></Cell><Cell><Data ss:Type="String">ISIN</Data></Cell>
+    <Cell><Data ss:Type="String">Country</Data></Cell><Cell><Data ss:Type="String">Sector</Data></Cell>
+    <Cell><Data ss:Type="String">Weight (%)</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">NVIDIA CORP</Data></Cell><Cell><Data ss:Type="String">US67066G1040</Data></Cell>
+    <Cell><Data ss:Type="String">United States</Data></Cell><Cell><Data ss:Type="String">Information Technology</Data></Cell>
+    <Cell><Data ss:Type="Number">9.71</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">APPLE INC</Data></Cell><Cell><Data ss:Type="String">US0378331005</Data></Cell>
+    <Cell><Data ss:Type="String">United States</Data></Cell>
+    <Cell ss:Index="5"><Data ss:Type="Number">9.50</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">USD CASH</Data></Cell><Cell ss:Index="5"><Data ss:Type="Number">0.12</Data></Cell>
+   </Row>
+  </Table>
+ </Worksheet>
+</Workbook>

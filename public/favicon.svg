@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <clipPath id="r"><rect width="512" height="512" rx="128"/></clipPath>
+    <radialGradient id="i" cx="16%" cy="52%" r="82%" fx="5%" fy="50%">
+      <stop offset="0%" stop-color="#403ca4" stop-opacity="0.98"/>
+      <stop offset="36%" stop-color="#332f82" stop-opacity="0.76"/>
+      <stop offset="70%" stop-color="#221e48" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#17141d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="b" cx="92%" cy="10%" r="64%" fx="96%" fy="6%">
+      <stop offset="0%" stop-color="#5e4021" stop-opacity="0.65"/>
+      <stop offset="46%" stop-color="#342319" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#17141d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="p" cx="56%" cy="94%" r="60%">
+      <stop offset="0%" stop-color="#34263e" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#17141d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="g" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#f7cfa0"/>
+      <stop offset="48%" stop-color="#f1c086"/>
+      <stop offset="100%" stop-color="#e8b272"/>
+    </linearGradient>
+    <filter id="s" x="-15%" y="-15%" width="130%" height="135%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="8" result="b"/>
+      <feOffset in="b" dx="0" dy="6" result="o"/>
+      <feComponentTransfer in="o" result="sh"><feFuncA type="linear" slope="0.38"/></feComponentTransfer>
+      <feMerge><feMergeNode in="sh"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g clip-path="url(#r)">
+    <rect width="512" height="512" fill="#17141d"/>
+    <rect width="512" height="512" fill="url(#i)"/>
+    <rect width="512" height="512" fill="url(#b)"/>
+    <rect width="512" height="512" fill="url(#p)"/>
+    <g fill="url(#g)" filter="url(#s)">
+      <path d="M184 246V376A22 22 0 0 1 162 398H138A22 22 0 0 1 116 376V314A68 68 0 0 1 184 246Z"/>
+      <path d="M286 180V376A22 22 0 0 1 264 398H240A22 22 0 0 1 218 376V248A68 68 0 0 1 286 180Z"/>
+      <path d="M388 114V376A22 22 0 0 1 366 398H342A22 22 0 0 1 320 376V182A68 68 0 0 1 388 114Z"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,111 @@
+# Sociétés des fonds actifs : nom tel qu'écrit dans le rapport mensuel du gérant
+# → nom affiché, pays et secteur (classification GICS, en anglais : traduit par
+# l'outil). Utilisé par la mise à jour automatique (src/fund-update.js) pour
+# compléter chaque nouveau rapport.
+#
+# Quand une société entre en portefeuille et n'est pas listée ici, la mise à jour
+# cherche son pays et son secteur dans la copie de référence (ETF iShares) ; à
+# défaut elle reste « à vérifier » et un ticket GitHub est ouvert. Il suffit
+# alors d'ajouter une ligne ici.
+#
+# Le nom affiché doit être assez précis pour ne pas être confondu avec une autre
+# société des ETF (« Titan » seul serait rapproché de l'indien Titan Company).
+
+"Ageas": { name: "Ageas", country: Belgium, sector: Financials }
+"Alten": { name: "Alten", country: France, sector: Information Technology }
+"Asr Nederland": { name: "ASR Nederland", country: Netherlands, sector: Financials }
+"Aubay": { name: "Aubay", country: France, sector: Information Technology }
+"Autoliv": { name: "Autoliv", country: Sweden, sector: Consumer Discretionary }
+"Avax": { name: "Avax", country: Greece, sector: Industrials }
+"Azimut": { name: "Azimut Holding", country: Italy, sector: Financials }
+"Befesa": { name: "Befesa", country: Germany, sector: Industrials }
+"Buzzi": { name: "Buzzi", country: Italy, sector: Materials }
+"Caf": { name: "Construcciones y Auxiliar de Ferrocarriles (CAF)", country: Spain, sector: Industrials }
+"Cairn Homes": { name: "Cairn Homes", country: Ireland, sector: Consumer Discretionary }
+"Campine": { name: "Campine", country: Belgium, sector: Materials }
+"Capgemini": { name: "Capgemini", country: France, sector: Information Technology }
+"Cementir Holding Nv": { name: "Cementir Holding", country: Italy, sector: Materials }
+"Cenergy Holdings": { name: "Cenergy Holdings", country: Greece, sector: Industrials }
+"Cie Automotive": { name: "CIE Automotive", country: Spain, sector: Consumer Discretionary }
+"Clinica Baviera": { name: "Clinica Baviera", country: Spain, sector: Health Care }
+"Compagnie Des Alpes": { name: "Compagnie des Alpes", country: France, sector: Consumer Discretionary }
+"Danieli": { name: "Danieli", country: Italy, sector: Industrials }
+"Dassault Aviation": { name: "Dassault Aviation", country: France, sector: Industrials }
+"Dekuple": { name: "Dekuple", country: France, sector: Communication Services }
+"Derichebourg": { name: "Derichebourg", country: France, sector: Industrials }
+"Dof Group": { name: "DOF Group", country: Norway, sector: Energy }
+"Drägerwerk": { name: "Draegerwerk", country: Germany, sector: Health Care }
+"Edenred": { name: "Edenred", country: France, sector: Financials }
+"Elis": { name: "Elis", country: France, sector: Industrials }
+"Elvalhalcor": { name: "ElvalHalcor", country: Greece, sector: Materials }
+"Fountaine Pajot": { name: "Fountaine Pajot", country: France, sector: Consumer Discretionary }
+"Gens Aurea": { name: "Gens Aurea", country: Italy, sector: Financials }
+"Glenveagh Properties Plc": { name: "Glenveagh Properties", country: Ireland, sector: Consumer Discretionary }
+"Groupe Guillin": { name: "Groupe Guillin", country: France, sector: Materials }
+"Hanza": { name: "Hanza", country: Sweden, sector: Industrials }
+"Havas": { name: "Havas", country: Netherlands, sector: Communication Services }
+"Heijmans": { name: "Heijmans", country: Netherlands, sector: Industrials }
+"Hoegh Autoliners": { name: "Hoegh Autoliners", country: Norway, sector: Industrials }
+"Icop": { name: "ICOP", country: Italy, sector: Industrials }
+"Implenia": { name: "Implenia", country: Switzerland, sector: Industrials }
+"Indra Sistemas": { name: "Indra Sistemas", country: Spain, sector: Information Technology }
+"Inwido Ab": { name: "Inwido", country: Sweden, sector: Industrials }
+"Iss": { name: "ISS", country: Denmark, sector: Industrials }
+"Italian Exhibition Group": { name: "Italian Exhibition Group", country: Italy, sector: Communication Services }
+"Jost Werke": { name: "Jost Werke", country: Germany, sector: Industrials }
+"Jumbo": { name: "Jumbo", country: Greece, sector: Consumer Discretionary }
+"Keller Group Plc": { name: "Keller Group", country: United Kingdom, sector: Industrials }
+"Krones": { name: "Krones", country: Germany, sector: Industrials }
+"Ksb Se & Co": { name: "KSB", country: Germany, sector: Industrials }
+"Maire": { name: "Maire", country: Italy, sector: Industrials }
+"Maurel & Prom": { name: "Maurel & Prom", country: France, sector: Energy }
+"Metlen Energy & Metals Plc": { name: "Metlen Energy & Metals", country: Greece, sector: Industrials }
+"Mota Engil": { name: "Mota-Engil", country: Portugal, sector: Industrials }
+"Motor Oil": { name: "Motor Oil Hellas", country: Greece, sector: Energy }
+"Moury Construct": { name: "Moury Construct", country: Belgium, sector: Industrials }
+"Nexans": { name: "Nexans", country: France, sector: Industrials }
+"Origin Enterprises": { name: "Origin Enterprises", country: Ireland, sector: Consumer Staples }
+"Orsero": { name: "Orsero", country: Italy, sector: Consumer Staples }
+"Palfinger": { name: "Palfinger", country: Austria, sector: Industrials }
+"Piraeus Port Authority": { name: "Piraeus Port Authority", country: Greece, sector: Industrials }
+"Pluxee": { name: "Pluxee", country: France, sector: Financials }
+"Porr Ag": { name: "Porr", country: Austria, sector: Industrials }
+"Publicis": { name: "Publicis Groupe", country: France, sector: Communication Services }
+"Puig": { name: "Puig Brands", country: Spain, sector: Consumer Staples }
+"Renault": { name: "Renault", country: France, sector: Consumer Discretionary }
+"Reway": { name: "Reway Group", country: Italy, sector: Industrials }
+"Royal Bam": { name: "Royal BAM Group", country: Netherlands, sector: Industrials }
+"Saf-holland": { name: "SAF-Holland", country: Germany, sector: Industrials }
+"Sbm Offshore": { name: "SBM Offshore", country: Netherlands, sector: Energy }
+"Scanfil": { name: "Scanfil", country: Finland, sector: Information Technology }
+"Scor": { name: "SCOR", country: France, sector: Financials }
+"Securitas B": { name: "Securitas", country: Sweden, sector: Industrials }
+"Smcp": { name: "SMCP", country: France, sector: Consumer Discretionary }
+"Ssab Ab": { name: "SSAB", country: Sweden, sector: Materials }
+"Stadler": { name: "Stadler Rail", country: Switzerland, sector: Industrials }
+"Stef": { name: "STEF", country: France, sector: Industrials }
+"Strabag": { name: "Strabag", country: Austria, sector: Industrials }
+"Subsea 7": { name: "Subsea 7", country: Norway, sector: Energy }
+"Sword Group": { name: "Sword Group", country: France, sector: Information Technology }
+"Synsam": { name: "Synsam", country: Sweden, sector: Consumer Discretionary }
+"Technip Energies": { name: "Technip Energies", country: France, sector: Energy }
+"Tecnicas Reunidas": { name: "Tecnicas Reunidas", country: Spain, sector: Energy }
+"Theon International": { name: "Theon International", country: Greece, sector: Industrials }
+"Titan": { name: "Titan Cement International", country: Greece, sector: Materials }
+"Traton": { name: "Traton", country: Germany, sector: Industrials }
+"Trigano": { name: "Trigano", country: France, sector: Consumer Discretionary }
+"Vicat": { name: "Vicat", country: France, sector: Materials }
+"Viel et Compagnie": { name: "Viel et Compagnie", country: France, sector: Financials }
+# Anciennes lignes (cédées, vues dans les rapports de juin à août 2026), gardées
+# pour un éventuel retour en portefeuille
+"Bekaert": { name: "Bekaert", country: Belgium, sector: Materials }
+"Eiffage": { name: "Eiffage", country: France, sector: Industrials }
+"Elopak": { name: "Elopak", country: Norway, sector: Materials }
+"Mowi": { name: "Mowi", country: Norway, sector: Consumer Staples }
+"Mt Højgaard": { name: "MT Hojgaard Holding", country: Denmark, sector: Industrials }
+"Semapa": { name: "Semapa", country: Portugal, sector: Materials }
+"Tenaris": { name: "Tenaris", country: Italy, sector: Energy }
+"Tsk": { name: "TSK Electronica y Electricidad", country: Spain, sector: Industrials }
+"Wavestone": { name: "Wavestone", country: France, sector: Information Technology }
+"Webuild": { name: "Webuild", country: Italy, sector: Industrials }
+"Next Geosolutions": { name: "Next Geosolutions Europe", country: Italy, sector: Energy }

@@ -1,0 +1,20 @@
+{
+    "constituents": [
+        { "security_weight": "9.797723", "security_name": "NVIDIA" },
+        { "security_weight": "8.777679", "security_name": "APPLE" },
+        { "security_weight": "7.035773", "security_name": "MICROSOFT CORP" },
+        { "security_weight": "3.344618", "security_name": "LILLY (ELI) & COMPANY" },
+        { "security_weight": "2.705406", "security_name": "APPLIED MATERIALS" },
+        { "security_weight": "2.694360", "security_name": "VISA A" },
+        { "security_weight": "2.393589", "security_name": "PROCTER & GAMBLE CO" },
+        { "security_weight": "2.360415", "security_name": "MERCK & CO" },
+        { "security_weight": "1.981427", "security_name": "ALPHABET A" },
+        { "security_weight": "1.426797", "security_name": "AUTOMATIC DATA PROCESS" },
+        { "security_weight": "0.825025", "security_name": "GRAINGER (WW)" },
+        { "security_weight": "0.549752", "security_name": "ALPHABET C" },
+        { "security_weight": "0.342829", "security_name": "PRICE (T. ROWE) GROUP" },
+        { "security_weight": "0.322633", "security_name": "EXPEDITORS INTL OF WASH" },
+        { "security_weight": "0.052104", "security_name": "HUNT (J.B.) TRANSPORT" },
+        { "security_weight": "0.045914", "security_name": "COCA COLA (THE)" }
+    ]
+}

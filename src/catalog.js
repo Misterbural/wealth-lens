@@ -1,0 +1,43 @@
+// Lecture du catalogue d'indices (catalog.yaml).
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+import YAML from 'yaml';
+
+import { isMsciCode, PROJECT_ROOT } from './sources.js';
+
+export const CATALOG_PATH = process.env.PORTFOLIO_CATALOG || path.join(PROJECT_ROOT, 'catalog.yaml');
+
+export function loadCatalog(file = CATALOG_PATH) {
+  const data = YAML.parse(fs.readFileSync(file, 'utf8')) || {};
+  const indices = {};
+  for (const [key, value] of Object.entries(data.indices || {})) {
+    indices[key] = {
+      key,
+      label: value.label,
+      kind: value.kind || 'index',
+      etfs: value.etfs || '',
+      sources: value.sources || [],
+      watchRebalances: value.watch_rebalances === true,
+    };
+  }
+  return { indices, reference: data.reference || [] };
+}
+
+/** Indice MSCI saisi à la volée par son code. */
+export function msciEntry(code, label) {
+  const c = String(code).trim();
+  if (!isMsciCode(c)) throw new Error(`Code MSCI invalide : « ${c} ». Un code MSCI ne contient que des chiffres (ex. 703755).`);
+  return { key: `msci_${c}`, label: label || `MSCI – indice ${c}`, etfs: '', sources: [{ type: 'msci', index_code: c }] };
+}
+
+/** Composition fournie sous forme de fichier (export MSCI, émetteur…). */
+export function fileEntry(filename, data) {
+  return {
+    key: `file_${filename}`,
+    label: filename.replace(/\.[^.]+$/, ''),
+    etfs: '',
+    sources: [{ type: 'file', filename, data, label: `Fichier ${filename}` }],
+  };
+}

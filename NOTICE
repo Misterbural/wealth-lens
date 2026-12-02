@@ -1,0 +1,48 @@
+Wealth Lens — Legal Notice & Third-Party Data Disclaimer
+========================================================
+
+1. Scope of the MIT License (Source Code Only)
+----------------------------------------------
+The MIT License in LICENSE applies strictly to the original source code and
+documentation authored for Wealth Lens. It does NOT grant any license, rights,
+or ownership over third-party financial market data, index compositions,
+historical index series, issuer reports, quotes, or third-party trademarks and
+logos accessed by a self-hosted instance.
+
+2. No Bundled Proprietary Market Datasets
+-----------------------------------------
+Wealth Lens does not redistribute proprietary third-party datasets (such as
+MSCI, S&P, Nasdaq, iShares/BlackRock holdings, or active-fund PDF reports) in
+this repository. When self-hosted, your own server retrieves publicly available
+data directly at runtime into your local WEALTH_LENS_DATA_DIR for personal use
+(which can be disabled for offline/air-gapped deployments via
+WEALTH_LENS_AUTO_HYDRATE=false and WEALTH_LENS_SCHEDULER=off).
+
+The small static datasets shipped in `data/` are limited to open/public-domain
+reference data (e.g. Robert Shiller / US Federal Reserve historical series,
+hand-curated company metadata, and CC0 Simple Icons references).
+
+3. Non-Affiliation & Trademarks
+-------------------------------
+Wealth Lens is an independent, non-commercial, personal open-source project.
+It is NOT affiliated with, endorsed by, sponsored by, or connected to MSCI,
+S&P Dow Jones Indices, Nasdaq, BlackRock / iShares, Amundi, Vanguard, SPDR /
+State Street, Invesco, Euronext, Yahoo Finance, JustETF, CoinGecko, Hyperliquid,
+Indépendance AM, Enable Banking, Cloudflare, or any financial institution
+referenced in configuration files or screenshots. All trademarks, index names,
+and logos remain the property of their respective owners and are used solely
+for descriptive/referential identification.
+
+4. User Responsibility for Third-Party Terms of Service
+-------------------------------------------------------
+Each operator who self-hosts Wealth Lens is solely responsible for ensuring
+their configuration and usage comply with the Terms of Service and applicable
+laws of any third-party data providers, banks, or APIs they choose to query.
+Commercial redistribution of retrieved market data is not intended or supported.
+
+5. Not Financial, Tax, or Legal Advice
+--------------------------------------
+Wealth Lens is provided strictly for personal tracking, educational, and
+informational purposes ("AS IS", without warranty of any kind). Simulations,
+look-through allocations, backtests, Monte Carlo projections, and tax estimates
+are approximations and do NOT constitute investment, tax, or legal advice.

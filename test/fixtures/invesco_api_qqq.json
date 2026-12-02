@@ -1,0 +1,12 @@
+{
+  "effectiveDate": "2026-10-10",
+  "totalPositions": 6,
+  "holdings": [
+    { "ticker": "NVDA", "cusip": "67066G104", "issuerName": "NVIDIA Corp", "securityTypeName": "Common Stock", "sectorName": "Information Technology", "units": 1000, "marketValue": 123456789.12, "percentageOfTotalNetAssets": 8.25 },
+    { "ticker": "AAPL", "cusip": "037833100", "issuerName": "Apple Inc", "securityTypeName": "Common Stock", "sectorName": "Information Technology", "units": 1000, "marketValue": 110000000.5, "percentageOfTotalNetAssets": 7.34 },
+    { "ticker": "MSFT", "cusip": "594918104", "issuerName": "Microsoft Corp", "securityTypeName": "Common Stock", "sectorName": "Information Technology", "units": 1000, "marketValue": 100000000, "percentageOfTotalNetAssets": 6.90 },
+    { "ticker": "ASML", "cusip": "N07059210", "issuerName": "ASML Holding NV ADR", "securityTypeName": "ADR", "sectorName": "Information Technology", "units": 100, "marketValue": 10000000, "percentageOfTotalNetAssets": 0.95 },
+    { "ticker": "ADP", "cusip": "053015103", "issuerName": "Automatic Data Processing Inc", "securityTypeName": "Common Stock", "sectorName": "Industrials", "units": 100, "marketValue": 9000000, "percentageOfTotalNetAssets": 0.70 },
+    { "ticker": "USD", "cusip": null, "issuerName": "US Dollar", "securityTypeName": "Cash", "sectorName": null, "units": 1, "marketValue": 1000, "percentageOfTotalNetAssets": 0.05 }
+  ]
+}

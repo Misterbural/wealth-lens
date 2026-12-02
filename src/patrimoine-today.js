@@ -1,0 +1,217 @@
+// Variation du jour des lignes cotées (ETF, actions, cryptos), en % seulement.
+//
+// - Widget Android « Aujourd'hui » : GET /api/widget avec la clé du widget (en-tête
+//   X-Widget-Key). Cette adresse est hors Cloudflare Access (règle « Bypass » sur
+//   /api/widget) : elle ne renvoie que des pourcentages, jamais de montant, et refuse
+//   toute requête sans clé valable. Cours rafraîchis comme à l'ouverture de l'appli
+//   (au plus toutes les 10 minutes en bourse).
+// - Récapitulatif de la séance : notification push après la clôture (17 h 35), si
+//   l'option est cochée (Réglages › Notifications, réglage alerts.closeSummary).
+//
+// Variation = dernier cours / cours de référence donné par la source avec ce cours (table
+// day_quotes) : clôture de la veille pour les ETF (Yahoo, justETF), 24 h glissantes pour les
+// cryptos (CoinGecko). Lignes sans cotation du jour exclues : fonds
+// valorisés une fois par jour (identifiant Morningstar « 0P… » sur Yahoo : PEE,
+// fonds Indépendance AM), SCPI, liquidités, prix manuels.
+
+import crypto from 'node:crypto';
+import { positionKey } from './patrimoine-ledger.js';
+import { positionValue } from './patrimoine-model.js';
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS widget_keys (hash TEXT PRIMARY KEY, person TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT);
+CREATE TABLE IF NOT EXISTS close_summaries (person TEXT NOT NULL, date TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY (person, date));
+`;
+
+const STALE_DAYS = 5;
+const days = (a, b) => (Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000;
+
+/** Ligne cotée en continu (pas un fonds à valeur liquidative quotidienne ni un prix saisi). */
+function intraday(p) {
+  const symbol = String(p.quoteSymbol || '').trim();
+  if (!(Number(p.quantity) > 0) || !(Number(p.price) > 0) || !p.priceDate) return false;
+  if (/^manuel$/i.test(symbol) || /^0P/i.test(symbol)) return false;
+  if (p.assetClass === 'Crypto') return true;
+  return !!symbol || !!p.isin;
+}
+
+/**
+ * Lignes cotées sans cours de référence enregistré (table day_quotes vide après une mise à jour,
+ * nouvelle ligne…) : le cache de cours ne suffit pas, il faut les redemander à la source.
+ */
+export function missingDayQuotes(positions, quotes) {
+  const keys = new Set((quotes || []).map((q) => q.key));
+  return (positions || []).some((p) => intraday(p) && !keys.has(positionKey(p)));
+}
+
+/** Nom court affiché : poche (« Nasdaq-100 », « World x2 »…) ; une ligne par crypto. */
+const groupName = (p) => (p.assetClass === 'Crypto' ? p.label : p.pocket || p.label) || 'Sans nom';
+
+/**
+ * Variation du jour par poche (cryptos : par ligne) : gain du jour rapporté à la valeur de la veille.
+ * positions : positions de la personne ; quotes : cours du jour avec leur référence, donnés par
+ * la source de cours ([{ key, date, price, prev }] : prev = clôture de la veille, cryptos : il y a
+ * 24 h). Une ligne sans référence est ignorée (pas de calcul sur l'historique enregistré, qui peut
+ * contenir des prix d'achat ou manquer la veille).
+ * Renvoie { date, total, lines: [{ name, change, crypto, date }] } (variations en %), sans montant.
+ * amounts (appli, derrière Cloudflare Access ; jamais pour le widget) : ajoute le gain du jour en
+ * euros (gain, par ligne et au total) et la valeur des lignes suivies (value).
+ */
+export function dayMoves(positions, quotes, today = new Date().toISOString().slice(0, 10), { amounts = false } = {}) {
+  const byKey = new Map((quotes || []).map((q) => [q.key, q]));
+  const groups = new Map();
+  for (const p of positions || []) {
+    if (!intraday(p)) continue;
+    const q = byKey.get(positionKey(p));
+    if (!q || !(q.price > 0) || !(q.prev > 0) || days(q.date, today) > STALE_DAYS) continue;
+    const value = positionValue(p);
+    if (!(value > 0)) continue;
+    const name = groupName(p);
+    if (!groups.has(name)) groups.set(name, { name, crypto: p.assetClass === 'Crypto', value: 0, start: 0, gain: 0, date: q.date });
+    const g = groups.get(name);
+    g.value += value;
+    // Valeur de la veille (mêmes parts au cours de référence) : base du pourcentage.
+    g.start += value * (q.prev / q.price);
+    // Gain en euros : valeur d'aujourd'hui moins la même quantité au cours de référence.
+    g.gain += value * (1 - q.prev / q.price);
+    if (q.date > g.date) g.date = q.date;
+  }
+  const list = [...groups.values()].sort((a, b) => b.value - a.value);
+  const all = list.reduce((s, g) => s + g.value, 0);
+  const start = list.reduce((s, g) => s + g.start, 0);
+  const round = (v) => Math.round(v * 10000) / 100;
+  // Pourcentage = gain du jour / valeur de la veille (et non pondéré par la valeur d'aujourd'hui).
+  return {
+    date: list.reduce((d, g) => (g.date > d ? g.date : d), ''),
+    total: start > 0 ? round(list.reduce((s, g) => s + g.gain, 0) / start) : null,
+    lines: list.map((g) => ({ name: g.name, change: round(g.gain / g.start), crypto: g.crypto, date: g.date, ...(amounts && { gain: Math.round(g.gain * 100) / 100, value: Math.round(g.value * 100) / 100 }) })),
+    ...(amounts && { gain: Math.round(list.reduce((s, g) => s + g.gain, 0) * 100) / 100, value: Math.round(all * 100) / 100 }),
+  };
+}
+
+/**
+ * Détail des cours utilisés par le widget (Réglages › Widget, page protégée) : pour chaque ligne
+ * cotée, symbole de la source, dernier cours, cours de référence et date. Cours unitaires
+ * seulement : ni quantité ni valeur. Sert à comparer avec le courtier.
+ */
+export function dayDetail(positions, quotes, today = new Date().toISOString().slice(0, 10)) {
+  const byKey = new Map((quotes || []).map((q) => [q.key, q]));
+  const out = [];
+  for (const p of positions || []) {
+    if (!intraday(p)) continue;
+    const q = byKey.get(positionKey(p));
+    const ok = q && q.price > 0 && q.prev > 0 && days(q.date, today) <= STALE_DAYS;
+    out.push({
+      name: groupName(p),
+      label: p.label || '',
+      envelope: p.envelope || '',
+      symbol: String(p.quoteSymbol || '').trim() || null,
+      price: q?.price ?? null,
+      prev: q?.prev ?? null,
+      date: q?.date ?? null,
+      at: q?.at ?? null,
+      change: ok ? Math.round((q.price / q.prev - 1) * 10000) / 100 : null,
+      reason: !q ? 'Pas de cours de référence' : ok ? null : 'Cours trop ancien',
+    });
+  }
+  return out;
+}
+
+const signed = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} %`;
+const dayFr = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+/**
+ * Notification de fin de séance : variation pondérée puis chaque ligne. other : { id, name }
+ * pour un autre patrimoine que celui affiché par défaut (nom en tête, appli ouverte sur ce patrimoine).
+ */
+export function closePayload(moves, date, other = null) {
+  const q = other ? `?p=${encodeURIComponent(other.id)}` : '';
+  return {
+    title: `${other ? `${other.name} · ` : ''}Séance du ${dayFr(date)} : ${signed(moves.total)}`,
+    body: moves.lines.map((l) => `${l.name} ${signed(l.change)}`).join(' · '),
+    url: `/patrimoine${q}#performance`,
+    appUrl: `/app${q}#performance`,
+    tag: other ? `patrimoine-seance-${other.id}` : 'patrimoine-seance',
+  };
+}
+
+const hash = (key) => crypto.createHash('sha256').update(String(key)).digest('hex');
+
+/**
+ * Clés du widget, réponse du widget et récapitulatif de séance.
+ * refresh(id) : met à jour les cours si le cache est périmé (refreshPrices avec ifStale).
+ * push : { send(personId, payload) } (notifications), facultatif.
+ */
+export function openToday(store, { refresh = async () => {}, push = null, now = () => new Date() } = {}) {
+  const { db } = store;
+  db.exec(SCHEMA);
+  const cache = new Map();
+
+  function moves(id, options) {
+    const data = store.read(id);
+    return { ...dayMoves(data.positions, store.dayQuotes(id), now().toISOString().slice(0, 10), options), pricesAt: data.pricesAt || null };
+  }
+
+  return {
+    moves,
+    detail(id) {
+      const data = store.read(id);
+      return dayDetail(data.positions, store.dayQuotes(id), now().toISOString().slice(0, 10));
+    },
+    /** État de la clé du widget d'une personne (jamais la clé elle-même). */
+    status(id) {
+      store.read(id);
+      const r = db.prepare('SELECT created_at, last_used_at FROM widget_keys WHERE person = ? ORDER BY created_at DESC LIMIT 1').get(id);
+      return r ? { linked: true, createdAt: r.created_at, lastUsedAt: r.last_used_at } : { linked: false };
+    },
+    /** Nouvelle clé (remplace l'ancienne) : renvoyée une seule fois, seule son empreinte est gardée. */
+    createKey(id) {
+      store.read(id);
+      const key = crypto.randomBytes(24).toString('base64url');
+      db.prepare('DELETE FROM widget_keys WHERE person = ?').run(id);
+      db.prepare('INSERT INTO widget_keys (hash, person, created_at) VALUES (?, ?, ?)').run(hash(key), id, now().toISOString());
+      cache.clear();
+      return { key, ...this.status(id) };
+    },
+    revoke(id) {
+      db.prepare('DELETE FROM widget_keys WHERE person = ?').run(id);
+      cache.clear();
+      return this.status(id);
+    },
+    /** Réponse du widget pour une clé ; erreur « Clé refusée » sinon. Cache d'une minute. */
+    async widget(key) {
+      const row = key ? db.prepare('SELECT person FROM widget_keys WHERE hash = ?').get(hash(key)) : null;
+      if (!row) {
+        const e = new Error('Clé du widget refusée : reliez le widget depuis l’appli (Réglages › Widget Android).');
+        e.status = 401;
+        throw e;
+      }
+      const id = row.person;
+      db.prepare('UPDATE widget_keys SET last_used_at = ? WHERE hash = ?').run(now().toISOString(), hash(key));
+      const hit = cache.get(id);
+      if (hit && now() - hit.at < 60_000) return hit.value;
+      try {
+        await refresh(id);
+      } catch {
+        // Source de cours indisponible : derniers cours connus.
+      }
+      const value = moves(id);
+      cache.set(id, { at: now(), value });
+      return value;
+    },
+    /**
+     * Récapitulatif de la séance (une fois par jour et par personne) si l'option est cochée.
+     * Renvoie true si une notification est partie.
+     */
+    async closeSummary(id, date) {
+      const data = store.read(id);
+      if (!data.settings?.alerts?.closeSummary || !push) return false;
+      if (db.prepare('SELECT 1 FROM close_summaries WHERE person = ? AND date = ?').get(id, date)) return false;
+      const m = dayMoves(data.positions, store.dayQuotes(id), date);
+      // Rien de coté ce jour-là (jour férié) : pas de notification.
+      if (m.total === null || !m.lines.some((l) => !l.crypto && l.date === date)) return false;
+      db.prepare('INSERT INTO close_summaries (person, date, sent_at) VALUES (?, ?, ?)').run(id, date, now().toISOString());
+      return push.send(id, closePayload(m, date, id === store.defaultPerson?.() ? null : { id, name: data.person?.name || id }));
+    },
+  };
+}

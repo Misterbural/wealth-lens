@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Barres système toujours sombres : l'appli est utilisée en thème sombre, même si le téléphone est en clair. -->
+    <color name="bar">#0C0B15</color>
+    <color name="bar_dark">#0C0B15</color>
+    <!-- Barre de navigation Android : même teinte que la barre d'onglets du bas. -->
+    <color name="nav">#151422</color>
+    <color name="ic_bg">#17141D</color>
+</resources>

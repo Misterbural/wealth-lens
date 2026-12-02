@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Sign in · Wealth Lens</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0c0b15" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f3f9" media="(prefers-color-scheme: light)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Wealth Lens">
+  <link rel="stylesheet" href="/style.css">
+  <script>
+    try {
+      const t = localStorage.getItem('theme');
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      const l = localStorage.getItem('wealth-lens-lang');
+      if (l === 'fr' || l === 'en') document.documentElement.lang = l;
+    } catch {}
+  </script>
+  <style>
+    .login-page {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .login-main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px 48px;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 420px;
+      padding: 28px 26px;
+      border-radius: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, .28);
+    }
+    .login-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .login-brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, #2b2762, #1b1726 65%, #4a331c);
+      border: 1px solid rgba(241, 192, 134, .25);
+    }
+    .login-brand-icon svg {
+      width: 18px;
+      height: 18px;
+      fill: #f1c086;
+    }
+    .login-brand strong {
+      font-size: 1.08rem;
+      letter-spacing: -0.01em;
+    }
+    .login-card h1 {
+      margin: 0 0 6px;
+      font-size: 1.38rem;
+      letter-spacing: -0.02em;
+    }
+    .login-sub {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: .92rem;
+      line-height: 1.45;
+    }
+    .login-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .login-field label {
+      font-size: .84rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .pw-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .pw-wrap input {
+      width: 100%;
+      padding: 11px 42px 11px 13px;
+      font-size: .98rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+    }
+    .pw-wrap input:focus {
+      outline: none;
+      border-color: var(--accent, #f1c086);
+    }
+    .pw-eye {
+      position: absolute;
+      right: 8px;
+      background: transparent;
+      border: 0;
+      color: var(--muted);
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      border-radius: 8px;
+    }
+    .pw-eye:hover {
+      color: var(--text);
+    }
+    .pw-eye svg {
+      width: 17px;
+      height: 17px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .login-page .app-bar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .login-page .app-bar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-left: auto;
+    }
+    .login-remember {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      gap: 8px;
+      margin: 4px 0 18px;
+      font-size: .88rem;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+    .login-remember input {
+      width: 16px;
+      height: 16px;
+      margin: 0;
+      accent-color: #f1c086;
+      flex: none;
+    }
+    .login-submit {
+      width: 100%;
+      padding: 11px 16px;
+      font-size: .96rem;
+      font-weight: 600;
+      border-radius: 10px;
+      cursor: pointer;
+      text-align: center;
+      justify-content: center;
+    }
+    .login-err {
+      margin: 0 0 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: .88rem;
+      background: rgba(239, 68, 68, .12);
+      border: 1px solid rgba(239, 68, 68, .35);
+      color: #fca5a5;
+    }
+    :root[data-theme="light"] .login-err {
+      color: #b91c1c;
+    }
+    .login-foot {
+      margin-top: 16px;
+      font-size: .8rem;
+      color: var(--muted);
+      text-align: center;
+    }
+    .login-switch-server {
+      margin-top: 12px;
+      text-align: center;
+      font-size: .84rem;
+    }
+    .login-switch-server a {
+      color: var(--accent, #f1c086);
+      text-decoration: none;
+    }
+    .login-switch-server a:hover {
+      text-decoration: underline;
+    }
+    .otp-input {
+      width: 100%;
+      padding: 12px 14px;
+      font-size: 1.28rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      letter-spacing: 0.22em;
+      text-align: center;
+      text-transform: uppercase;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+    }
+    .otp-input:focus {
+      outline: none;
+      border-color: var(--accent, #f1c086);
+    }
+    .login-back {
+      display: block;
+      width: 100%;
+      margin-top: 10px;
+      padding: 8px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: .86rem;
+      cursor: pointer;
+      text-align: center;
+    }
+    .login-back:hover {
+      color: var(--text);
+    }
+  </style>
+</head>
+<body class="login-page">
+  <header class="app-bar">
+    <div class="app-bar-inner">
+      <a class="brand" href="/login" aria-label="Wealth Lens">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7.4V13.9A1.1 1.1 0 0 1 3.4 15H2.2A1.1 1.1 0 0 1 1.1 13.9V10.8A3.4 3.4 0 0 1 4.5 7.4Z"/><path d="M9.6 4.1V13.9A1.1 1.1 0 0 1 8.5 15H7.3A1.1 1.1 0 0 1 6.2 13.9V7.5A3.4 3.4 0 0 1 9.6 4.1Z"/><path d="M14.7 0.8V13.9A1.1 1.1 0 0 1 13.6 15H12.4A1.1 1.1 0 0 1 11.3 13.9V4.2A3.4 3.4 0 0 1 14.7 0.8Z"/></svg>
+        <span>Wealth Lens</span>
+      </a>
+      <div class="app-bar-actions">
+        <div class="segmented lang-switch" id="lang-switch" role="radiogroup" aria-label="Language">
+          <label><input type="radio" name="wl-lang" value="en"> EN</label>
+          <label><input type="radio" name="wl-lang" value="fr"> FR</label>
+        </div>
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">
+          <svg class="icon-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3.05 3.05l1.06 1.06M11.89 11.89l1.06 1.06M3.05 12.95l1.06-1.06M11.89 4.11l1.06-1.06"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="login-main">
+    <section class="login-card" aria-labelledby="login-title">
+      <div class="login-brand">
+        <span class="login-brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 16 16"><path d="M4.5 7.4V13.9A1.1 1.1 0 0 1 3.4 15H2.2A1.1 1.1 0 0 1 1.1 13.9V10.8A3.4 3.4 0 0 1 4.5 7.4Z"/><path d="M9.6 4.1V13.9A1.1 1.1 0 0 1 8.5 15H7.3A1.1 1.1 0 0 1 6.2 13.9V7.5A3.4 3.4 0 0 1 9.6 4.1Z"/><path d="M14.7 0.8V13.9A1.1 1.1 0 0 1 13.6 15H12.4A1.1 1.1 0 0 1 11.3 13.9V4.2A3.4 3.4 0 0 1 14.7 0.8Z"/></svg>
+        </span>
+        <strong>Wealth Lens</strong>
+      </div>
+      <h1 id="login-title">Unlock your workspace</h1>
+      <p class="login-sub" id="login-sub">Enter your instance password to continue.</p>
+      <div class="login-err" id="login-err" role="alert" hidden></div>
+      <form id="login-form">
+        <div class="login-field">
+          <label for="login-password" id="login-pw-lbl">Password</label>
+          <div class="pw-wrap">
+            <input type="password" id="login-password" name="password" autocomplete="current-password" required autofocus>
+            <button type="button" class="pw-eye" id="toggle-pw" aria-label="Show password">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1.5 10s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6z"/><circle cx="10" cy="10" r="2.5"/></svg>
+            </button>
+          </div>
+        </div>
+        <label class="login-remember">
+          <input type="checkbox" id="login-remember" checked>
+          <span id="login-remember-lbl">Keep me signed in (30 days)</span>
+        </label>
+        <button type="submit" class="btn-primary login-submit" id="login-submit">Sign in</button>
+      </form>
+      <form id="totp-form" hidden>
+        <div class="login-field">
+          <label for="login-otp" id="login-otp-lbl">Authenticator or recovery code</label>
+          <input type="text" class="otp-input" id="login-otp" name="code" autocomplete="one-time-code" inputmode="text" placeholder="000000" maxlength="16" required>
+        </div>
+        <button type="submit" class="btn-primary login-submit" id="totp-submit">Verify</button>
+        <button type="button" class="login-back" id="totp-back">Back to password</button>
+      </form>
+      <p class="login-foot" id="login-foot">Self-hosted · Session cookie secured locally</p>
+      <p class="login-switch-server" id="login-switch-server" hidden>
+        <a href="wealth-lens://server" id="login-switch-link">Change server URL</a>
+      </p>
+    </section>
+  </main>
+
+  <script type="module" src="/theme.js"></script>
+  <script type="module">
+    import { getLang, setLang, tr } from '/i18n-client.js';
+
+    const $ = (s) => document.querySelector(s);
+    const isNativeApp = /WealthLensApp\//.test(navigator.userAgent || '');
+    let sessionDays = 30;
+    let challengeToken = '';
+
+    function safeNext() {
+      const p = new URLSearchParams(location.search).get('next') || '/';
+      if (!p.startsWith('/') || p.startsWith('//') || p.startsWith('/\\') || p.startsWith('/login')) return '/';
+      return p;
+    }
+
+    function applyText() {
+      const lang = getLang();
+      document.documentElement.lang = lang;
+      for (const r of document.querySelectorAll('input[name="wl-lang"]')) r.checked = r.value === lang;
+      document.title = tr('Sign in · Wealth Lens', 'Connexion · Wealth Lens');
+      if (challengeToken) {
+        $('#login-title').textContent = tr('Two-factor verification', 'Vérification en deux étapes');
+        $('#login-sub').textContent = tr(
+          'Enter the 6-digit code from your authenticator app, or a recovery code.',
+          'Saisissez le code à 6 chiffres de votre application d’authentification, ou un code de secours.',
+        );
+      } else {
+        $('#login-title').textContent = tr('Unlock your workspace', 'Déverrouiller votre espace');
+        $('#login-sub').textContent = tr('Enter your instance password to continue.', 'Saisissez le mot de passe de votre instance pour continuer.');
+      }
+      $('#login-pw-lbl').textContent = tr('Password', 'Mot de passe');
+      $('#login-remember-lbl').textContent = tr(`Keep me signed in (${sessionDays} days)`, `Rester connecté (${sessionDays} jours)`);
+      $('#login-submit').textContent = tr('Sign in', 'Se connecter');
+      $('#login-otp-lbl').textContent = tr('Authenticator or recovery code', 'Code d’authentification ou de secours');
+      $('#totp-submit').textContent = tr('Verify', 'Vérifier');
+      $('#totp-back').textContent = tr('Back to password', 'Retour au mot de passe');
+      $('#login-foot').textContent = tr('Self-hosted · Protected with scrypt, TOTP & HttpOnly session cookie', 'Auto-hébergé · Protégé par scrypt, TOTP et cookie de session HttpOnly');
+      if (isNativeApp) {
+        $('#login-switch-server').hidden = false;
+        $('#login-switch-link').textContent = tr(`Change server URL (${location.host})`, `Changer l’URL du serveur (${location.host})`);
+      }
+    }
+
+    function setStep(token) {
+      challengeToken = token || '';
+      $('#login-err').hidden = true;
+      $('#login-form').hidden = Boolean(challengeToken);
+      $('#totp-form').hidden = !challengeToken;
+      applyText();
+      if (challengeToken) {
+        $('#login-otp').value = '';
+        $('#login-otp').focus();
+      } else {
+        $('#login-password').value = '';
+        $('#login-password').focus();
+      }
+    }
+
+    applyText();
+
+    document.addEventListener('change', (e) => {
+      if (e.target.name === 'wl-lang') {
+        setLang(e.target.value);
+        applyText();
+      }
+    });
+
+    $('#toggle-pw').addEventListener('click', () => {
+      const inp = $('#login-password');
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      $('#toggle-pw').setAttribute('aria-label', show ? tr('Hide password', 'Masquer le mot de passe') : tr('Show password', 'Afficher le mot de passe'));
+    });
+
+    $('#totp-back').addEventListener('click', () => setStep(''));
+
+    // If already signed in or auth is disabled, go straight to destination.
+    fetch('/api/auth/status', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((st) => {
+        if (!st) return;
+        if (st.sessionDays) {
+          sessionDays = st.sessionDays;
+          applyText();
+        }
+        if (st.authenticated || !st.enabled) location.replace(safeNext());
+      })
+      .catch(() => {});
+
+    $('#login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = $('#login-err');
+      const btn = $('#login-submit');
+      const pw = $('#login-password').value;
+      const remember = $('#login-remember').checked;
+      err.hidden = true;
+      btn.disabled = true;
+      btn.textContent = tr('Signing in…', 'Connexion…');
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: pw, remember, next: safeNext() }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          err.textContent = res.status === 429
+            ? tr(data.error || 'Too many failed attempts. Please wait.', `Trop de tentatives échouées. Réessayez dans ${data.retryAfter || 30} s.`)
+            : tr(data.error || 'Invalid password.', 'Mot de passe incorrect.');
+          err.hidden = false;
+          $('#login-password').select();
+          $('#login-password').focus();
+          btn.disabled = false;
+          btn.textContent = tr('Sign in', 'Se connecter');
+          return;
+        }
+        if (data.totpRequired && data.challengeToken) {
+          btn.disabled = false;
+          btn.textContent = tr('Sign in', 'Se connecter');
+          setStep(data.challengeToken);
+          return;
+        }
+        location.replace(data.redirect || safeNext());
+      } catch {
+        err.textContent = tr('Server unreachable.', 'Serveur injoignable.');
+        err.hidden = false;
+        btn.disabled = false;
+        btn.textContent = tr('Sign in', 'Se connecter');
+      }
+    });
+
+    $('#totp-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = $('#login-err');
+      const btn = $('#totp-submit');
+      const code = $('#login-otp').value.trim();
+      err.hidden = true;
+      btn.disabled = true;
+      btn.textContent = tr('Verifying…', 'Vérification…');
+      try {
+        const res = await fetch('/api/auth/login/totp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ challengeToken, code, next: safeNext() }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (res.status === 401 && /expired/i.test(data.error || '')) {
+            setStep('');
+          }
+          err.textContent = res.status === 429
+            ? tr(data.error || 'Too many failed attempts. Please wait.', `Trop de tentatives échouées. Réessayez dans ${data.retryAfter || 30} s.`)
+            : tr(data.error || 'Invalid verification code.', 'Code de vérification invalide.');
+          err.hidden = false;
+          if (challengeToken) {
+            $('#login-otp').select();
+            $('#login-otp').focus();
+          }
+          btn.disabled = false;
+          btn.textContent = tr('Verify', 'Vérifier');
+          return;
+        }
+        location.replace(data.redirect || safeNext());
+      } catch {
+        err.textContent = tr('Server unreachable.', 'Serveur injoignable.');
+        err.hidden = false;
+        btn.disabled = false;
+        btn.textContent = tr('Verify', 'Vérifier');
+      }
+    });
+  </script>
+</body>
+</html>

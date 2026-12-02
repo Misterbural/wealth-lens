@@ -1,0 +1,16 @@
+iShares Core EURO STOXX 50 UCITS ETF EUR (Dist)
+Fund Holdings as of,"26/Sep/2026"
+ 
+Ticker,Name,Sector,Asset Class,Market Value,Weight (%),Notional Value,Nominal,Price,Location,Exchange,Currency,FX Rate,Market Currency
+"ASML","ASML HOLDING NV","Information Technology","Equity","480,000,000.00","8.10","480,000,000.00","700,000","685.70","Netherlands","Euronext Amsterdam","EUR","1.00","EUR"
+"SAP","SAP","Information Technology","Equity","330,000,000.00","5.60","330,000,000.00","1,400,000","235.70","Germany","Xetra","EUR","1.00","EUR"
+"MC","LVMH","Consumer Discretionary","Equity","250,000,000.00","4.20","250,000,000.00","400,000","625.00","France","Nyse Euronext - Euronext Paris","EUR","1.00","EUR"
+"SU","SCHNEIDER ELECTRIC","Industrials","Equity","245,000,000.00","4.15","245,000,000.00","1,000,000","245.00","France","Nyse Euronext - Euronext Paris","EUR","1.00","EUR"
+"TTE","TOTALENERGIES","Energy","Equity","200,000,000.00","3.40","200,000,000.00","3,500,000","57.10","France","Nyse Euronext - Euronext Paris","EUR","1.00","EUR"
+"SIE","SIEMENS N AG","Industrials","Equity","230,000,000.00","3.90","230,000,000.00","1,100,000","209.00","Germany","Xetra","EUR","1.00","EUR"
+"AIR","AIRBUS GROUP","Industrials","Equity","195,000,000.00","3.30","195,000,000.00","1,000,000","195.00","France","Nyse Euronext - Euronext Paris","EUR","1.00","EUR"
+"BNP","BNP PARIBAS SA","Financials","Equity","120,000,000.00","2.05","120,000,000.00","1,800,000","66.70","France","Nyse Euronext - Euronext Paris","EUR","1.00","EUR"
+"RMS","HERMES INTERNATIONAL","Consumer Discretionary","Equity","110,000,000.00","1.85","110,000,000.00","45,000","2,444.00","France","Nyse Euronext - Euronext Paris","EUR","1.00","EUR"
+"OR","L OREAL SA","Consumer Staples","Equity","140,000,000.00","2.35","140,000,000.00","350,000","400.00","France","Nyse Euronext - Euronext Paris","EUR","1.00","EUR"
+"EUR","EUR CASH","Cash and/or Derivatives","Cash","6,000,000.00","0.10","6,000,000.00","6,000,000","100.00","European Union","-","EUR","1.00","EUR"
+"VGU6","EURO STOXX 50 SEP 26","Cash and/or Derivatives","Futures","0.00","0.00","12,000,000.00","200","5,400.00","European Union","Eurex Deutschland","EUR","1.00","EUR"
