@@ -8,7 +8,7 @@ Wealth Lens regroupe en un seul endroit l’ensemble de votre patrimoine (PEA, C
 
 - **100 % auto-hébergé et privé** — fonctionne sur Node.js 22 avec `node:sqlite` intégré, aucune base de données externe, aucune télémétrie, aucun compte tiers requis.
 - **Multi-profils dès le démarrage** — démarre proprement avec 0 profil et vous propose au lancement de créer votre premier profil (ou d’importer une sauvegarde JSON) ; ajoutez, renommez ou supprimez d’autres profils à tout moment dans les Paramètres.
-- **Parité complète Desktop & Mobile** — l’interface bureau (`/`) et l’application mobile / PWA (`/app`) proposent exactement les mêmes fonctionnalités (cours intraday, transparence ETF, budget, backtest), avec un sélecteur de langue **EN / FR** intégré et un thème sombre/clair.
+- **Parité complète Desktop & Mobile** — l’interface bureau (`/`) et l’application mobile / PWA (`/app`) proposent exactement les mêmes fonctionnalités (cours intraday, transparence ETF, budget, backtest), avec un sélecteur de langue **EN / FR** intégré (première visite dans la langue du navigateur ; le choix est mémorisé dans le navigateur et enregistré sur le serveur, pour les alertes et les autres appareils) et un thème sombre/clair.
 
 ---
 

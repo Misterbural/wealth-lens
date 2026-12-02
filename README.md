@@ -8,7 +8,7 @@ Wealth Lens gives you a unified view of your net worth across brokerage accounts
 
 - **100% self-hosted & private** — runs on Node.js 22 with built-in `node:sqlite`, zero external database, zero telemetry, zero accounts required.
 - **Multi-profile from first launch** — starts cleanly with 0 profiles and guides you to create your first profile (or import a JSON backup); add, rename, or delete additional profiles anytime in Settings.
-- **Full Desktop & Mobile parity** — Desktop (`/`) and Mobile web app / PWA (`/app`) share the same features, live intraday quotes, look-through analytics, budget engine, and backtester, plus an in-app **EN / FR** language toggle and dark/light themes.
+- **Full Desktop & Mobile parity** — Desktop (`/`) and Mobile web app / PWA (`/app`) share the same features, live intraday quotes, look-through analytics, budget engine, and backtester, plus an in-app **EN / FR** language toggle (first visit follows the browser language; the choice is remembered in the browser and saved on the server, so alerts and other devices follow it) and dark/light themes.
 
 ---
 

@@ -18,16 +18,16 @@
       const t = localStorage.getItem('theme');
       if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
       const l = localStorage.getItem('wealth-lens-lang');
-      if (l === 'fr' || l === 'en') document.documentElement.lang = l;
+      document.documentElement.lang = l === 'fr' || l === 'en' ? l : /^fr\b/i.test((navigator.languages && navigator.languages[0]) || navigator.language || '') ? 'fr' : 'en';
     } catch {}
   </script>
 </head>
 <body class="pat-page">
 <header class="app-bar">
   <div class="app-bar-inner">
-    <a class="brand" href="/" aria-label="Wealth Lens, home"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7.4V13.9A1.1 1.1 0 0 1 3.4 15H2.2A1.1 1.1 0 0 1 1.1 13.9V10.8A3.4 3.4 0 0 1 4.5 7.4Z"/><path d="M9.6 4.1V13.9A1.1 1.1 0 0 1 8.5 15H7.3A1.1 1.1 0 0 1 6.2 13.9V7.5A3.4 3.4 0 0 1 9.6 4.1Z"/><path d="M14.7 0.8V13.9A1.1 1.1 0 0 1 13.6 15H12.4A1.1 1.1 0 0 1 11.3 13.9V4.2A3.4 3.4 0 0 1 14.7 0.8Z"/></svg><span>Wealth Lens</span></a>
+    <a class="brand" href="/" aria-label="Wealth Lens, home" data-i18n-aria="stWealthLensHome"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7.4V13.9A1.1 1.1 0 0 1 3.4 15H2.2A1.1 1.1 0 0 1 1.1 13.9V10.8A3.4 3.4 0 0 1 4.5 7.4Z"/><path d="M9.6 4.1V13.9A1.1 1.1 0 0 1 8.5 15H7.3A1.1 1.1 0 0 1 6.2 13.9V7.5A3.4 3.4 0 0 1 9.6 4.1Z"/><path d="M14.7 0.8V13.9A1.1 1.1 0 0 1 13.6 15H12.4A1.1 1.1 0 0 1 11.3 13.9V4.2A3.4 3.4 0 0 1 14.7 0.8Z"/></svg><span>Wealth Lens</span></a>
     <div class="app-bar-actions">
-      <div class="segmented lang-switch" id="lang-switch" role="radiogroup" aria-label="Language">
+      <div class="segmented lang-switch" id="lang-switch" role="radiogroup" aria-label="Language" data-i18n-aria="language">
         <label><input type="radio" name="wl-lang" value="en"> EN</label>
         <label><input type="radio" name="wl-lang" value="fr"> FR</label>
       </div>
@@ -88,7 +88,7 @@
   <div id="update-banner" class="update-banner" hidden></div>
   <div id="page-alert"></div>
   <div class="pat-bar">
-    <nav class="tabs" id="tabs" role="tablist" aria-label="Sections">
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Sections" data-i18n-aria="stSections">
       <button role="tab" aria-selected="true" data-group="synthese" data-i18n="navOverview">Overview</button>
       <button role="tab" aria-selected="false" data-group="allocation" data-i18n="navAllocation">Allocation</button>
       <button role="tab" aria-selected="false" data-group="portefeuille" data-i18n="navPortfolio">Portfolio</button>
@@ -105,11 +105,11 @@
           <svg class="icon-eye" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 8s2.6-5 7-5 7 5 7 5-2.6 5-7 5-7-5-7-5z"/><circle cx="8" cy="8" r="2"/></svg>
           <svg class="icon-eye-off" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2l12 12M6.6 3.2A6.7 6.7 0 0 1 8 3c4.4 0 7 5 7 5a12 12 0 0 1-2 2.6M10.6 12.4A6.6 6.6 0 0 1 8 13c-4.4 0-7-5-7-5a12 12 0 0 1 3-3.4M6.6 6.6a2 2 0 0 0 2.8 2.8"/></svg>
         </button>
-        <div class="segmented person-switch" id="person-switch" role="radiogroup" aria-label="Active profile"></div>
+        <div class="segmented person-switch" id="person-switch" role="radiogroup" aria-label="Active profile" data-i18n-aria="stActiveProfile"></div>
       </div>
     </div>
   </div>
-  <nav class="tabs subtabs" id="subtabs" role="tablist" aria-label="Sub-sections" hidden>
+  <nav class="tabs subtabs" id="subtabs" role="tablist" aria-label="Sub-sections" hidden data-i18n-aria="stSubSections">
     <button role="tab" aria-selected="false" data-group="allocation" data-tab="allocation" data-i18n="subAllocation">Allocation</button>
     <button role="tab" aria-selected="false" data-group="allocation" data-tab="analyse" data-i18n="subComposition">Composition</button>
     <button role="tab" aria-selected="false" data-group="allocation" data-tab="rebalances" data-i18n="subRebalances">Rebalances</button>
@@ -144,7 +144,7 @@
           </div>
           <div class="evo-tools">
             <button type="button" class="btn-secondary zoom-reset" id="evo-zoom-reset" data-i18n="resetZoom" hidden>Reset zoom</button>
-            <div class="segmented" role="radiogroup" aria-label="Range">
+            <div class="segmented" role="radiogroup" aria-label="Range" data-i18n-aria="stRange">
               <label><input type="radio" name="range" value="ytd"> <span data-i18n="rangeYtd">YTD</span></label>
               <label><input type="radio" name="range" value="12"> <span data-i18n="range1y">1Y</span></label>
               <label><input type="radio" name="range" value="36"> <span data-i18n="range3y">3Y</span></label>
@@ -153,7 +153,7 @@
             </div>
           </div>
         </div>
-        <div class="chart-box evo-box"><canvas id="chart-evolution" aria-label="Net worth evolution, expected trajectory, and projection. Drag to zoom."></canvas><div class="evo-readout" id="evo-readout" aria-live="polite" hidden></div></div>
+        <div class="chart-box evo-box"><canvas id="chart-evolution" aria-label="Net worth evolution, expected trajectory, and projection. Drag to zoom." data-i18n-aria="stNetWorthEvolutionExpectedTrajectory"></canvas><div class="evo-readout" id="evo-readout" aria-live="polite" hidden></div></div>
       </div>
       <div class="syn-side">
         <div class="kgrid" id="kpis"></div>
@@ -169,7 +169,7 @@
         <div class="card-head"><h2 data-i18n="repartition">Breakdown</h2><button type="button" class="link-btn" data-goto="allocation"><span data-i18n="navAllocation">Allocation</span> ›</button></div>
         <div class="donut-layout compact">
           <div class="donut-box">
-            <canvas id="chart-classes" aria-label="Asset class breakdown"></canvas>
+            <canvas id="chart-classes" aria-label="Asset class breakdown" data-i18n-aria="stAssetClassBreakdown"></canvas>
             <div class="donut-center"><span class="value" id="classes-center"></span><span class="label" data-i18n="netWorthLower">net worth</span></div>
           </div>
           <ul class="donut-legend dense" id="classes-legend"></ul>
@@ -191,9 +191,9 @@
         </div>
       </div>
       <form class="inline-form" id="history-form" hidden>
-        <label>Month <input type="month" id="history-month" required></label>
-        <label>Total net worth (€) <input type="number" class="money" id="history-total" step="any" min="0" required></label>
-        <label class="grow">Note <input id="history-note" data-i18n-placeholder="optional" placeholder="Optional"></label>
+        <label><span data-i18n="monthCol">Month</span> <input type="month" id="history-month" required></label>
+        <label><span data-i18n="stTotalNetWorth">Total net worth (€)</span> <input type="number" class="money" id="history-total" step="any" min="0" required></label>
+        <label class="grow"><span data-i18n="noteCol">Note</span> <input id="history-note" data-i18n-placeholder="optional" placeholder="Optional"></label>
         <button type="submit" class="btn-secondary" data-i18n="save">Save</button>
       </form>
       <div class="hist-list" id="history-table"></div>
@@ -214,18 +214,18 @@
       </div>
       <div class="filters" id="position-filters">
         <label class="filter-search"><span class="sr-only" data-i18n="search">Search</span><input type="search" id="pf-search" data-i18n-placeholder="searchPositionsPlaceholder" placeholder="Search asset, ISIN…"></label>
-        <label>Scope <select id="pf-scope"></select></label>
-        <label>Account <select id="pf-envelope"></select></label>
-        <label>Class <select id="pf-class"></select></label>
-        <label>Pocket <select id="pf-pocket"></select></label>
-        <label id="pf-goal-wrap">Goal <select id="pf-goal"></select></label>
+        <label><span data-i18n="stScope">Scope</span> <select id="pf-scope"></select></label>
+        <label><span data-i18n="groupEnvelope">Account</span> <select id="pf-envelope"></select></label>
+        <label><span data-i18n="groupClass">Class</span> <select id="pf-class"></select></label>
+        <label><span data-i18n="groupPocket">Pocket</span> <select id="pf-pocket"></select></label>
+        <label id="pf-goal-wrap"><span data-i18n="groupGoal">Goal</span> <select id="pf-goal"></select></label>
         <button type="button" class="link-btn" id="pf-reset" data-i18n="reset" hidden>Reset</button>
       </div>
       <div id="quotes-state"></div>
       <div id="qty-state"></div>
       <div class="positions-toolbar">
         <div class="inline-select"><span class="muted small" data-i18n="groupBy">Group by</span>
-          <div class="segmented wrap" id="pos-group" role="radiogroup" aria-label="Group positions by">
+          <div class="segmented wrap" id="pos-group" role="radiogroup" aria-label="Group positions by" data-i18n-aria="stGroupPositionsBy">
             <label><input type="radio" name="pos-group" value="envelope"> <span data-i18n="groupEnvelope">Account</span></label>
             <label><input type="radio" name="pos-group" value="assetClass"> <span data-i18n="groupClass">Class</span></label>
             <label><input type="radio" name="pos-group" value="goal"> <span data-i18n="groupGoal">Goal</span></label>
@@ -234,7 +234,7 @@
           </div>
         </div>
         <div class="inline-select"><span class="muted small" data-i18n="periodPerfLabel">Period</span>
-          <div class="segmented wrap" id="pos-period" role="radiogroup" aria-label="Position performance period">
+          <div class="segmented wrap" id="pos-period" role="radiogroup" aria-label="Position performance period" data-i18n-aria="stPositionPerformancePeriod">
             <label><input type="radio" name="pos-period" value="1d"> <span data-i18n="period1d">1D</span></label>
             <label><input type="radio" name="pos-period" value="1w"> <span data-i18n="period1w">1W</span></label>
             <label><input type="radio" name="pos-period" value="1m"> <span data-i18n="period1m">1M</span></label>
@@ -260,7 +260,7 @@
         <span class="target-sum" id="class-sum"></span>
       </div>
       <div class="alloc alloc-donut" id="alloc-class"></div>
-      <div class="row add-target"><select id="class-add" aria-label="Add asset class to target"></select></div>
+      <div class="row add-target"><select id="class-add" aria-label="Add asset class to target" data-i18n-aria="stAddAssetClassToTarget"></select></div>
     </div>
     <div class="card">
       <div class="card-head">
@@ -272,8 +272,8 @@
       </div>
       <div class="alloc alloc-donut" id="alloc-pocket"></div>
       <form class="row add-target" id="pocket-add-form">
-        <input id="pocket-add" placeholder="New equity sleeve (e.g. Emerging Markets)" aria-label="New sleeve">
-        <button type="submit" class="btn-secondary">+ Add to target</button>
+        <input id="pocket-add" placeholder="New equity sleeve (e.g. Emerging Markets)" aria-label="New sleeve" data-i18n-placeholder="stNewEquitySleeveEG" data-i18n-aria="stNewSleeve">
+        <button type="submit" class="btn-secondary" data-i18n="stAddToTarget">+ Add to target</button>
       </form>
     </div>
     <div class="card" id="bond-card" hidden>
@@ -282,24 +282,24 @@
         <span class="target-sum" id="bond-sum"></span>
       </div>
       <div class="alloc alloc-donut" id="alloc-bond"></div>
-      <div class="row add-target"><select id="bond-add" aria-label="Add bond duration to target"></select></div>
+      <div class="row add-target"><select id="bond-add" aria-label="Add bond duration to target" data-i18n-aria="stAddBondDurationToTarget"></select></div>
     </div>
     <div class="card">
       <h2 data-i18n="allocateContribution">Allocate a contribution</h2>
-      <p class="muted small">Deploy new cash without selling: prioritizes the most underweight target sleeves.</p>
+      <p class="muted small" data-i18n="stDeployNewCashWithoutSelling">Deploy new cash without selling: prioritizes the most underweight target sleeves.</p>
       <div class="row">
-        <label>Amount (€) <input type="number" class="money" id="contrib-amount" min="0" step="50" value="1500"></label>
-        <div class="segmented" role="radiogroup" aria-label="Level">
-          <label><input type="radio" name="contrib-level" value="pocket" checked> Equity sleeves</label>
-          <label><input type="radio" name="contrib-level" value="class"> Asset classes</label>
-          <label><input type="radio" name="contrib-level" value="support"> By asset</label>
+        <label><span data-i18n="stAmount">Amount (€)</span> <input type="number" class="money" id="contrib-amount" min="0" step="50" value="1500"></label>
+        <div class="segmented" role="radiogroup" aria-label="Level" data-i18n-aria="stLevel">
+          <label><input type="radio" name="contrib-level" value="pocket" checked> <span data-i18n="stEquitySleeves">Equity sleeves</span></label>
+          <label><input type="radio" name="contrib-level" value="class"> <span data-i18n="assetClassesTitle">Asset classes</span></label>
+          <label><input type="radio" name="contrib-level" value="support"> <span data-i18n="stByAsset">By asset</span></label>
         </div>
       </div>
       <div class="row">
-        <label>Account <select id="contrib-envelope"><option value="">All</option></select></label>
-        <div class="segmented" role="radiogroup" aria-label="Mode">
-          <label><input type="radio" name="contrib-mode" value="single"> All into most underweight</label>
-          <label><input type="radio" name="contrib-mode" value="split" checked> Split pro-rata</label>
+        <label><span data-i18n="groupEnvelope">Account</span> <select id="contrib-envelope"><option value="" data-i18n="stAll">All</option></select></label>
+        <div class="segmented" role="radiogroup" aria-label="Mode" data-i18n-aria="stMode">
+          <label><input type="radio" name="contrib-mode" value="single"> <span data-i18n="stAllIntoMostUnderweight">All into most underweight</span></label>
+          <label><input type="radio" name="contrib-mode" value="split" checked> <span data-i18n="stSplitProRata">Split pro-rata</span></label>
         </div>
       </div>
       <ul class="orders" id="contrib-result"></ul>
@@ -315,26 +315,26 @@
           <button type="button" class="btn-secondary" id="run-lens" data-i18n="refresh">Refresh</button>
         </div>
       </div>
-      <p class="muted small" id="lens-status">Underlying companies, countries, and sectors held across your equity ETFs and funds.</p>
+      <p class="muted small" id="lens-status" data-i18n="stUnderlyingCompaniesCountriesAndSectors">Underlying companies, countries, and sectors held across your equity ETFs and funds.</p>
       <div id="equity-alert"></div>
       <details class="lens-method">
-        <summary>Analyzed lines &amp; methodology</summary>
-        <p class="muted small">Equity positions are grouped by replicated index and decomposed into underlying companies, countries, and GICS sectors. Leveraged positions count at their effective exposure (amount × leverage).</p>
+        <summary data-i18n="stAnalyzedLinesMethodology">Analyzed lines &amp; methodology</summary>
+        <p class="muted small" data-i18n="stEquityPositionsAreGroupedBy">Equity positions are grouped by replicated index and decomposed into underlying companies, countries, and GICS sectors. Leveraged positions count at their effective exposure (amount × leverage).</p>
         <div class="table-wrap"><table id="equity-lines"></table></div>
       </details>
     </div>
     <div id="lens-results" hidden>
       <div class="kpis" id="lens-kpis"></div>
       <div class="lens-toolbar">
-        <p class="muted small" id="lens-hint">Hover a slice or row to inspect its weight.</p>
-        <div class="segmented" role="radiogroup" aria-label="Weight basis" id="lens-basis" hidden>
-          <label><input type="radio" name="lens-basis" value="exposure" checked> % of exposure</label>
-          <label><input type="radio" name="lens-basis" value="capital"> % of capital</label>
+        <p class="muted small" id="lens-hint" data-i18n="stHoverASliceOrRow">Hover a slice or row to inspect its weight.</p>
+        <div class="segmented" role="radiogroup" aria-label="Weight basis" id="lens-basis" hidden data-i18n-aria="stWeightBasis">
+          <label><input type="radio" name="lens-basis" value="exposure" checked> <span data-i18n="stOfExposure">% of exposure</span></label>
+          <label><input type="radio" name="lens-basis" value="capital"> <span data-i18n="stOfCapital">% of capital</span></label>
         </div>
       </div>
       <div class="lens-donuts" id="lens-donuts"></div>
       <div class="card" id="lens-evolutions" hidden>
-        <h2>Key shifts vs target</h2>
+        <h2 data-i18n="stKeyShiftsVsTarget">Key shifts vs target</h2>
         <p class="muted small" id="lens-evol-lead"></p>
         <div class="evol-grid" id="lens-evol-body"></div>
       </div>
@@ -347,19 +347,19 @@
   <!-- Goals -->
   <section id="tab-objectifs" class="tab-panel" hidden>
     <div class="card">
-      <h2>New financial goal</h2>
-      <p class="muted small">Track a target amount by a due date, backed by linked positions plus initial and monthly contributions.</p>
+      <h2 data-i18n="stNewFinancialGoal">New financial goal</h2>
+      <p class="muted small" data-i18n="stTrackATargetAmountBy">Track a target amount by a due date, backed by linked positions plus initial and monthly contributions.</p>
       <form class="inline-form" id="goal-form">
-        <label class="grow">Name <input id="goal-name" placeholder="e.g. Home down payment" required></label>
-        <label>Target amount (€) <input type="number" class="money" id="goal-target" min="0" step="any" required></label>
-        <label>Target month <input type="month" id="goal-due"></label>
-        <label>Initial (€) <input type="number" class="money" id="goal-initial" min="0" step="any" placeholder="0"></label>
-        <label>Monthly (€) <input type="number" class="money" id="goal-monthly" min="0" step="any" placeholder="0"></label>
+        <label class="grow"><span data-i18n="stName">Name</span> <input id="goal-name" placeholder="e.g. Home down payment" required data-i18n-placeholder="stEGHomeDownPayment"></label>
+        <label><span data-i18n="stTargetAmount">Target amount (€)</span> <input type="number" class="money" id="goal-target" min="0" step="any" required></label>
+        <label><span data-i18n="stTargetMonth">Target month</span> <input type="month" id="goal-due"></label>
+        <label><span data-i18n="stInitial">Initial (€)</span> <input type="number" class="money" id="goal-initial" min="0" step="any" placeholder="0"></label>
+        <label><span data-i18n="stMonthly">Monthly (€)</span> <input type="number" class="money" id="goal-monthly" min="0" step="any" placeholder="0"></label>
         <details class="goal-pick" id="goal-pick">
-          <summary>Link existing positions <span class="muted" id="goal-pick-summary">(none)</span></summary>
+          <summary><span data-i18n="stLinkExistingPositions">Link existing positions</span> <span class="muted" id="goal-pick-summary" data-i18n="stNone">(none)</span></summary>
           <div class="goal-pick-list" id="goal-pick-list"></div>
         </details>
-        <button type="submit" class="btn-primary">Create goal</button>
+        <button type="submit" class="btn-primary" data-i18n="stCreateGoal">Create goal</button>
       </form>
       <div id="goal-preview" class="goal-preview" aria-live="polite"></div>
     </div>
@@ -370,23 +370,23 @@
   <section id="tab-todo" class="tab-panel" hidden>
     <div class="card">
       <div class="card-head">
-        <h2>Action items</h2>
-        <div class="segmented" role="radiogroup" aria-label="Filter">
-          <label><input type="radio" name="todo-filter" value="open" checked> Open</label>
-          <label><input type="radio" name="todo-filter" value="done"> Completed</label>
-          <label><input type="radio" name="todo-filter" value="all"> All</label>
+        <h2 data-i18n="stActionItems">Action items</h2>
+        <div class="segmented" role="radiogroup" aria-label="Filter" data-i18n-aria="stFilter">
+          <label><input type="radio" name="todo-filter" value="open" checked> <span data-i18n="stOpen">Open</span></label>
+          <label><input type="radio" name="todo-filter" value="done"> <span data-i18n="stCompleted">Completed</span></label>
+          <label><input type="radio" name="todo-filter" value="all"> <span data-i18n="stAll">All</span></label>
         </div>
       </div>
       <form class="inline-form" id="todo-form">
-        <label class="grow">New task <input id="todo-text" placeholder="e.g. Monthly ETF purchase" required></label>
-        <label>Amount (€) <input type="number" class="money" id="todo-amount" step="any" placeholder="—"></label>
-        <label>Due date <input type="date" id="todo-due"></label>
+        <label class="grow"><span data-i18n="stNewTask">New task</span> <input id="todo-text" placeholder="e.g. Monthly ETF purchase" required data-i18n-placeholder="stEGMonthlyEtfPurchase"></label>
+        <label><span data-i18n="stAmount">Amount (€)</span> <input type="number" class="money" id="todo-amount" step="any" placeholder="—"></label>
+        <label><span data-i18n="stDueDate">Due date</span> <input type="date" id="todo-due"></label>
         <button type="submit" class="btn-primary" data-i18n="add">Add</button>
       </form>
       <ul class="todo-list" id="todo-list"></ul>
       <div class="todo-foot">
         <span class="muted small" id="todo-summary"></span>
-        <button type="button" class="link-btn" id="todo-clear">Clear completed tasks</button>
+        <button type="button" class="link-btn" id="todo-clear" data-i18n="stClearCompletedTasks">Clear completed tasks</button>
       </div>
     </div>
   </section>
@@ -395,20 +395,20 @@
   <section id="tab-conseils" class="tab-panel" hidden>
     <div class="card" id="alertes">
       <div class="card-head">
-        <h2>Alerts <span class="muted">last 30 days, checked every trading day after market close</span></h2>
-        <button type="button" class="btn-secondary" id="alerts-seen-all" hidden>Mark all as read</button>
+        <h2><span data-i18n="stAlerts">Alerts</span> <span class="muted" data-i18n="stLast30DaysCheckedEvery">last 30 days, checked every trading day after market close</span></h2>
+        <button type="button" class="btn-secondary" id="alerts-seen-all" hidden data-i18n="stMarkAllAsRead">Mark all as read</button>
       </div>
       <div id="alerts-history"></div>
-      <p class="small muted">Configure thresholds, push notifications, and email reports in <button type="button" class="link-btn" data-goto="reglages" data-i18n="navSettings">Settings</button>.</p>
+      <p class="small muted"><span data-i18n="stConfigureThresholdsPushNotificationsAnd">Configure thresholds, push notifications, and email reports in</span> <button type="button" class="link-btn" data-goto="reglages" data-i18n="navSettings">Settings</button>.</p>
     </div>
     <div class="card">
-      <h2>Insights &amp; allocation checks</h2>
+      <h2 data-i18n="stInsightsAllocationChecks">Insights &amp; allocation checks</h2>
       <div class="advice-grid" id="advice-auto"></div>
     </div>
     <div class="card">
       <div class="card-head">
-        <h2>Personal investment rules &amp; notes</h2>
-        <button type="button" class="btn-secondary" id="add-note">+ Add</button>
+        <h2 data-i18n="stPersonalInvestmentRulesNotes">Personal investment rules &amp; notes</h2>
+        <button type="button" class="btn-secondary" id="add-note" data-i18n="stAdd">+ Add</button>
       </div>
       <div class="notes" id="notes"></div>
     </div>
@@ -426,24 +426,24 @@
       <div id="profiles-card"></div>
     </div>
     <div class="card" id="profil">
-      <h2>Personal &amp; tax profile <span class="muted">household, income &amp; safety net</span></h2>
+      <h2><span data-i18n="stPersonalTaxProfile">Personal &amp; tax profile</span> <span class="muted" data-i18n="stHouseholdIncomeSafetyNet">household, income &amp; safety net</span></h2>
       <div id="profile-card"></div>
     </div>
     <div class="card" id="banque">
-      <h2>Bank accounts <span class="muted">checking &amp; savings sync via Enable Banking (PSD2)</span></h2>
+      <h2><span data-i18n="stBankAccounts">Bank accounts</span> <span class="muted" data-i18n="stCheckingSavingsSyncViaEnable">checking &amp; savings sync via Enable Banking (PSD2)</span></h2>
       <div id="bank-card"></div>
     </div>
     <div class="card" id="reglages-alertes">
-      <h2>Alerts &amp; notifications</h2>
+      <h2 data-i18n="stAlertsNotifications">Alerts &amp; notifications</h2>
       <div class="alerts-grid">
         <div>
-          <h3>Web Push notifications</h3>
+          <h3 data-i18n="stWebPushNotifications">Web Push notifications</h3>
           <div id="alerts-push"></div>
-          <h3>Monthly email report</h3>
+          <h3 data-i18n="stMonthlyEmailReport">Monthly email report</h3>
           <div id="report-email"></div>
         </div>
         <div>
-          <h3>Alert thresholds</h3>
+          <h3 data-i18n="stAlertThresholds">Alert thresholds</h3>
           <div id="alerts-settings"></div>
         </div>
       </div>
@@ -453,7 +453,7 @@
       <div id="widget-card"></div>
     </div>
     <div class="card" id="mcp">
-      <h2>AI Access (MCP) <span class="muted">read-only by default, opt-in write scopes &amp; scoped Bearer keys</span></h2>
+      <h2><span data-i18n="stAiAccessMcp">AI Access (MCP)</span> <span class="muted" data-i18n="stReadOnlyByDefaultOpt">read-only by default, opt-in write scopes &amp; scoped Bearer keys</span></h2>
       <div id="mcp-card"></div>
     </div>
     <div class="card" id="indices-section">
@@ -470,55 +470,55 @@
   <section id="tab-projection" class="tab-panel" hidden>
     <div class="kpis" id="projection-kpis"></div>
     <div class="card">
-      <h2>Year-by-year review <span class="muted">actual vs expected trajectory</span></h2>
+      <h2><span data-i18n="stYearByYearReview">Year-by-year review</span> <span class="muted" data-i18n="stActualVsExpectedTrajectory">actual vs expected trajectory</span></h2>
       <div class="table-wrap"><table id="yearly-table"></table></div>
     </div>
     <div class="card">
       <div class="card-head">
-        <h2>Monte-Carlo Simulation <span class="muted" id="mc-sub"></span></h2>
-        <button type="button" class="btn-secondary" id="mc-rerun">New simulation</button>
+        <h2><span data-i18n="stMonteCarloSimulation">Monte-Carlo Simulation</span> <span class="muted" id="mc-sub"></span></h2>
+        <button type="button" class="btn-secondary" id="mc-rerun" data-i18n="stNewSimulation">New simulation</button>
       </div>
       <div class="mc-controls">
-        <div class="segmented" role="radiogroup" aria-label="Method">
-          <label><input type="radio" name="mc-method" value="historique"> MSCI World (historical bootstrap)</label>
-          <label><input type="radio" name="mc-method" value="normale"> Theoretical (log-normal)</label>
+        <div class="segmented" role="radiogroup" aria-label="Method" data-i18n-aria="stMethod">
+          <label><input type="radio" name="mc-method" value="historique"> <span data-i18n="stMsciWorldHistoricalBootstrap">MSCI World (historical bootstrap)</span></label>
+          <label><input type="radio" name="mc-method" value="normale"> <span data-i18n="stTheoreticalLogNormal">Theoretical (log-normal)</span></label>
         </div>
-        <div class="segmented mc-unit" role="radiogroup" aria-label="Currency basis">
-          <label><input type="radio" name="mc-unit" value="courants" checked> Nominal €</label>
-          <label><input type="radio" name="mc-unit" value="aujourdhui"> Today’s € (real)</label>
+        <div class="segmented mc-unit" role="radiogroup" aria-label="Currency basis" data-i18n-aria="stCurrencyBasis">
+          <label><input type="radio" name="mc-unit" value="courants" checked> <span data-i18n="stNominal">Nominal €</span></label>
+          <label><input type="radio" name="mc-unit" value="aujourdhui"> <span data-i18n="stTodaySReal">Today’s € (real)</span></label>
         </div>
-        <label class="mc-period">History
+        <label class="mc-period"><span data-i18n="stHistory">History</span>
           <select data-mc="historyStart" id="mc-period">
-            <option value="1971">Since 1971 (S&amp;P 500 → MSCI World)</option>
-            <option value="2001">Since 2001 (MSCI World only)</option>
+            <option value="1971" data-i18n="stSince1971SP500">Since 1971 (S&amp;P 500 → MSCI World)</option>
+            <option value="2001" data-i18n="stSince2001MsciWorldOnly">Since 2001 (MSCI World only)</option>
           </select>
         </label>
       </div>
       <p class="muted small" id="mc-explain"></p>
       <div class="kpis compact-kpis" id="mc-kpis"></div>
-      <div class="chart-box evo-box"><canvas id="chart-mc" aria-label="Monte-Carlo wealth trajectories"></canvas><div class="evo-readout" id="mc-readout" aria-live="polite" hidden></div></div>
+      <div class="chart-box evo-box"><canvas id="chart-mc" aria-label="Monte-Carlo wealth trajectories" data-i18n-aria="stMonteCarloWealthTrajectories"></canvas><div class="evo-readout" id="mc-readout" aria-live="polite" hidden></div></div>
       <details class="extra" id="mc-params">
-        <summary>Simulation assumptions</summary>
+        <summary data-i18n="stSimulationAssumptions">Simulation assumptions</summary>
         <p class="muted small" id="mc-params-help"></p>
         <div class="param-grid" id="mc-grid"></div>
         <p class="muted small" id="mc-pockets"></p>
-        <button type="button" class="link-btn" id="mc-reset">Reset to target-derived assumptions</button>
+        <button type="button" class="link-btn" id="mc-reset" data-i18n="stResetToTargetDerivedAssumptions">Reset to target-derived assumptions</button>
       </details>
     </div>
     <div class="card">
-      <h2>Trajectory parameters</h2>
+      <h2 data-i18n="stTrajectoryParameters">Trajectory parameters</h2>
       <div class="param-grid">
-        <label>Start month <input type="month" data-setting="projection.startMonth"></label>
-        <label>Starting capital (€) <input type="number" class="money" step="any" data-setting="projection.startCapital"></label>
-        <label>Target month <input type="month" data-setting="projection.goalMonth"></label>
-        <label>Target label <input data-setting="projection.goalLabel" placeholder="e.g. Age 45"></label>
-        <label>Extra annual contribution (€/yr) <input type="number" class="money" step="any" data-setting="projection.extraYearly"></label>
-        <label>Allocation drift alert (pts) <input type="number" step="0.5" min="0" data-setting="driftThreshold"></label>
+        <label><span data-i18n="stStartMonth">Start month</span> <input type="month" data-setting="projection.startMonth"></label>
+        <label><span data-i18n="btInitialCapital">Starting capital (€)</span> <input type="number" class="money" step="any" data-setting="projection.startCapital"></label>
+        <label><span data-i18n="stTargetMonth">Target month</span> <input type="month" data-setting="projection.goalMonth"></label>
+        <label><span data-i18n="stTargetLabel">Target label</span> <input data-setting="projection.goalLabel" placeholder="e.g. Age 45" data-i18n-placeholder="stEGAge45"></label>
+        <label><span data-i18n="stExtraAnnualContributionYr">Extra annual contribution (€/yr)</span> <input type="number" class="money" step="any" data-setting="projection.extraYearly"></label>
+        <label><span data-i18n="stAllocationDriftAlertPts">Allocation drift alert (pts)</span> <input type="number" step="0.5" min="0" data-setting="driftThreshold"></label>
       </div>
-      <h3>Monthly contributions</h3>
+      <h3 data-i18n="stMonthlyContributions">Monthly contributions</h3>
       <div id="contrib-steps"></div>
-      <button type="button" class="btn-secondary" id="add-step">+ Add step</button>
-      <h3>Expected annual return by class <span class="muted" id="weighted-return"></span></h3>
+      <button type="button" class="btn-secondary" id="add-step" data-i18n="stAddStep">+ Add step</button>
+      <h3><span data-i18n="stExpectedAnnualReturnByClass">Expected annual return by class</span> <span class="muted" id="weighted-return"></span></h3>
       <div class="param-grid" id="returns-grid"></div>
     </div>
   </section>
@@ -528,26 +528,26 @@
     <div class="rente-layout">
       <div class="card rente-params">
         <div class="card-head">
-          <h2>Assumptions</h2>
-          <button type="button" class="btn-secondary" id="rente-defaults">Defaults</button>
+          <h2 data-i18n="stAssumptions">Assumptions</h2>
+          <button type="button" class="btn-secondary" id="rente-defaults" data-i18n="stDefaults">Defaults</button>
         </div>
         <div class="param-grid one">
-          <label>Retirement start month <input type="month" data-setting="projection.goalMonth"></label>
-          <label>Birth month <input type="month" data-setting="rente.birthMonth"></label>
+          <label><span data-i18n="stRetirementStartMonth">Retirement start month</span> <input type="month" data-setting="projection.goalMonth"></label>
+          <label><span data-i18n="stBirthMonth">Birth month</span> <input type="month" data-setting="rente.birthMonth"></label>
         </div>
         <div id="rente-sliders"></div>
-        <h3>Withdrawal taxation</h3>
-        <div class="segmented full" role="radiogroup" aria-label="Tax mode">
-          <label><input type="radio" name="tax-mode" value="auto"> By wrapper (FR)</label>
-          <label><input type="radio" name="tax-mode" value="manuel"> Flat rate</label>
+        <h3 data-i18n="stWithdrawalTaxation">Withdrawal taxation</h3>
+        <div class="segmented full" role="radiogroup" aria-label="Tax mode" data-i18n-aria="stTaxMode">
+          <label><input type="radio" name="tax-mode" value="auto"> <span data-i18n="stByWrapperFr">By wrapper (FR)</span></label>
+          <label><input type="radio" name="tax-mode" value="manuel"> <span data-i18n="stFlatRate">Flat rate</span></label>
         </div>
         <div id="tax-auto" class="param-grid one">
-          <label>Capital gain share (%) <input type="number" min="0" max="95" step="1" id="gain-share"></label>
-          <label>Direct REIT / SCPI tax rate (%) <input type="number" min="0" max="60" step="0.5" data-setting="rente.scpiTax"></label>
-          <label>French Life Insurance allowance
+          <label><span data-i18n="stCapitalGainShare">Capital gain share (%)</span> <input type="number" min="0" max="95" step="1" id="gain-share"></label>
+          <label><span data-i18n="stDirectReitScpiTaxRate">Direct REIT / SCPI tax rate (%)</span> <input type="number" min="0" max="60" step="0.5" data-setting="rente.scpiTax"></label>
+          <label><span data-i18n="stFrenchLifeInsuranceAllowance">French Life Insurance allowance</span>
             <select data-setting="rente.avAllowance">
-              <option value="4600">€4,600 (single)</option>
-              <option value="9200">€9,200 (couple)</option>
+              <option value="4600" data-i18n="st4600Single">€4,600 (single)</option>
+              <option value="9200" data-i18n="st9200Couple">€9,200 (couple)</option>
             </select>
           </label>
         </div>
@@ -556,27 +556,27 @@
       <div class="rente-results">
         <div class="kpis" id="rente-kpis"></div>
         <div class="card" id="tax-card">
-          <h2>Withdrawal tax <span class="muted" id="tax-sub"></span></h2>
+          <h2><span data-i18n="stWithdrawalTax">Withdrawal tax</span> <span class="muted" id="tax-sub"></span></h2>
           <div class="table-wrap"><table id="tax-table"></table></div>
           <p class="muted small" id="tax-note"></p>
         </div>
         <div class="card">
-          <h2>Projected milestones</h2>
+          <h2 data-i18n="stProjectedMilestones">Projected milestones</h2>
           <div class="table-wrap"><table id="rente-scenarios"></table></div>
           <p class="muted small" id="rente-reached"></p>
         </div>
         <div class="card">
           <div class="card-head">
-            <h2>Drawdown phase <span class="muted">today’s euros</span></h2>
-            <div class="segmented" role="radiogroup" aria-label="Scenario">
-              <label><input type="radio" name="rente-scenario" value="projection" checked> From actual</label>
-              <label><input type="radio" name="rente-scenario" value="theoretical"> Expected curve</label>
+            <h2><span data-i18n="stDrawdownPhase">Drawdown phase</span> <span class="muted" data-i18n="stTodaySEuros">today’s euros</span></h2>
+            <div class="segmented" role="radiogroup" aria-label="Scenario" data-i18n-aria="stScenario">
+              <label><input type="radio" name="rente-scenario" value="projection" checked> <span data-i18n="stFromActual">From actual</span></label>
+              <label><input type="radio" name="rente-scenario" value="theoretical"> <span data-i18n="expectedCurveLabel">Expected curve</span></label>
             </div>
           </div>
           <div class="rente-verdict" id="rente-verdict"></div>
-          <div class="chart-box rente-box"><canvas id="chart-rente" aria-label="Capital during retirement"></canvas></div>
+          <div class="chart-box rente-box"><canvas id="chart-rente" aria-label="Capital during retirement" data-i18n-aria="stCapitalDuringRetirement"></canvas></div>
           <details class="extra">
-            <summary>Year-by-year table</summary>
+            <summary data-i18n="stYearByYearTable">Year-by-year table</summary>
             <div class="table-wrap"><table id="rente-table"></table></div>
           </details>
         </div>
@@ -593,31 +593,31 @@
       <div class="card-head">
         <h2 data-i18n="subPerformance">Performance</h2>
         <div class="row perf-controls">
-          <div class="segmented" role="radiogroup" aria-label="Group by" id="perf-by">
-            <label><input type="radio" name="perf-by" value="fund" checked> Asset</label>
-            <label><input type="radio" name="perf-by" value="envelope"> Account</label>
-            <label><input type="radio" name="perf-by" value="pocket"> Sleeve</label>
-            <label><input type="radio" name="perf-by" value="selection"> Selection</label>
+          <div class="segmented" role="radiogroup" aria-label="Group by" id="perf-by" data-i18n-aria="groupBy">
+            <label><input type="radio" name="perf-by" value="fund" checked> <span data-i18n="stAsset">Asset</span></label>
+            <label><input type="radio" name="perf-by" value="envelope"> <span data-i18n="groupEnvelope">Account</span></label>
+            <label><input type="radio" name="perf-by" value="pocket"> <span data-i18n="stSleeve">Sleeve</span></label>
+            <label><input type="radio" name="perf-by" value="selection"> <span data-i18n="stSelection">Selection</span></label>
           </div>
-          <label class="inline-select">Period <select id="perf-period"></select></label>
-          <label class="inline-select">Benchmark <select id="perf-bench"></select></label>
+          <label class="inline-select"><span data-i18n="periodPerfLabel">Period</span> <select id="perf-period"></select></label>
+          <label class="inline-select"><span data-i18n="stBenchmark">Benchmark</span> <select id="perf-bench"></select></label>
         </div>
       </div>
-      <p class="muted small">Computed from your transaction ledger net of fees: <strong>TWR</strong> (time-weighted return vs benchmark) and <strong>IRR</strong> (money-weighted return).</p>
+      <p class="muted small"><span data-i18n="stComputedFromYourTransactionLedger">Computed from your transaction ledger net of fees:</span> <strong>TWR</strong> <span data-i18n="stTimeWeightedReturnVsBenchmark">(time-weighted return vs benchmark) and</span> <strong>IRR</strong> <span data-i18n="stMoneyWeightedReturn">(money-weighted return).</span></p>
       <div id="perf-selection" class="perf-selection" hidden></div>
       <div class="table-wrap"><table id="perf-table" class="perf-table"></table></div>
       <div id="perf-sold" class="perf-sold" hidden></div>
       <div id="perf-chart-wrap" class="perf-chart" hidden>
         <div class="row perf-chart-head">
           <h3 id="perf-chart-title"></h3>
-          <div class="segmented" role="radiogroup" aria-label="Chart unit" id="perf-unit">
+          <div class="segmented" role="radiogroup" aria-label="Chart unit" id="perf-unit" data-i18n-aria="stChartUnit">
             <label><input type="radio" name="perf-unit" value="eur" checked> €</label>
-            <label><input type="radio" name="perf-unit" value="pct"> % TWR</label>
-            <label><input type="radio" name="perf-unit" value="money"> % ROI</label>
+            <label><input type="radio" name="perf-unit" value="pct"> <span data-i18n="stTwr">% TWR</span></label>
+            <label><input type="radio" name="perf-unit" value="money"> <span data-i18n="stRoi">% ROI</span></label>
           </div>
         </div>
         <p class="perf-readout small" id="perf-readout" aria-live="polite"></p>
-        <div class="chart-box perf-chart-box"><canvas id="chart-perf" aria-label="Asset vs benchmark chart"></canvas></div>
+        <div class="chart-box perf-chart-box"><canvas id="chart-perf" aria-label="Asset vs benchmark chart" data-i18n-aria="stAssetVsBenchmarkChart"></canvas></div>
       </div>
       <div id="perf-warnings"></div>
     </div>
@@ -628,28 +628,28 @@
     <div class="card">
       <div class="card-head">
         <h2><span data-i18n="subTransactions">Transactions</span> <span class="muted" id="mv-count"></span></h2>
-        <button type="button" class="btn-secondary" id="mv-start" hidden>Initialize from current positions</button>
+        <button type="button" class="btn-secondary" id="mv-start" hidden data-i18n="stInitializeFromCurrentPositions">Initialize from current positions</button>
       </div>
       <div id="mv-start-info"></div>
       <form class="mv-form" id="mv-form">
-        <label>Date <input type="date" id="mv-date" required></label>
-        <label>Type <select id="mv-type"></select></label>
-        <label class="grow">Position <select id="mv-line"></select></label>
-        <label>Account <input id="mv-envelope" list="mv-envelopes" required></label>
-        <label class="grow">Asset <input id="mv-label" list="mv-labels"></label>
+        <label><span data-i18n="stDate">Date</span> <input type="date" id="mv-date" required></label>
+        <label><span data-i18n="stType">Type</span> <select id="mv-type"></select></label>
+        <label class="grow"><span data-i18n="stPosition">Position</span> <select id="mv-line"></select></label>
+        <label><span data-i18n="groupEnvelope">Account</span> <input id="mv-envelope" list="mv-envelopes" required></label>
+        <label class="grow"><span data-i18n="stAsset">Asset</span> <input id="mv-label" list="mv-labels"></label>
         <label>ISIN <input id="mv-isin" size="13"></label>
-        <label data-mv-field="quantity">Quantity <input type="number" class="money" id="mv-quantity" step="any" min="0"></label>
-        <label data-mv-field="price"><span id="mv-price-label">Unit price (€)</span> <input type="number" class="money" id="mv-price" step="any" min="0"></label>
-        <label data-mv-field="amount"><span id="mv-amount-label">Amount (€)</span> <input type="number" class="money" id="mv-amount" step="any" min="0"></label>
-        <label data-mv-field="fees">Fees (€) <input type="number" class="money" id="mv-fees" step="any" min="0"></label>
-        <label class="grow">Note <input id="mv-note" data-i18n-placeholder="optional" placeholder="Optional"></label>
-        <label id="mv-class-wrap" hidden>Class <select id="mv-class"></select></label>
+        <label data-mv-field="quantity"><span data-i18n="stQuantity">Quantity</span> <input type="number" class="money" id="mv-quantity" step="any" min="0"></label>
+        <label data-mv-field="price"><span id="mv-price-label" data-i18n="stUnitPrice">Unit price (€)</span> <input type="number" class="money" id="mv-price" step="any" min="0"></label>
+        <label data-mv-field="amount"><span id="mv-amount-label" data-i18n="stAmount">Amount (€)</span> <input type="number" class="money" id="mv-amount" step="any" min="0"></label>
+        <label data-mv-field="fees"><span data-i18n="stFees">Fees (€)</span> <input type="number" class="money" id="mv-fees" step="any" min="0"></label>
+        <label class="grow"><span data-i18n="noteCol">Note</span> <input id="mv-note" data-i18n-placeholder="optional" placeholder="Optional"></label>
+        <label id="mv-class-wrap" hidden><span data-i18n="groupClass">Class</span> <select id="mv-class"></select></label>
         <button type="submit" class="btn-primary" data-i18n="add">Add</button>
         <p class="muted small mv-help" id="mv-help"></p>
         <datalist id="mv-envelopes"></datalist><datalist id="mv-labels"></datalist>
       </form>
       <div class="filters">
-        <label>Account <select id="mv-filter"></select></label>
+        <label><span data-i18n="groupEnvelope">Account</span> <select id="mv-filter"></select></label>
       </div>
       <div class="table-wrap"><table id="mv-table"></table></div>
     </div>
@@ -658,18 +658,18 @@
   <!-- Tax & Accounts / Envelopes (with Broker + Custom Logo!) -->
   <section id="tab-fiscalite" class="tab-panel" hidden>
     <div class="card">
-      <h2>Estimated liquidation tax <span class="muted">French tax wrapper rules (optional)</span></h2>
-      <p class="muted small">Estimated per wrapper (PEA 5y, Life Insurance 8y, Employee Savings, Brokerage/Crypto flat tax, direct REIT/SCPI). Informational only — not tax advice.</p>
+      <h2><span data-i18n="stEstimatedLiquidationTax">Estimated liquidation tax</span> <span class="muted" data-i18n="stFrenchTaxWrapperRulesOptional">French tax wrapper rules (optional)</span></h2>
+      <p class="muted small" data-i18n="stEstimatedPerWrapperPea5y">Estimated per wrapper (PEA 5y, Life Insurance 8y, Employee Savings, Brokerage/Crypto flat tax, direct REIT/SCPI). Informational only — not tax advice.</p>
       <div class="kpis small-kpis" id="sale-tax-kpis"></div>
       <div class="table-wrap"><table id="sale-tax-table" class="tax-table"></table></div>
       <div id="sale-tax-notes"></div>
     </div>
     <div class="card">
       <div class="card-head">
-        <h2>Accounts, Brokers &amp; Logos</h2>
+        <h2 data-i18n="stAccountsBrokersLogos">Accounts, Brokers &amp; Logos</h2>
         <label class="btn-secondary file-btn"><span data-i18n="customLogoUpload">Upload custom logo…</span><input type="file" id="upload-custom-logo" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label>
       </div>
-      <p class="muted small">Associate each account/envelope with its tax wrapper, broker, and built-in or custom logo.</p>
+      <p class="muted small" data-i18n="stAssociateEachAccountEnvelopeWith">Associate each account/envelope with its tax wrapper, broker, and built-in or custom logo.</p>
       <div id="custom-logo-status" class="small"></div>
       <div class="table-wrap"><table id="accounts-table"></table></div>
     </div>

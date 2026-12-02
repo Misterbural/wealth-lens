@@ -3,26 +3,20 @@
 // (seuils, notifications push de cet appareil, bilan mensuel).
 // Les alertes sont calculées par le serveur après la clôture (voir src/patrimoine-alerts.js).
 
+import { locale, tr } from '/i18n-client.js';
+
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+  if (!res.ok) throw new Error(data.error || `${tr('Error', 'Erreur')} ${res.status}`);
   return data;
 }
 
-const SETTINGS = [
-  ['dayDrop', 'Baisse du portefeuille sur une séance', '%', 0.5],
-  ['drawdown', 'Baisse depuis le plus haut', '%', 1],
-  ['drawdownDays', 'sur les derniers', 'jours', 1],
-  ['lineDrop', 'Baisse d’une ligne sur une séance', '%', 1],
-  ['drift', 'Écart à la cible (cibles sans seuils)', 'points', 0.5],
-  ['staleDays', 'Cours non mis à jour depuis', 'jours', 1],
-];
 const RECENT_DAYS = 7;
-const dateTime = (iso) => new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const dateTime = (iso) => new Date(iso).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -59,9 +53,9 @@ export function initAlerts(ctx) {
       .map(
         (a) => `<div class="note-alert ${a.level === 'warn' ? 'warn' : 'red'}" role="button" tabindex="0" data-alert-open="${a.id}"><span class="ico" aria-hidden="true">!</span>
           <span class="txt"><b>${esc(a.title)}</b><small>${esc(ctx.mask(a.text || ''))}</small></span>
-          <button type="button" class="icon-btn" data-alert-seen="${a.id}" aria-label="Marquer comme vue" title="Marquer comme vue">✕</button></div>`,
+          <button type="button" class="icon-btn" data-alert-seen="${a.id}" aria-label="${esc(tr('Mark as seen', 'Marquer comme vue'))}" title="${esc(tr('Mark as seen', 'Marquer comme vue'))}">✕</button></div>`,
       )
-      .join('') + (more > 0 ? `<button type="button" class="more-btn" data-alert-open="all">+ ${more} autre${more > 1 ? 's' : ''} alerte${more > 1 ? 's' : ''}</button>` : '');
+      .join('') + (more > 0 ? `<button type="button" class="more-btn" data-alert-open="all">+ ${more} ${more > 1 ? tr('more alerts', 'autres alertes') : tr('more alert', 'autre alerte')}</button>` : '');
   }
 
   // ---------------------------------------------------------------- carte
@@ -70,14 +64,14 @@ export function initAlerts(ctx) {
     const box = $('#alerts-history');
     if (!box) return;
     if (!alerts.length) {
-      box.innerHTML = '<p class="muted">Aucune alerte ces 30 derniers jours.</p>';
+      box.innerHTML = `<p class="muted">${esc(tr('No alerts in the last 30 days.', 'Aucune alerte ces 30 derniers jours.'))}</p>`;
       return;
     }
     box.innerHTML = `<ul class="alert-list">${alerts
       .map((a) => {
-        const st = a.kind === 'event' ? '' : a.closedAt ? `terminée le ${dateTime(a.closedAt)}` : 'en cours';
+        const st = a.kind === 'event' ? '' : a.closedAt ? `${tr('ended', 'terminée le')} ${dateTime(a.closedAt)}` : tr('ongoing', 'en cours');
         return `<li class="${a.level} ${a.closedAt && a.kind !== 'event' ? 'closed' : ''} ${a.seenAt ? '' : 'unseen'}">
-          <div class="alert-line"><strong>${esc(a.title)}</strong><span class="muted small">${dateTime(a.openedAt)}${st ? ` · ${st}` : ''}${a.notifiedAt ? ' · notifiée' : ''}</span></div>
+          <div class="alert-line"><strong>${esc(a.title)}</strong><span class="muted small">${dateTime(a.openedAt)}${st ? ` · ${st}` : ''}${a.notifiedAt ? ` · ${tr('notified', 'notifiée')}` : ''}</span></div>
           <div class="small">${esc(ctx.mask(a.text || ''))}</div></li>`;
       })
       .join('')}</ul>`;
@@ -88,8 +82,7 @@ export function initAlerts(ctx) {
     const box = $('#alerts-settings');
     if (!box) return;
     const s = ctx.settings().alerts || {};
-    const fr = document.documentElement.lang === 'fr';
-    const L = (en, f) => (fr ? f : en);
+    const L = tr;
     const items = [
       ['dayDrop', L('Portfolio single-session drop', 'Baisse du portefeuille sur une séance'), '%', 0.5],
       ['drawdown', L('Drawdown from peak', 'Baisse depuis le plus haut'), '%', 1],
@@ -103,7 +96,7 @@ export function initAlerts(ctx) {
       <label class="check"><input type="checkbox" data-alert-setting="emailRules" ${s.emailRules !== false ? 'checked' : ''}> ${L('Email alert when a target breaches its band', 'Email quand une cible sort de sa fourchette')}</label>
       <label class="check"><input type="checkbox" data-alert-setting="closeSummary" ${s.closeSummary ? 'checked' : ''}> ${L('End-of-session summary push (~17:40 Paris)', 'Notification récapitulatif de séance (~17 h 40 Paris)')}</label>
       <div class="alert-thresholds">${items.map(
-        ([k, label, unit, step]) => `<label><span>${label}</span><span class="with-unit"><input type="number" min="0" step="${step}" value="${s[k] ?? ''}" placeholder="off" data-alert-setting="${k}"> ${unit}</span></label>`,
+        ([k, label, unit, step]) => `<label><span>${label}</span><span class="with-unit"><input type="number" min="0" step="${step}" value="${s[k] ?? ''}" placeholder="${esc(tr('off', 'désactivée'))}" data-alert-setting="${k}"> ${unit}</span></label>`,
       ).join('')}</div>
       <p class="muted small">${L('Leave empty to disable an alert. Drops are measured on closing prices only (excluding deposits/withdrawals).', 'Champ vide : alerte désactivée. Les baisses sont mesurées sur les cours de clôture (apports et ventes exclus).')}</p>`;
   }
@@ -113,29 +106,29 @@ export function initAlerts(ctx) {
     if (!box) return;
     if (!pushSupported()) {
       box.innerHTML = isIos() && !standalone()
-        ? '<p class="small">Sur iPhone, ajoutez d’abord le site à l’écran d’accueil (Partager → « Sur l’écran d’accueil »), puis ouvrez-le depuis l’icône pour activer les notifications.</p>'
-        : '<p class="small muted">Ce navigateur ne gère pas les notifications push.</p>';
+        ? `<p class="small">${esc(tr('On iPhone, first add the site to your Home Screen (Share → “Add to Home Screen”), then open it from the icon to enable notifications.', 'Sur iPhone, ajoutez d’abord le site à l’écran d’accueil (Partager → « Sur l’écran d’accueil »), puis ouvrez-le depuis l’icône pour activer les notifications.'))}</p>`
+        : `<p class="small muted">${esc(tr('This browser does not support push notifications.', 'Ce navigateur ne gère pas les notifications push.'))}</p>`;
       return;
     }
     const denied = Notification.permission === 'denied';
     const people = ctx.people();
     const chosen = push.subscribed ? push.people : [ctx.person()];
     box.innerHTML = `<div class="push-row">
-        <span class="push-state ${push.subscribed ? 'on' : ''}">${push.subscribed ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil'}</span>
-        <button type="button" class="${push.subscribed ? 'btn-secondary' : 'btn-primary'}" id="push-toggle" ${push.busy || denied ? 'disabled' : ''}>${push.subscribed ? 'Désactiver' : 'Activer les notifications'}</button>
-        ${push.subscribed ? `<button type="button" class="btn-secondary" id="push-test" ${push.busy ? 'disabled' : ''}>Envoyer un essai</button>` : ''}
+        <span class="push-state ${push.subscribed ? 'on' : ''}">${push.subscribed ? tr('Enabled on this device', 'Activées sur cet appareil') : tr('Disabled on this device', 'Désactivées sur cet appareil')}</span>
+        <button type="button" class="${push.subscribed ? 'btn-secondary' : 'btn-primary'}" id="push-toggle" ${push.busy || denied ? 'disabled' : ''}>${push.subscribed ? tr('Disable', 'Désactiver') : tr('Enable notifications', 'Activer les notifications')}</button>
+        ${push.subscribed ? `<button type="button" class="btn-secondary" id="push-test" ${push.busy ? 'disabled' : ''}>${tr('Send a test', 'Envoyer un essai')}</button>` : ''}
       </div>
-      <div class="push-people"><span class="muted small">Patrimoines suivis :</span>${people
+      <div class="push-people"><span class="muted small">${tr('Profiles followed:', 'Patrimoines suivis :')}</span>${people
         .map((p) => `<label class="check"><input type="checkbox" data-push-person="${esc(p.id)}" ${chosen.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`)
         .join('')}</div>
-      ${denied ? '<p class="small alert-text">Notifications bloquées pour ce site : autorisez-les dans les réglages du navigateur.</p>' : ''}
+      ${denied ? `<p class="small alert-text">${esc(tr('Notifications are blocked for this site: allow them in your browser settings.', 'Notifications bloquées pour ce site : autorisez-les dans les réglages du navigateur.'))}</p>` : ''}
       ${push.error ? `<p class="small alert-text">${esc(push.error)}</p>` : ''}`;
   }
 
   // ---------------------------------------------------------------- bilan mensuel par email
 
   let report = { status: null, busy: false, message: '', error: '' };
-  const monthFr = (m) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  const monthFr = (m) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString(locale(), { month: 'long', year: 'numeric' });
   const previousMonth = () => {
     const d = new Date();
     d.setDate(1);
@@ -150,19 +143,22 @@ export function initAlerts(ctx) {
     const id = encodeURIComponent(ctx.person());
     const month = previousMonth();
     if (!s) {
-      box.innerHTML = report.error ? `<p class="small alert-text">${esc(report.error)}</p>` : '<p class="small muted">Chargement…</p>';
+      box.innerHTML = report.error ? `<p class="small alert-text">${esc(report.error)}</p>` : `<p class="small muted">${tr('Loading…', 'Chargement…')}</p>`;
       return;
     }
     const last = s.sends[0];
     const state = !s.configured
-      ? 'Envoi non configuré sur le serveur (adresse et compte SMTP).'
+      ? esc(tr('Sending is not configured on the server (address and SMTP account).', 'Envoi non configuré sur le serveur (adresse et compte SMTP).'))
       : s.enabled
-        ? `Envoyé le 1<sup>er</sup> de chaque mois vers 8 h à ${esc(s.to)}.${last ? ` Dernier : ${esc(monthFr(last.month))}, le ${dateTime(last.sentAt)}.` : ''}`
-        : 'Pas de bilan automatique pour ce patrimoine.';
+        ? tr(
+          `Sent on the 1<sup>st</sup> of each month around 8 AM to ${esc(s.to)}.${last ? ` Last one: ${esc(monthFr(last.month))}, on ${dateTime(last.sentAt)}.` : ''}`,
+          `Envoyé le 1<sup>er</sup> de chaque mois vers 8 h à ${esc(s.to)}.${last ? ` Dernier : ${esc(monthFr(last.month))}, le ${dateTime(last.sentAt)}.` : ''}`,
+        )
+        : esc(tr('No automatic report for this profile.', 'Pas de bilan automatique pour ce patrimoine.'));
     box.innerHTML = `<p class="small">${state}</p>
       <div class="push-row">
-        <a class="btn-secondary" href="/patrimoine/bilan?p=${id}&month=${month}" target="_blank" rel="noopener">Aperçu ${esc(monthFr(month))}</a>
-        ${s.configured ? `<button type="button" class="btn-secondary" id="report-send" ${report.busy ? 'disabled' : ''}>Envoyer maintenant</button>` : ''}
+        <a class="btn-secondary" href="/patrimoine/bilan?p=${id}&month=${month}" target="_blank" rel="noopener">${tr('Preview', 'Aperçu')} ${esc(monthFr(month))}</a>
+        ${s.configured ? `<button type="button" class="btn-secondary" id="report-send" ${report.busy ? 'disabled' : ''}>${tr('Send now', 'Envoyer maintenant')}</button>` : ''}
       </div>
       ${report.message ? `<p class="small">${esc(report.message)}</p>` : ''}
       ${report.error ? `<p class="small alert-text">${esc(report.error)}</p>` : ''}`;
@@ -171,7 +167,7 @@ export function initAlerts(ctx) {
       renderReport();
       try {
         const r = await api(`/api/patrimoine/${id}/report`, { month });
-        report.message = `Envoyé à ${r.to}.`;
+        report.message = `${tr('Sent to', 'Envoyé à')} ${r.to}.`;
       } catch (e) {
         report.error = e.message;
       }
@@ -254,7 +250,7 @@ export function initAlerts(ctx) {
     let sub = await reg.pushManager.getSubscription();
     if (!sub) {
       const permission = await Notification.requestPermission();
-      if (permission !== 'granted') throw new Error('Autorisation refusée : les notifications restent désactivées.');
+      if (permission !== 'granted') throw new Error(tr('Permission denied: notifications stay disabled.', 'Autorisation refusée : les notifications restent désactivées.'));
       const { publicKey } = await api('/api/push');
       sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) });
     }
@@ -311,7 +307,7 @@ export function initAlerts(ctx) {
       return busy(async () => {
         if (push.subscribed) return unsubscribe();
         const people = checkedPeople();
-        if (!people.length) throw new Error('Cochez au moins un patrimoine.');
+        if (!people.length) throw new Error(tr('Tick at least one profile.', 'Cochez au moins un patrimoine.'));
         return subscribe(people);
       });
     }
