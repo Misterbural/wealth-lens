@@ -98,7 +98,7 @@ function badge(dim, label, logos) {
 const donuts = new Map();
 const isLiveChart = (d) => !!(d?.chart && d.chart.canvas?.isConnected && d.chart.ctx);
 
-function cardBodyHtml({ id, more, title, restLabel, steps, donutMax = Infinity, level, known, unknown, target, badgeOf, labelOf = (s) => s, withTarget, fmt, p2, empty = '', subHtml = '', highlightQuery = '' }) {
+function cardBodyHtml({ id, group = 'lens', more, title, restLabel, steps, donutMax = Infinity, level, known, unknown, target, badgeOf, labelOf = (s) => s, withTarget, fmt, p2, empty = '', subHtml = '', highlightQuery = '' }) {
   level = Math.min(steps.length - 1, Number(level) || 0);
   const total = known.length + unknown.length;
   const open = level > 0 && total > steps[0];
@@ -110,7 +110,7 @@ function cardBodyHtml({ id, more, title, restLabel, steps, donutMax = Infinity, 
     ...known.slice(0, n).map((g, i) => ({ label: labelOf(g.label), sub: g.sub || '', pct: g.pct, amount: g.amount, color: color(i), badge: badgeOf(g.label), target: target ? target.get(g.label) || 0 : null })),
     ...(inlineUnknown ? unknown.map((g) => ({ label: tr('Unclassified', 'Non renseigné'), sub: g.sub || '', pct: g.pct, amount: g.amount, color: '--series-other', badge: '', target: target ? target.get(g.label) || 0 : null })) : []),
   ];
-  if (tail.length) slices.push({ label: `${restLabel} (${tail.length})`, sub: '', n: tail.length, pct: tail.reduce((s, g) => s + g.pct, 0), amount: tail.reduce((s, g) => s + g.amount, 0), color: '--series-other', badge: '', target: null, rest: true });
+  if (tail.length) slices.push({ label: `${restLabel} (${tail.length})`, sub: '', n: tail.length, pct: tail.reduce((s, g) => s + g.pct, 0), amount: tail.reduce((s, g) => s + (g.amount || 0), 0), color: '--series-other', badge: '', target: null, rest: true });
   if (!slices.length) {
     donuts.delete(id);
     return `${subHtml}<p class="lens-empty">${empty}</p>`;
@@ -119,10 +119,10 @@ function cardBodyHtml({ id, more, title, restLabel, steps, donutMax = Infinity, 
   if (slices.length > donutMax) {
     const moreRows = slices.slice(donutMax);
     const count = moreRows.reduce((s, r) => s + (r.n || 1), 0);
-    agg = { label: `${restLabel} (${count})`, sub: '', pct: moreRows.reduce((s, r) => s + r.pct, 0), amount: moreRows.reduce((s, r) => s + r.amount, 0), color: '--series-other', badge: '', target: null, rest: true };
+    agg = { label: `${restLabel} (${count})`, sub: '', pct: moreRows.reduce((s, r) => s + r.pct, 0), amount: moreRows.reduce((s, r) => s + (r.amount || 0), 0), color: '--series-other', badge: '', target: null, rest: true };
   }
   if (agg) for (const r of slices.slice(donutMax)) r.color = '--series-other';
-  donuts.set(id, { group: 'lens', rows: slices, slices: agg ? [...slices.slice(0, donutMax), agg] : slices, max: agg ? donutMax : Infinity, withTarget, fmt, p2 });
+  donuts.set(id, { group, rows: slices, slices: agg ? [...slices.slice(0, donutMax), agg] : slices, max: agg ? donutMax : Infinity, withTarget, fmt, p2 });
   const next = level < steps.length - 1 && total > n ? steps[level + 1] : null;
   const btn = (lvl, text) => `<button type="button" class="link more" data-lens-more="${more}" data-lens-level="${lvl}">${text}</button>`;
   const buttons = [
@@ -133,21 +133,21 @@ function cardBodyHtml({ id, more, title, restLabel, steps, donutMax = Infinity, 
   return `${subHtml}
       <div class="dn"><canvas id="${id}" role="img" aria-label="${esc(title)}"></canvas><div class="c" id="${id}-c" aria-live="polite"></div></div>
       <div class="lg-list">${slices
-        .map((r, i) => `<div class="lg${r.rest ? ' rest' : ''}" data-slice="${id}:${i}"><span class="dot" style="background:var(${r.color})" aria-hidden="true"></span>${r.badge}<span class="n">${renderName(r)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</span><span class="e">${fmt.euro(r.amount)}</span><b>${p2(r.pct)}</b></div>`)
+        .map((r, i) => `<div class="lg${r.rest ? ' rest' : ''}" data-slice="${id}:${i}"><span class="dot" style="background:var(${r.color})" aria-hidden="true"></span>${r.badge}<span class="n">${renderName(r)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</span>${fmt.euro ? `<span class="e">${fmt.euro(r.amount)}</span>` : ''}<b>${p2(r.pct)}</b></div>`)
         .join('')}</div>
       ${buttons.length ? `<div class="more-row">${buttons.join('')}</div>` : ''}`;
 }
 
-function cardHtml({ id, dim, more = dim, title, titleRight = '', head = '', restLabel, steps, donutMax = Infinity, level, known, unknown, target, badgeOf, labelOf, withTarget, fmt, p2, empty = '', subHtml = '', highlightQuery = '' }) {
+function cardHtml({ id, group = 'lens', dim, more = dim, title, titleRight = '', head = '', restLabel, steps, donutMax = Infinity, level, known, unknown, target, badgeOf, labelOf, withTarget, fmt, p2, empty = '', subHtml = '', highlightQuery = '' }) {
   const heading = titleRight ? `<div class="lens-head"><h3>${title}</h3>${titleRight}</div>` : `<h3>${title}</h3>`;
-  const body = cardBodyHtml({ id, more, title, restLabel, steps, donutMax, level, known, unknown, target, badgeOf, labelOf, withTarget, fmt, p2, empty, subHtml, highlightQuery });
+  const body = cardBodyHtml({ id, group, more, title, restLabel, steps, donutMax, level, known, unknown, target, badgeOf, labelOf, withTarget, fmt, p2, empty, subHtml, highlightQuery });
   return `<section class="card lens-donut" data-dim="${dim}">
       ${heading}${head}
       <div class="lens-card-body">${body}</div>
     </section>`;
 }
 
-function companyBodyHtml({ cur, tgt, withTarget, expanded = {}, filter = {}, fmt, logos = null, prefix = 'lens' }) {
+function companyBodyHtml({ cur, tgt, withTarget, expanded = {}, filter = {}, fmt, logos = null, prefix = 'lens', group = 'lens', shareLabel = null }) {
   const p2 = (v) => fmt.pct(v, v < 10 ? 2 : 1);
   const country = filter.country || '';
   const sector = filter.sector || '';
@@ -156,16 +156,19 @@ function companyBodyHtml({ cur, tgt, withTarget, expanded = {}, filter = {}, fmt
   const picked = filtered
     ? cur.companies.filter((c) => (!country || (c.country || UNKNOWN) === country) && (!sector || (c.sector || UNKNOWN) === sector) && matchesCompanyQuery(c.company, query))
     : [];
-  const sum = picked.reduce((s, c) => s + c.amount, 0);
-  const share = cur.total > 0 ? (sum / cur.total) * 100 : 0;
+  const sum = picked.reduce((s, c) => s + (c.amount || 0), 0);
+  const share = fmt.euro
+    ? (cur.total > 0 ? (sum / cur.total) * 100 : 0)
+    : picked.reduce((s, c) => s + (c.pct || 0), 0);
+  const ofText = shareLabel || tr('of equities', 'de la partie actions');
   const subHtml = filtered && picked.length
-    ? `<p class="lens-sub">${fmt.euro(sum)} · ${p2(share)} ${esc(tr('of equities', 'de la partie actions'))} · ${picked.length} ${esc(tr(picked.length > 1 ? 'companies' : 'company', picked.length > 1 ? 'sociétés' : 'société'))}</p>`
+    ? `<p class="lens-sub">${fmt.euro ? `${fmt.euro(sum)} · ` : ''}${p2(share)} ${esc(ofText)} · ${picked.length} ${esc(tr(picked.length > 1 ? 'companies' : 'company', picked.length > 1 ? 'sociétés' : 'société'))}</p>`
     : '';
   const rows = filtered ? picked.map((c) => ({ label: c.company, pct: c.pct, amount: c.amount })) : cur.by.company;
   const target = new Map((tgt?.by.company || []).map((g) => [g.label, g.pct]));
   const d0 = LENS_DIMS[0];
   return cardBodyHtml({
-    id: `${prefix}-company`, more: 'company', title: d0.title(), restLabel: d0.rest(), steps: d0.steps, donutMax: d0.donutMax,
+    id: `${prefix}-company`, group, more: 'company', title: d0.title(), restLabel: d0.rest(), steps: d0.steps, donutMax: d0.donutMax,
     level: expanded.company,
     known: rows.filter((g) => g.label !== UNKNOWN),
     unknown: rows.filter((g) => g.label === UNKNOWN),
@@ -175,8 +178,8 @@ function companyBodyHtml({ cur, tgt, withTarget, expanded = {}, filter = {}, fmt
   });
 }
 
-export function lensDonutsHtml({ cur, tgt, withTarget, expanded = {}, filter = {}, searchOpen = false, geoMode = 'country', fmt, logos = null, prefix = 'lens' }) {
-  for (const [id, d] of donuts) if (d.group === 'lens') donuts.delete(id);
+export function lensDonutsHtml({ cur, tgt, withTarget, expanded = {}, filter = {}, searchOpen = false, geoMode = 'country', fmt, logos = null, prefix = 'lens', group = 'lens', shareLabel = null }) {
+  for (const [id, d] of donuts) if (d.group === group) donuts.delete(id);
   const p2 = (v) => fmt.pct(v, v < 10 ? 2 : 1);
   const options = (dim) => cur.by[dim].filter((g) => g.label !== UNKNOWN).map((g) => g.label);
   const country = filter.country || '';
@@ -200,7 +203,7 @@ export function lensDonutsHtml({ cur, tgt, withTarget, expanded = {}, filter = {
   </div>`;
   return LENS_DIMS.map(({ dim, title, rest, steps, donutMax }) => {
     if (dim === 'company') {
-      const body = companyBodyHtml({ cur, tgt, withTarget, expanded, filter, fmt, logos, prefix });
+      const body = companyBodyHtml({ cur, tgt, withTarget, expanded, filter, fmt, logos, prefix, group, shareLabel });
       return `<section class="card lens-donut" data-dim="company">
       <div class="lens-head"><h3>${esc(title())}</h3>${searchToggle}</div>${companyHead}
       <div class="lens-card-body">${body}</div>
@@ -212,7 +215,7 @@ export function lensDonutsHtml({ cur, tgt, withTarget, expanded = {}, filter = {
     const rows = asZone ? groupByEconomicZone(cur.by.country) : cur.by[dim];
     const labelOf = dim === 'country' ? labelCountry : dim === 'sector' ? labelSector : (s) => s;
     return cardHtml({
-      id: `${prefix}-${dim}`, dim,
+      id: `${prefix}-${dim}`, group, dim,
       title: asZone ? tr('Economic zones', 'Zones économiques') : title(),
       titleRight: dim === 'country' ? geoSwitch : '',
       restLabel: asZone ? tr('Other zones', 'Autres zones') : rest(),
@@ -225,9 +228,9 @@ export function lensDonutsHtml({ cur, tgt, withTarget, expanded = {}, filter = {
   }).join('');
 }
 
-export function updateLensCompanyCard({ cur, tgt, withTarget, expanded = {}, filter = {}, fmt, logos = null, prefix = 'lens' }) {
+export function updateLensCompanyCard({ cur, tgt, withTarget, expanded = {}, filter = {}, fmt, logos = null, prefix = 'lens', group = 'lens', shareLabel = null }) {
   const id = `${prefix}-company`;
-  const card = document.querySelector(`.lens-donut[data-dim="company"]`);
+  const card = document.getElementById(id)?.closest('.lens-donut') || document.querySelector(`.lens-donut[data-dim="company"]`);
   const body = card?.querySelector('.lens-card-body');
   if (!body) return null;
   const prev = donuts.get(id);
@@ -235,7 +238,7 @@ export function updateLensCompanyCard({ cur, tgt, withTarget, expanded = {}, fil
     try { prev.chart.destroy(); } catch {}
   }
   donuts.delete(id);
-  body.innerHTML = companyBodyHtml({ cur, tgt, withTarget, expanded, filter, fmt, logos, prefix });
+  body.innerHTML = companyBodyHtml({ cur, tgt, withTarget, expanded, filter, fmt, logos, prefix, group, shareLabel });
   const clearBtn = card.querySelector('[data-lens-search-clear]');
   if (clearBtn) clearBtn.hidden = !(filter.query || '');
   const d = donuts.get(id);
@@ -292,7 +295,7 @@ function showCenter(id, index) {
       ? `<span class="ct">${esc(tr('target', 'cible'))} ${d.p2(s.target)}</span>`
       : '';
   box.innerHTML = s
-    ? `${s.badge}<span class="cn">${esc(s.label)}</span><b>${d.p2(s.pct)}</b><span class="ce">${d.fmt.euro(s.amount)}</span>${tgtLine}`
+    ? `${s.badge}<span class="cn">${esc(s.label)}</span><b>${d.p2(s.pct)}</b>${d.fmt.euro ? `<span class="ce">${d.fmt.euro(s.amount)}</span>` : ''}${tgtLine}`
     : '';
   for (const el of document.querySelectorAll(`[data-slice^="${id}:"]`)) el.classList.toggle('on', s !== null && on(Number(el.dataset.slice.split(':')[1])));
 }
@@ -372,10 +375,10 @@ function drawEntry(id, d) {
 }
 
 /** Dessine les donuts de lensDonutsHtml (après sa mise en page) ; renvoie les graphiques créés. */
-export function drawLensDonuts() {
+export function drawLensDonuts(group = 'lens') {
   const charts = [];
   for (const [id, d] of donuts) {
-    if (d.group !== 'lens') continue;
+    if (d.group !== group) continue;
     const chart = drawEntry(id, d);
     if (chart) charts.push(chart);
   }

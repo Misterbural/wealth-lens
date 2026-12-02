@@ -42,8 +42,8 @@ Définissez vos pondérations cibles par classe d’actifs et par poche Actions 
   </tr>
 </table>
 
-### Suivi des rebalancements d’indices (via ETF physiques en priorité)
-Surveillez les entrées, sorties et rotations de poids sur **tous les indices du catalogue** (MSCI World / ACWI / EM / Quality / Momentum / USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600, CAC 40) ou sur n’importe quel indice personnalisé en ajoutant l’**URL de son ETF physique** (les pages produit iShares sont converties automatiquement en CSV ; les données publiques MSCI restent en repli automatique). **MSCI World** (via iShares SWDA / URTH) est suivi par défaut dès l’installation, et le planificateur intégré vérifie automatiquement 2 fois par mois (1er et 15, configurable via `WEALTH_LENS_REBALANCE_CADENCE`) en conservant les historiques dans SQLite.
+### Suivi des rebalancements & Fiches d’indices (via ETF physiques en priorité)
+Surveillez les entrées, sorties et rotations de poids sur **tous les indices du catalogue** (MSCI World / ACWI / EM / Quality / Momentum / USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600, CAC 40) ou sur n’importe quel indice personnalisé en ajoutant l’**URL de son ETF physique** (les pages produit iShares sont converties automatiquement en CSV ; les données publiques MSCI restent en repli automatique). **MSCI World** (via iShares SWDA / URTH) est suivi par défaut dès l’installation, et le planificateur intégré vérifie automatiquement 2 fois par mois (1er et 15, configurable via `WEALTH_LENS_REBALANCE_CADENCE`) en conservant les historiques dans SQLite. Depuis **Réglages → Données des indices** (Desktop & Mobile), ouvrez une page dédiée par indice pour consulter la source utilisée et l’ordre de repli, la date de synchronisation, les donuts de composition interactifs (sociétés, pays/zones, secteurs) et l’historique des rebalancements.
 
 ![Suivi des rebalancements d’indices](docs/screenshots/desktop-rebalances.png)
 

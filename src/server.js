@@ -14,6 +14,7 @@ import { analyze } from './analyze.js';
 import { fileEntry, loadCatalog, msciEntry } from './catalog.js';
 import { amountsFromPercentages } from './portfolio.js';
 import { openRebalances } from './rebalances.js';
+import { openIndicesData } from './indices-data.js';
 import { defaultDbPath, openStore } from './patrimoine-store.js';
 import { openBudgetStore } from './budget-store.js';
 import { openBudgetEngine } from './budget-engine.js';
@@ -76,6 +77,7 @@ const STATIC = {
   '/updates-ui.js': ['public/updates-ui.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-backtest.js': ['public/patrimoine-backtest.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-rebalances.js': ['public/patrimoine-rebalances.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-indices.js': ['public/patrimoine-indices.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-history-import.js': ['public/patrimoine-history-import.js', 'text/javascript; charset=utf-8'],
   '/budget-sankey.js': ['public/budget-sankey.js', 'text/javascript; charset=utf-8'],
   '/confirm-dialog.js': ['public/confirm-dialog.js', 'text/javascript; charset=utf-8'],
@@ -773,6 +775,16 @@ export function createAppServer({
     rebalancesPromise = null;
     throw e;
   }));
+  let indicesDataPromise = null;
+  const getIndicesData = () => (indicesDataPromise ||= getStore().then((store) => openIndicesData(store, {
+    getRebalances,
+    dataDir: runtimeDir,
+    ...(rebalanceFetchRaw && { fetchRawFn: rebalanceFetchRaw }),
+    refreshActiveFundsFn: () => hydrator.hydrateActiveFunds({ force: true }),
+  })).catch((e) => {
+    indicesDataPromise = null;
+    throw e;
+  }));
   let pushPromise = null;
   const getPush = () => (pushPromise ||= getStore().then((store) => openPush(store, pushSend ? { send: pushSend } : {})).catch((e) => {
     pushPromise = null;
@@ -1181,6 +1193,21 @@ export function createAppServer({
         });
       }
       if (req.method === 'GET' && url.pathname === '/api/catalog') return send(res, 200, apiCatalog());
+      if (req.method === 'GET' && url.pathname === '/api/indices') return send(res, 200, await (await getIndicesData()).listIndices());
+      {
+        const mIdx = /^\/api\/indices\/([^/]+?)(?:\/(sync))?$/.exec(url.pathname);
+        if (mIdx) {
+          const idxKey = decodeURIComponent(mIdx[1]);
+          const idxAct = mIdx[2] || null;
+          if (req.method === 'GET' && !idxAct) {
+            const fetchIfMissing = url.searchParams.get('cached') !== '1';
+            return send(res, 200, await (await getIndicesData()).getIndex(idxKey, { fetchIfMissing }));
+          }
+          if (req.method === 'POST' && idxAct === 'sync') {
+            return send(res, 200, await (await getIndicesData()).syncIndex(idxKey));
+          }
+        }
+      }
       if (req.method === 'GET' && url.pathname === '/api/rebalances') return send(res, 200, (await getRebalances()).listWatches());
       if (req.method === 'GET' && url.pathname === '/api/rebalances/detail') {
         return send(res, 200, await (await getRebalances()).detail(url.searchParams.get('indice') || url.searchParams.get('index'), url.searchParams.get('date')));

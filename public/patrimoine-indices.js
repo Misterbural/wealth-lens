@@ -1,0 +1,776 @@
+// Desktop Settings > Index Data card + dedicated openable per-index page:
+// source used & fallback chain, last sync date, interactive composition donuts
+// (Companies / Countries & Zones / Sectors via lens-donut.js), and rebalance history.
+
+import { askConfirm } from '/confirm-dialog.js';
+import { labelCountry, labelSector, locale, t, tr } from '/i18n-client.js';
+import { drawLensDonuts, lensDonutsHtml, revealLensCard, updateLensCompanyCard } from '/lens-donut.js';
+
+const UNKNOWN = 'Non renseigné';
+const DONUT_GROUP = 'idx-detail';
+const DONUT_PREFIX = 'idx-lens';
+
+export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = () => {} }) {
+  const local = {
+    listLoaded: false,
+    listLoading: false,
+    cadence: 'bimonthly',
+    indices: [],
+    listError: '',
+    activeKey: null,
+    detail: null,
+    detailLoading: false,
+    syncing: false,
+    watchBusy: false,
+    detailError: '',
+    detailMessage: '',
+    logos: null,
+    charts: [],
+    lensOpen: {},
+    lensFilter: {},
+    lensSearchOpen: false,
+    lensGeo: 'country',
+    rebDate: null,
+    rebDetail: null,
+    rebLoading: false,
+    rebTab: 'entries',
+  };
+
+  const nf = (v, d = 2) => Number(v || 0).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
+  const pct = (v, d = 2) => `${nf(v, d)}%`;
+  const pts = (v, d = 2) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${nf(Math.abs(v), d)} pt`;
+  const fmtDate = (d, short = false) => {
+    if (!d) return '—';
+    const iso = String(d).length <= 10 ? `${d}T12:00:00Z` : d;
+    return new Date(iso).toLocaleDateString(locale(), {
+      timeZone: 'UTC',
+      day: 'numeric',
+      month: short ? 'short' : 'long',
+      year: 'numeric',
+    });
+  };
+  const fmtDateTime = (iso) => {
+    if (!iso) return tr('Not synced yet', 'Non synchronisé');
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return String(iso);
+    // Date-only midnight UTC (e.g. monthly active fund report) -> show date cleanly.
+    if (/T00:00:00(\.000)?Z$/.test(String(iso))) return fmtDate(String(iso).slice(0, 10), true);
+    return dt.toLocaleString(locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
+  const cadenceLabel = (c) => {
+    if (c === 'monthly') return t('rebalancesCadenceMonthly');
+    if (c === 'daily') return t('rebalancesCadenceDaily');
+    return t('rebalancesCadenceBimonthly');
+  };
+  const sourceBadge = (kind) => {
+    if (kind === 'report') return { cls: 'report', label: tr('Active fund', 'Fonds actif') };
+    if (kind === 'official') return { cls: 'official', label: tr('Official', 'Officiel') };
+    if (kind === 'msci') return { cls: 'msci', label: 'MSCI' };
+    return { cls: 'etf', label: tr('Physical ETF', 'ETF physique') };
+  };
+  const originLabel = (origin) => {
+    if (origin === 'live' || origin === 'live-cache') return tr('Live fetch', 'Direct');
+    if (origin === 'cache') return tr('Cached in SQLite', 'Cache SQLite');
+    if (origin === 'snapshot') return tr('Rebalance snapshot', 'Instantané rebalancement');
+    if (origin === 'report') return tr('Monthly fund report', 'Rapport mensuel');
+    return tr('Not synced', 'Non synchronisé');
+  };
+
+  const listBox = () => document.querySelector('#indices-card');
+  const detailBox = () => document.querySelector('#index-detail-page');
+  const settingsPanel = () => document.querySelector('#tab-reglages');
+
+  function indexHref(key) {
+    const u = new URL(location.href);
+    u.searchParams.set('onglet', 'reglages');
+    u.searchParams.set('indice', key);
+    u.hash = '';
+    return `${u.pathname}${u.search}`;
+  }
+
+  function syncUrl(key, { push = true } = {}) {
+    try {
+      const u = new URL(location.href);
+      u.searchParams.set('onglet', 'reglages');
+      if (key) u.searchParams.set('indice', key);
+      else u.searchParams.delete('indice');
+      u.hash = '';
+      const target = `${u.pathname}${u.search}`;
+      if (push) history.pushState({ indice: key || null }, '', target);
+      else history.replaceState({ indice: key || null }, '', target);
+    } catch {}
+  }
+
+  function destroyCharts() {
+    for (const c of local.charts) {
+      try { c.destroy(); } catch {}
+    }
+    local.charts = [];
+  }
+
+  function buildLensCur(comp) {
+    if (!comp?.companies?.length) return null;
+    return {
+      total: 100,
+      companies: comp.companies.map((c) => ({
+        company: c.company,
+        pct: c.pct,
+        amount: c.pct,
+        country: c.country || UNKNOWN,
+        sector: c.sector || UNKNOWN,
+      })),
+      by: {
+        company: comp.companies.map((c) => ({ label: c.company, pct: c.pct, amount: c.pct })),
+        country: (comp.byCountry || []).map((g) => ({ label: g.label, pct: g.pct, amount: g.pct })),
+        sector: (comp.bySector || []).map((g) => ({ label: g.label, pct: g.pct, amount: g.pct })),
+      },
+    };
+  }
+
+  async function loadList({ force = false } = {}) {
+    if (local.listLoading && !force) return;
+    local.listLoading = true;
+    local.listError = '';
+    renderListHtml();
+    try {
+      const r = await api('/api/indices');
+      local.cadence = r.cadence || 'bimonthly';
+      local.indices = r.indices || [];
+      local.listLoaded = true;
+    } catch (e) {
+      local.listError = e.message;
+    } finally {
+      local.listLoading = false;
+      renderListHtml();
+    }
+  }
+
+  function renderListHtml() {
+    const box = listBox();
+    if (!box) return;
+    if (local.listLoading && !local.listLoaded) {
+      box.innerHTML = `<p class="muted small">${esc(t('loading'))}</p>`;
+      return;
+    }
+    if (local.listError) {
+      box.innerHTML = `<div class="alert error">${esc(local.listError)}</div>`;
+      return;
+    }
+    const items = local.indices || [];
+    const cards = items
+      .map((ix) => {
+        const badge = sourceBadge(ix.activeSource?.kind);
+        const rebBadge = ix.rebalance?.watched
+          ? `<span class="idx-watch-pill on">${esc(
+              ix.rebalance.eventsCount > 0
+                ? tr(`Watched · ${ix.rebalance.eventsCount} evt`, `Suivi · ${ix.rebalance.eventsCount} chang.`)
+                : tr('Watched', 'Suivi'),
+            )}</span>`
+          : ix.kind === 'active'
+            ? `<span class="idx-watch-pill muted">${esc(tr('Monthly report', 'Rapport mensuel'))}</span>`
+            : '';
+        const countTxt = ix.count ? `${Number(ix.count).toLocaleString(locale())} ${tr('companies', 'sociétés')}` : tr('Click to sync', 'Cliquer pour charger');
+        const syncTxt = ix.syncedAt
+          ? `${tr('Synced', 'Synchro')} ${fmtDateTime(ix.syncedAt)}`
+          : tr('Not synced yet', 'Non synchronisé');
+        return `<a class="idx-card" href="${esc(indexHref(ix.key))}" data-idx-open="${esc(ix.key)}">
+          <div class="idx-card-top">
+            <strong class="idx-card-name">${esc(ix.label)}</strong>
+            <span class="idx-card-right">${rebBadge}<span class="idx-arrow" aria-hidden="true">→</span></span>
+          </div>
+          <div class="idx-card-src muted small">
+            <span class="reb-src-pill ${badge.cls}">${esc(badge.label)}</span>
+            <span class="idx-src-label">${esc(ix.activeSource?.label || ix.etfs || '—')}</span>
+          </div>
+          <div class="idx-card-foot muted small">
+            <span>${esc(syncTxt)}</span>
+            <span>${esc(countTxt)}</span>
+          </div>
+        </a>`;
+      })
+      .join('');
+
+    box.innerHTML = `<div class="idx-list-head">
+        <div class="idx-list-meta">
+          <span class="muted small">${esc(tr(`${items.length} indices & funds available — click any entry to open its dedicated page.`, `${items.length} indices et fonds disponibles — cliquez sur un indice pour ouvrir sa fiche complète.`))}</span>
+          <span class="reb-cadence-pill">${esc(cadenceLabel(local.cadence))}</span>
+        </div>
+        <button type="button" class="btn-secondary" id="idx-list-refresh">${esc(t('refresh'))}</button>
+      </div>
+      <div class="idx-grid">${cards || `<p class="muted small">${esc(t('none'))}</p>`}</div>`;
+
+    box.querySelector('#idx-list-refresh')?.addEventListener('click', () => loadList({ force: true }));
+    for (const a of box.querySelectorAll('[data-idx-open]')) {
+      a.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        openIndex(a.dataset.idxOpen);
+      });
+    }
+  }
+
+  async function selectRebalanceEvent(key, date, redraw = true) {
+    local.rebDate = date;
+    local.rebDetail = null;
+    local.rebLoading = true;
+    if (redraw) renderDetail();
+    try {
+      const qs = new URLSearchParams({ indice: key, date });
+      local.rebDetail = await api(`/api/rebalances/detail?${qs}`);
+    } catch {
+      local.rebDetail = null;
+    } finally {
+      local.rebLoading = false;
+      if (redraw) renderDetail();
+    }
+  }
+
+  async function openIndex(key, { push = true } = {}) {
+    const k = String(key || '').trim();
+    if (!k) return closeIndex({ push });
+    local.activeKey = k;
+    local.detail = null;
+    local.detailLoading = true;
+    local.detailError = '';
+    local.detailMessage = '';
+    local.lensOpen = {};
+    local.lensFilter = {};
+    local.lensSearchOpen = false;
+    local.rebDate = null;
+    local.rebDetail = null;
+    local.rebTab = 'entries';
+
+    const panel = settingsPanel();
+    if (panel) panel.classList.add('idx-detail-open');
+    const dBox = detailBox();
+    if (dBox) dBox.hidden = false;
+    syncUrl(k, { push });
+    renderDetail();
+
+    try {
+      const [detail, logos] = await Promise.all([
+        api(`/api/indices/${encodeURIComponent(k)}`),
+        local.logos || import('/company-logos.js').catch(() => null),
+      ]);
+      if (local.activeKey !== k) return;
+      local.detail = detail;
+      local.logos = logos;
+      const latestEv = detail.rebalance?.events?.[0];
+      if (latestEv) {
+        await selectRebalanceEvent(k, latestEv.after, false);
+      }
+    } catch (e) {
+      if (local.activeKey !== k) return;
+      local.detailError = e.message;
+    } finally {
+      if (local.activeKey === k) {
+        local.detailLoading = false;
+        renderDetail();
+        window.scrollTo?.({ top: 0, behavior: 'instant' });
+      }
+    }
+  }
+
+  function closeIndex({ push = true } = {}) {
+    destroyCharts();
+    local.activeKey = null;
+    local.detail = null;
+    local.detailError = '';
+    local.detailMessage = '';
+    const panel = settingsPanel();
+    if (panel) panel.classList.remove('idx-detail-open');
+    const dBox = detailBox();
+    if (dBox) {
+      dBox.hidden = true;
+      dBox.innerHTML = '';
+    }
+    if (push !== null) syncUrl(null, { push: Boolean(push) });
+    loadList({ force: true });
+  }
+
+  async function syncCurrentIndex() {
+    if (!local.activeKey || local.syncing) return;
+    const k = local.activeKey;
+    local.syncing = true;
+    local.detailError = '';
+    local.detailMessage = '';
+    renderDetail();
+    try {
+      const updated = await api(`/api/indices/${encodeURIComponent(k)}/sync`, {});
+      if (local.activeKey !== k) return;
+      local.detail = updated;
+      if (updated.syncError) {
+        local.detailError = updated.syncError;
+      } else {
+        local.detailMessage = tr(
+          `Synchronized from ${updated.source?.usedLabel || 'source'}.`,
+          `Synchronisé depuis ${updated.source?.usedLabel || 'la source'}.`,
+        );
+      }
+      const latestEv = updated.rebalance?.events?.[0];
+      if (latestEv) await selectRebalanceEvent(k, latestEv.after, false);
+      onRebalancesChanged();
+    } catch (e) {
+      local.detailError = e.message;
+    } finally {
+      if (local.activeKey === k) {
+        local.syncing = false;
+        renderDetail();
+      }
+    }
+  }
+
+  async function toggleWatch() {
+    const d = local.detail;
+    if (!d || local.watchBusy) return;
+    if (d.rebalance?.watched) {
+      const ok = await askConfirm({
+        title: t('rebalancesRemove'),
+        message: t('rebalancesRemoveConfirm', { name: d.label }),
+        confirmLabel: t('delete'),
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    local.watchBusy = true;
+    local.detailError = '';
+    local.detailMessage = '';
+    renderDetail();
+    try {
+      if (d.rebalance?.watched) {
+        await api('/api/rebalances', { op: 'remove', key: d.key });
+        local.detailMessage = tr('Rebalance tracking disabled for this index.', 'Suivi des rebalancements désactivé pour cet indice.');
+      } else {
+        await api('/api/rebalances', { op: 'add', key: d.key });
+        local.detailMessage = tr('Rebalance tracking enabled (2×/month). Click "Synchronize" to capture the baseline.', 'Suivi des rebalancements activé (2×/mois). Cliquez sur « Synchroniser » pour enregistrer le relevé initial.');
+      }
+      const refreshed = await api(`/api/indices/${encodeURIComponent(d.key)}?cached=1`);
+      local.detail = refreshed;
+      local.rebDate = null;
+      local.rebDetail = null;
+      onRebalancesChanged();
+    } catch (e) {
+      local.detailError = e.message;
+    } finally {
+      local.watchBusy = false;
+      renderDetail();
+    }
+  }
+
+  function refreshCompanyDonutOnly() {
+    const cur = buildLensCur(local.detail?.composition);
+    if (!cur) return;
+    const chart = updateLensCompanyCard({
+      cur,
+      tgt: null,
+      withTarget: false,
+      expanded: local.lensOpen,
+      filter: local.lensFilter,
+      fmt: { pct },
+      logos: local.logos,
+      prefix: DONUT_PREFIX,
+      group: DONUT_GROUP,
+      shareLabel: tr('of index', 'de l’indice'),
+    });
+    local.charts = local.charts.filter((c) => c?.canvas?.isConnected);
+    if (chart) local.charts.push(chart);
+  }
+
+  function renderRebalanceDiffHtml() {
+    const rd = local.rebDetail;
+    if (local.rebLoading) return `<p class="muted small" style="margin-top:12px">${esc(t('loading'))}</p>`;
+    if (!rd) return '';
+    const diffCell = (v) => `<td class="num diff ${v > 0.005 ? 'pos' : v < -0.005 ? 'neg' : ''}">${pts(v)}</td>`;
+    const bar = (v, max) => `<div class="reb-bar-cell"><span>${pct(v)}</span><div class="reb-bar" style="width:${Math.max(1, (v / max) * 76)}px"></div></div>`;
+    const entered = new Set(rd.entries.map((r) => r.company));
+    const left = new Set(rd.exits.map((r) => r.company));
+    const topList = (rows, field, mark, cls) =>
+      rows
+        .map((r) => `<li><span>${esc(r.company)}${mark.has(r.company) ? ` <span class="reb-badge ${cls}">${esc(cls === 'new' ? tr('in', 'entrée') : tr('out', 'sortie'))}</span>` : ''}</span><span class="num">${pct(r[field])}</span></li>`)
+        .join('');
+
+    const TABS = {
+      entries: {
+        label: t('rebalancesEntries'),
+        head: [tr('Company', 'Société'), tr('Country', 'Pays'), tr('Sector', 'Secteur'), tr('Weight after', 'Poids après')],
+        rows: rd.entries.map((r) => [r.company, labelCountry(r.country), labelSector(r.sector), r.afterPct]),
+      },
+      exits: {
+        label: t('rebalancesExits'),
+        head: [tr('Company', 'Société'), tr('Country', 'Pays'), tr('Sector', 'Secteur'), tr('Weight before', 'Poids avant')],
+        rows: rd.exits.map((r) => [r.company, labelCountry(r.country), labelSector(r.sector), r.beforePct]),
+      },
+      changes: {
+        label: t('rebalancesWeightChanges'),
+        head: [tr('Company', 'Société'), tr('Country', 'Pays'), t('rebalancesBefore'), t('rebalancesAfter'), tr('Diff', 'Écart')],
+        rows: rd.changes.slice(0, 80).map((r) => [r.company, labelCountry(r.country), r.beforePct, r.afterPct, { diff: r.diffPct }]),
+      },
+      sectors: {
+        label: t('rebalancesSectors'),
+        head: [tr('Sector', 'Secteur'), t('rebalancesBefore'), t('rebalancesAfter'), tr('Diff', 'Écart')],
+        rows: rd.bySector.map((g) => [labelSector(g.label), g.beforePct, g.afterPct, { diff: g.diffPct }]),
+      },
+      countries: {
+        label: t('rebalancesCountries'),
+        head: [tr('Country', 'Pays'), t('rebalancesBefore'), t('rebalancesAfter'), tr('Diff', 'Écart')],
+        rows: rd.byCountry.map((g) => [labelCountry(g.label), g.beforePct, g.afterPct, { diff: g.diffPct }]),
+      },
+    };
+    const curTab = TABS[local.rebTab] || TABS.entries;
+    const max = Math.max(1e-9, ...curTab.rows.flatMap((r) => r.filter((c) => typeof c === 'number')));
+    const tableHead = `<thead><tr>${curTab.head.map((h, i) => `<th class="${i && (typeof curTab.rows[0]?.[i] === 'number' || curTab.rows[0]?.[i]?.diff != null) ? 'num' : ''}">${esc(h)}</th>`).join('')}</tr></thead>`;
+    const tableBody = curTab.rows.length
+      ? curTab.rows
+          .map(
+            (r) =>
+              `<tr>${r
+                .map((c) => {
+                  if (c && typeof c === 'object') return diffCell(c.diff);
+                  if (typeof c === 'number') return `<td class="num">${bar(c, max)}</td>`;
+                  return `<td>${esc(c || '—')}</td>`;
+                })
+                .join('')}</tr>`,
+          )
+          .join('')
+      : `<tr><td colspan="${curTab.head.length}" class="muted">${esc(t('none'))}</td></tr>`;
+
+    return `<div class="idx-reb-detail">
+      <div class="idx-reb-detail-head">
+        <h3>${esc(tr(`Rebalance detail · ${fmtDate(rd.after.date)}`, `Détail du rebalancement · ${fmtDate(rd.after.date)}`))}</h3>
+        <span class="muted small">${esc(tr(`Compared ${fmtDate(rd.before.date, true)} → ${fmtDate(rd.after.date, true)}`, `Comparaison du ${fmtDate(rd.before.date, true)} au ${fmtDate(rd.after.date, true)}`))}${rd.sourceLabel ? ` · ${esc(rd.sourceLabel)}` : ''}</span>
+      </div>
+      <div class="kpis compact-kpis">
+        <div class="kpi"><div class="label">${esc(t('rebalancesCompanies'))}</div><div class="value">${rd.before.count} → ${rd.after.count}</div><div class="sub">${esc(t('rebalancesKept', { n: rd.kept }))}</div></div>
+        <div class="kpi"><div class="label">${esc(t('rebalancesEntries'))}</div><div class="value">${rd.entries.length}</div><div class="sub">${pct(rd.entriesPct, 1)}</div></div>
+        <div class="kpi"><div class="label">${esc(t('rebalancesExits'))}</div><div class="value">${rd.exits.length}</div><div class="sub">${pct(rd.exitsPct, 1)}</div></div>
+        <div class="kpi"><div class="label">${esc(t('rebalancesTurnover'))}</div><div class="value">${pct(rd.turnoverPct, 1)}</div><div class="sub">${esc(tr('index weight changed', 'part de l’indice modifiée'))}</div></div>
+      </div>
+      <div class="grid-2 reb-top-pair">
+        <div><h4 class="muted small">${esc(t('rebalancesBefore'))} (${esc(fmtDate(rd.before.date, true))})</h4><ol class="reb-top-list">${topList(rd.topBefore, 'beforePct', left, 'gone')}</ol></div>
+        <div><h4 class="muted small">${esc(t('rebalancesAfter'))} (${esc(fmtDate(rd.after.date, true))})</h4><ol class="reb-top-list">${topList(rd.topAfter, 'afterPct', entered, 'new')}</ol></div>
+      </div>
+      <div class="tabs reb-tabs" role="tablist">
+        ${Object.entries(TABS).map(([k, tb]) => `<button type="button" role="tab" data-idx-rebtab="${k}" aria-selected="${k === local.rebTab}">${esc(tb.label)}</button>`).join('')}
+      </div>
+      <div class="table-wrap"><table>${tableHead}<tbody>${tableBody}</tbody></table></div>
+    </div>`;
+  }
+
+  function renderDetail() {
+    const box = detailBox();
+    if (!box || !local.activeKey) return;
+    destroyCharts();
+
+    if (local.detailLoading && !local.detail) {
+      box.innerHTML = `<div class="card">
+        <div class="idx-page-bar">
+          <button type="button" class="btn-secondary" id="idx-back">← ${esc(tr('Back to Settings', 'Retour aux paramètres'))}</button>
+        </div>
+        <p class="muted" style="margin-top:14px">${esc(tr('Loading index data & composition…', 'Chargement des données et de la composition de l’indice…'))}</p>
+      </div>`;
+      box.querySelector('#idx-back')?.addEventListener('click', () => closeIndex());
+      return;
+    }
+
+    const d = local.detail;
+    if (!d) {
+      box.innerHTML = `<div class="card">
+        <div class="idx-page-bar">
+          <button type="button" class="btn-secondary" id="idx-back">← ${esc(tr('Back to Settings', 'Retour aux paramètres'))}</button>
+        </div>
+        <div class="alert error" style="margin-top:12px">${esc(local.detailError || tr('Index not found.', 'Indice introuvable.'))}</div>
+      </div>`;
+      box.querySelector('#idx-back')?.addEventListener('click', () => closeIndex());
+      return;
+    }
+
+    const src = d.source || {};
+    const badge = sourceBadge(src.usedKind);
+    const reb = d.rebalance || {};
+    const cur = buildLensCur(d.composition);
+
+    // Composition KPIs
+    let compSectionHtml = '';
+    if (cur) {
+      const top10 = cur.by.company.slice(0, 10).reduce((s, x) => s + x.pct, 0);
+      const fc = cur.by.country.find((g) => g.label !== UNKNOWN);
+      const fs = cur.by.sector.find((g) => g.label !== UNKNOWN);
+      const compKpis = [
+        [tr('Companies', 'Sociétés'), Number(d.composition.count).toLocaleString(locale()), d.composition.estimated ? tr('Reconstructed from monthly report', 'Reconstituée depuis le rapport mensuel') : tr('Unique companies', 'Sociétés uniques')],
+        [tr('Top 10 weight', 'Top 10 sociétés'), pct(top10, 1), tr('Concentration', 'Concentration')],
+        [tr('Top country', '1er pays'), fc ? labelCountry(fc.label) : '—', fc ? pct(fc.pct, 1) : ''],
+        [tr('Top sector', '1er secteur'), fs ? labelSector(fs.label) : '—', fs ? pct(fs.pct, 1) : ''],
+      ];
+      compSectionHtml = `<div class="card">
+          <div class="card-head">
+            <div>
+              <h2>${esc(tr('Index Composition', 'Composition de l’indice'))}</h2>
+              <p class="muted small">${esc(tr('Hover or click any slice or row to inspect its exact weight in the index.', 'Survolez ou cliquez sur une tranche ou une ligne pour voir son poids exact dans l’indice.'))}</p>
+            </div>
+          </div>
+          <div class="kpis compact-kpis">${compKpis.map(([l, v, s]) => `<div class="kpi"><div class="label">${esc(l)}</div><div class="value">${esc(v)}</div><div class="sub">${esc(s)}</div></div>`).join('')}</div>
+          <div class="lens-donuts" id="idx-lens-donuts">${lensDonutsHtml({
+            cur,
+            tgt: null,
+            withTarget: false,
+            expanded: local.lensOpen,
+            filter: local.lensFilter,
+            searchOpen: local.lensSearchOpen,
+            geoMode: local.lensGeo,
+            fmt: { pct },
+            logos: local.logos,
+            prefix: DONUT_PREFIX,
+            group: DONUT_GROUP,
+            shareLabel: tr('of index', 'de l’indice'),
+          })}</div>
+        </div>`;
+    } else {
+      compSectionHtml = `<div class="card">
+          <h2>${esc(tr('Index Composition', 'Composition de l’indice'))}</h2>
+          <p class="muted small">${esc(tr('No composition data cached yet for this index. Click "Synchronize" above to fetch holdings from the configured physical ETF or source.', 'Aucune composition en cache pour cet indice pour l’instant. Cliquez sur « Synchroniser » ci-dessus pour récupérer les positions depuis la source configurée.'))}</p>
+        </div>`;
+    }
+
+    // Configured source chain
+    const chainHtml = (src.configuredSources || [])
+      .map((s, i) => {
+        const sb = sourceBadge(s.kind);
+        const urlPart = s.url
+          ? `<a class="idx-src-link" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.url)}</a>`
+          : s.indexCode
+            ? `<span class="muted small">MSCI ${esc(s.indexCode)}</span>`
+            : '';
+        return `<li class="idx-chain-item${s.active ? ' active' : ''}">
+          <span class="idx-chain-num">${i + 1}</span>
+          <span class="reb-src-pill ${sb.cls}">${esc(sb.label)}</span>
+          <div class="idx-chain-body">
+            <div><strong>${esc(s.label)}</strong>${s.active ? ` <span class="idx-active-pill">${esc(tr('Active', 'Utilisée'))}</span>` : ''}</div>
+            ${urlPart}
+          </div>
+        </li>`;
+      })
+      .join('');
+
+    // Rebalance section
+    const rebStatusText = !reb.canWatch
+      ? tr('Active funds are updated from monthly manager reports rather than index rebalance snapshots.', 'Les fonds actifs sont mis à jour depuis les rapports mensuels du gérant.')
+      : !reb.watched
+        ? tr('Rebalance tracking is not enabled for this index yet. Enable it above to track entries, exits, and turnover automatically.', 'Le suivi des rebalancements n’est pas encore activé pour cet indice. Activez-le ci-dessus pour enregistrer automatiquement les entrées, sorties et rotations.')
+        : !reb.latest
+          ? t('rebalancesPending')
+          : !(reb.events || []).length
+            ? t('rebalancesNoEvents', { since: fmtDate(reb.since, true), count: reb.latest.count, date: fmtDate(reb.latest.date, true) })
+            : t('rebalancesEventsCount', { since: fmtDate(reb.since, true), count: reb.events.length });
+
+    const evListHtml = (reb.events || [])
+      .map((e) => {
+        const active = local.rebDate === e.after;
+        const kindText = e.kind === 'rebalancement' ? t('rebalancesKindRebal') : t('rebalancesKindMinor');
+        const moves = e.entries + e.exits
+          ? tr(`${e.entries} added, ${e.exits} removed`, `${e.entries} entrée${e.entries > 1 ? 's' : ''}, ${e.exits} sortie${e.exits > 1 ? 's' : ''}`)
+          : tr('weights shifted', 'poids revus');
+        return `<li><button type="button" class="reb-ev-btn" data-idx-reb-date="${esc(e.after)}" aria-current="${active}">
+          <span><span class="reb-kind ${e.kind === 'rebalancement' ? '' : 'minor'}">${esc(kindText)}</span> · ${esc(fmtDate(e.after, true))}</span>
+          <span class="muted small">${esc(`${moves} · ${t('rebalancesTurnover').toLowerCase()} ${pct(e.turnoverPct, 1)}`)}</span>
+        </button></li>`;
+      })
+      .join('');
+
+    const alertErr = local.detailError || d.syncError;
+
+    box.innerHTML = `<div class="card idx-hero-card">
+        <div class="idx-page-bar">
+          <button type="button" class="btn-secondary" id="idx-back">← ${esc(tr('Back to Settings', 'Retour aux paramètres'))}</button>
+          <div class="idx-page-actions">
+            ${reb.canWatch ? `<button type="button" class="btn-secondary" id="idx-watch-toggle" ${local.watchBusy ? 'disabled' : ''}>${esc(reb.watched ? t('rebalancesRemove') : t('rebalancesAddBtn'))}</button>` : ''}
+            <button type="button" class="btn-primary" id="idx-sync-btn" ${local.syncing ? 'disabled' : ''}>${esc(local.syncing ? tr('Synchronizing…', 'Synchronisation…') : tr('↻ Synchronize now', '↻ Synchroniser'))}</button>
+          </div>
+        </div>
+        <div class="idx-hero-head">
+          <div class="reb-title-row">
+            <h2>${esc(d.label)}</h2>
+            <span class="reb-src-pill ${badge.cls}">${esc(badge.label)}</span>
+            ${reb.watched ? `<span class="reb-cadence-pill">${esc(cadenceLabel(reb.cadence))}</span>` : ''}
+          </div>
+          ${d.etfs ? `<p class="muted small" style="margin:6px 0 0">${esc(d.etfs)}</p>` : ''}
+        </div>
+        ${local.detailMessage ? `<div class="alert info">${esc(local.detailMessage)}</div>` : ''}
+        ${alertErr ? `<div class="alert error">${esc(alertErr)}</div>` : ''}
+        <div class="kpis compact-kpis idx-meta-kpis">
+          <div class="kpi">
+            <div class="label">${esc(tr('Source used', 'Source utilisée'))}</div>
+            <div class="value idx-kpi-sm" title="${esc(src.usedLabel || '')}">${esc(src.usedLabel || '—')}</div>
+            <div class="sub">${src.usedUrl ? `<a href="${esc(src.usedUrl)}" target="_blank" rel="noopener noreferrer">${esc(tr('Open source file ↗', 'Ouvrir la source ↗'))}</a>` : esc(d.indexCode ? `MSCI ${d.indexCode}` : badge.label)}</div>
+          </div>
+          <div class="kpi">
+            <div class="label">${esc(tr('Last sync', 'Dernière synchro'))}</div>
+            <div class="value idx-kpi-sm">${esc(fmtDateTime(src.syncedAt))}</div>
+            <div class="sub">${esc(originLabel(src.origin))}</div>
+          </div>
+          <div class="kpi">
+            <div class="label">${esc(tr('Holdings', 'Lignes'))}</div>
+            <div class="value">${d.composition?.count ? Number(d.composition.count).toLocaleString(locale()) : '—'}</div>
+            <div class="sub">${esc(src.estimated ? tr('Estimated (report)', 'Estimé (rapport)') : tr('Physical / official weights', 'Poids physiques / officiels'))}</div>
+          </div>
+          <div class="kpi">
+            <div class="label">${esc(tr('Rebalances', 'Rebalancements'))}</div>
+            <div class="value">${reb.watched ? esc(String((reb.events || []).length)) : '—'}</div>
+            <div class="sub">${esc(reb.watched ? (reb.since ? tr(`Watched since ${fmtDate(reb.since, true)}`, `Suivi depuis le ${fmtDate(reb.since, true)}`) : tr('Baseline pending', 'Relevé initial en attente')) : tr('Not watched', 'Non suivi'))}</div>
+          </div>
+        </div>
+        ${chainHtml ? `<details class="extra idx-sources-details">
+          <summary>${esc(tr(`Configured source priority (${(src.configuredSources || []).length})`, `Ordre de priorité des sources (${(src.configuredSources || []).length})`))}</summary>
+          <ol class="idx-chain">${chainHtml}</ol>
+        </details>` : ''}
+      </div>
+      ${compSectionHtml}
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="reb-title-row">
+              <h2>${esc(tr('Rebalance tracking & history', 'Suivi des rebalancements'))}</h2>
+              ${reb.watched ? `<span class="reb-cadence-pill">${esc(cadenceLabel(reb.cadence))}</span>` : ''}
+            </div>
+            <p class="muted small" style="margin:6px 0 0">${esc(rebStatusText)}</p>
+          </div>
+          <button type="button" class="link-btn" id="idx-goto-rebalances">${esc(tr('Manage all rebalances →', 'Gérer tous les rebalancements →'))}</button>
+        </div>
+        ${evListHtml ? `<ul class="reb-ev-list">${evListHtml}</ul>` : ''}
+        ${renderRebalanceDiffHtml()}
+      </div>`;
+
+    if (cur) {
+      local.charts = drawLensDonuts(DONUT_GROUP);
+    }
+
+    // Bind page actions
+    box.querySelector('#idx-back')?.addEventListener('click', () => closeIndex());
+    box.querySelector('#idx-sync-btn')?.addEventListener('click', () => syncCurrentIndex());
+    box.querySelector('#idx-watch-toggle')?.addEventListener('click', () => toggleWatch());
+    box.querySelector('#idx-goto-rebalances')?.addEventListener('click', () => {
+      closeIndex({ push: false });
+      showTab('rebalances');
+    });
+    for (const btn of box.querySelectorAll('[data-idx-reb-date]')) {
+      btn.addEventListener('click', () => selectRebalanceEvent(d.key, btn.dataset.idxRebDate));
+    }
+    for (const btn of box.querySelectorAll('[data-idx-rebtab]')) {
+      btn.addEventListener('click', () => {
+        local.rebTab = btn.dataset.idxRebtab;
+        renderDetail();
+      });
+    }
+
+    // Bind scoped interactive donut controls (Companies search, filters, Countries/Zones toggle, Show more)
+    const donutsWrap = box.querySelector('#idx-lens-donuts');
+    if (donutsWrap && cur) {
+      donutsWrap.addEventListener('click', (e) => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        if (btn.hasAttribute('data-lens-search-toggle')) {
+          const wrap = donutsWrap.querySelector(`#${DONUT_PREFIX}-search-wrap`);
+          const input = donutsWrap.querySelector(`#${DONUT_PREFIX}-filter-query`);
+          const wasOpen = local.lensSearchOpen || !!(local.lensFilter.query || '');
+          local.lensSearchOpen = !wasOpen;
+          if (wrap) wrap.hidden = !local.lensSearchOpen;
+          btn.setAttribute('aria-expanded', String(local.lensSearchOpen));
+          if (local.lensSearchOpen) {
+            input?.focus();
+          } else if (local.lensFilter.query) {
+            local.lensFilter.query = '';
+            if (input) input.value = '';
+            refreshCompanyDonutOnly();
+          }
+          return;
+        }
+        if (btn.hasAttribute('data-lens-search-clear')) {
+          const input = donutsWrap.querySelector(`#${DONUT_PREFIX}-filter-query`);
+          local.lensFilter.query = '';
+          if (input) input.value = '';
+          refreshCompanyDonutOnly();
+          input?.focus();
+          return;
+        }
+        if (btn.dataset.lensGeo) {
+          const next = btn.dataset.lensGeo === 'zone' ? 'zone' : 'country';
+          if (local.lensGeo === next) return;
+          local.lensGeo = next;
+          renderDetail();
+          return;
+        }
+        if (btn.dataset.lensMore) {
+          const dim = btn.dataset.lensMore;
+          const level = Number(btn.dataset.lensLevel) || 0;
+          const fewer = level < (Number(local.lensOpen[dim]) || 0);
+          local.lensOpen[dim] = level;
+          renderDetail();
+          if (fewer) revealLensCard(dim);
+        }
+      });
+      donutsWrap.addEventListener('change', (e) => {
+        const dim = e.target.dataset?.lensFilter;
+        if (!dim || dim === 'query') return;
+        local.lensFilter[dim] = e.target.value;
+        renderDetail();
+      });
+      donutsWrap.addEventListener('input', (e) => {
+        if (e.target.dataset?.lensFilter !== 'query') return;
+        local.lensFilter.query = e.target.value;
+        local.lensSearchOpen = true;
+        refreshCompanyDonutOnly();
+      });
+      donutsWrap.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || e.target.dataset?.lensFilter !== 'query') return;
+        if (local.lensFilter.query) {
+          local.lensFilter.query = '';
+          e.target.value = '';
+          refreshCompanyDonutOnly();
+        } else {
+          local.lensSearchOpen = false;
+          const wrap = donutsWrap.querySelector(`#${DONUT_PREFIX}-search-wrap`);
+          if (wrap) wrap.hidden = true;
+          const btn = donutsWrap.querySelector('[data-lens-search-toggle]');
+          btn?.setAttribute('aria-expanded', 'false');
+          btn?.focus();
+        }
+      });
+    }
+  }
+
+  // Handle Browser Back / Forward navigation between Settings and Index detail page.
+  window.addEventListener('popstate', () => {
+    const u = new URL(location.href);
+    const idx = u.searchParams.get('indice');
+    const onglet = u.searchParams.get('onglet');
+    if (onglet === 'reglages' && idx) {
+      showTab('reglages');
+      if (local.activeKey !== idx) openIndex(idx, { push: false });
+    } else if (local.activeKey) {
+      closeIndex({ push: null });
+    }
+  });
+
+  return {
+    render() {
+      const urlIdx = new URL(location.href).searchParams.get('indice');
+      if (urlIdx && !local.activeKey) {
+        openIndex(urlIdx, { push: false });
+        return;
+      }
+      if (local.activeKey) {
+        renderDetail();
+        return;
+      }
+      if (!local.listLoaded && !local.listLoading) loadList();
+      else renderListHtml();
+    },
+    openIndex,
+    closeIndex,
+    activeKey: () => local.activeKey,
+    reload() {
+      local.listLoaded = false;
+      if (local.activeKey) openIndex(local.activeKey, { push: false });
+      else loadList({ force: true });
+    },
+  };
+}

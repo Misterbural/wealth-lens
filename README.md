@@ -42,8 +42,8 @@ Define target weights by asset class and equity sleeve with custom alert bands, 
   </tr>
 </table>
 
-### Index Rebalance Tracker (Physical ETF-First)
-Keep an eye on constituent additions, removals, and index weight turnover across **all catalog indices** (MSCI World / ACWI / EM / Quality / Momentum / USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600, CAC 40) or any custom index by pasting a **physical ETF holdings URL** (iShares product pages auto-convert to CSV; MSCI public data is kept as an automatic fallback). **MSCI World** (via iShares SWDA / URTH) is watched out of the box, and the built-in scheduler automatically checks twice a month (1st & 15th, configurable via `WEALTH_LENS_REBALANCE_CADENCE`) and stores snapshot diffs in SQLite.
+### Index Rebalance Tracker & Index Data Explorer (Physical ETF-First)
+Keep an eye on constituent additions, removals, and index weight turnover across **all catalog indices** (MSCI World / ACWI / EM / Quality / Momentum / USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600, CAC 40) or any custom index by pasting a **physical ETF holdings URL** (iShares product pages auto-convert to CSV; MSCI public data is kept as an automatic fallback). **MSCI World** (via iShares SWDA / URTH) is watched out of the box, and the built-in scheduler automatically checks twice a month (1st & 15th, configurable via `WEALTH_LENS_REBALANCE_CADENCE`) and stores snapshot diffs in SQLite. From **Settings → Index Data & Sources** (Desktop & Mobile), open a dedicated page for any index to inspect its active source & fallback chain, last sync date, interactive composition donuts (companies, countries/zones, sectors), and rebalance history.
 
 ![Index Rebalances Tracker](docs/screenshots/desktop-rebalances.png)
 

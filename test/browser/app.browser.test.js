@@ -2475,6 +2475,143 @@ test('Wealth Lens : Mobile-browser app download banner (Android APK, iOS PWA + e
   }
 });
 
+test('Wealth Lens : Settings Index Data list and openable per-index page (source, sync date, composition donuts, rebalances) on Desktop & Mobile', async () => {
+  const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-idx-e2e-'));
+  writeSyntheticBacktest(path.join(testDir, 'backtest'));
+  const dbPath = path.join(testDir, 'wealth-lens.db');
+  const prevPeople = process.env.PATRIMOINE_PEOPLE;
+  process.env.PATRIMOINE_PEOPLE = 'alex:Alex';
+  const holdingsBefore = [
+    { name: 'NVIDIA CORP', weight: 30, country: 'United States', sector: 'Information Technology' },
+    { name: 'APPLE INC', weight: 25, country: 'United States', sector: 'Information Technology' },
+    { name: 'MICROSOFT CORP', weight: 20, country: 'United States', sector: 'Information Technology' },
+    { name: 'NOVO NORDISK', weight: 15, country: 'Denmark', sector: 'Health Care' },
+    { name: 'ASML HOLDING', weight: 10, country: 'Netherlands', sector: 'Information Technology' },
+  ];
+  const holdingsAfter = [
+    { name: 'NVIDIA CORP', weight: 28, country: 'United States', sector: 'Information Technology' },
+    { name: 'APPLE INC', weight: 24, country: 'United States', sector: 'Information Technology' },
+    { name: 'MICROSOFT CORP', weight: 20, country: 'United States', sector: 'Information Technology' },
+    { name: 'ASML HOLDING', weight: 10, country: 'Netherlands', sector: 'Information Technology' },
+    { name: 'PALANTIR TECHNOLOGIES', weight: 10, country: 'United States', sector: 'Information Technology' },
+    { name: 'BROADCOM INC', weight: 8, country: 'United States', sector: 'Information Technology' },
+  ];
+  let liveHoldings = holdingsAfter;
+  const idxServer = createAppServer({
+    patrimoineDb: dbPath,
+    dataDir: testDir,
+    rebalanceFetchRaw: async () => liveHoldings,
+    updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } },
+  });
+  await new Promise((r) => idxServer.listen(0, '127.0.0.1', r));
+  const idxBase = `http://127.0.0.1:${idxServer.address().port}`;
+  try {
+    // Seed a real MSCI World rebalance history (baseline -> rebalance after) in SQLite.
+    const { openStore } = await import('../../src/patrimoine-store.js');
+    const { openRebalances } = await import('../../src/rebalances.js');
+    const seedStore = await openStore(dbPath);
+    const seedReb = openRebalances(seedStore, { fetchRawFn: async () => liveHoldings });
+    liveHoldings = holdingsBefore;
+    await seedReb.checkAll({ onlyKey: 'msci_world', now: new Date('2026-10-01T07:00:00Z') });
+    liveHoldings = holdingsAfter;
+    await seedReb.checkAll({ onlyKey: 'msci_world', now: new Date('2026-10-15T07:00:00Z') });
+    seedStore.close();
+
+    // 1. Desktop (1440x900): Settings > Index Data card -> open dedicated MSCI World page -> direct URL -> back to Settings.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', locale: 'en-US' });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(`JS: ${e.message}`));
+      page.on('console', (m) => m.type() === 'error' && errs.push(`Console: ${m.text()}`));
+      try {
+        await page.goto(`${idxBase}/?onglet=reglages`);
+        await page.waitForSelector('#indices-section .idx-card', { state: 'visible', timeout: 10000 });
+        const listTxt = await page.locator('#indices-section').innerText();
+        assert.match(listTxt, /MSCI World/);
+        assert.match(listTxt, /S&P 500/);
+        assert.match(listTxt, /Nasdaq-100/);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Desktop Settings Index Data list must have 0px overflow');
+
+        // Click MSCI World to open its dedicated page.
+        await page.click('#indices-section [data-idx-open="msci_world"]');
+        await page.waitForSelector('#index-detail-page #idx-lens-company', { state: 'visible', timeout: 10000 });
+        assert.match(page.url(), /indice=msci_world/);
+        assert.equal(await page.locator('#indices-section').isVisible(), false, 'Settings cards hidden while per-index page is open');
+
+        const detailTxt = await page.locator('#index-detail-page').innerText();
+        assert.match(detailTxt, /MSCI World/);
+        assert.match(detailTxt, /Physical ETF/i);
+        assert.match(detailTxt, /SWDA|URTH/i);
+        assert.match(detailTxt, /Palantir/i);
+        assert.match(detailTxt, /Novo Nordisk/i);
+        assert.doesNotMatch(detailTxt, /undefined|NaN|\[object/);
+
+        // All 3 Chart.js composition donuts rendered.
+        for (const cid of ['idx-lens-company', 'idx-lens-country', 'idx-lens-sector']) {
+          const box = await page.locator(`#${cid}`).boundingBox();
+          assert.ok(box && box.width > 80 && box.height > 80, `Desktop index donut #${cid} should be rendered`);
+        }
+
+        // Toggle Countries -> Zones inside the index detail page (must not crash or overflow).
+        await page.click('#idx-lens-donuts [data-lens-geo="zone"]');
+        await page.waitForSelector('#idx-lens-donuts [data-lens-geo="zone"][aria-pressed="true"]');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Desktop per-index page must have 0px overflow');
+
+        // Direct bookmark URL opens straight to MSCI World page.
+        await page.goto(`${idxBase}/?onglet=reglages&indice=msci_world`);
+        await page.waitForSelector('#index-detail-page #idx-lens-company', { state: 'visible', timeout: 10000 });
+
+        // Back button returns to Settings.
+        await page.click('#idx-back');
+        await page.waitForSelector('#indices-section .idx-card', { state: 'visible', timeout: 10000 });
+        assert.doesNotMatch(page.url(), /indice=/);
+        assert.deepEqual(errs, []);
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 2. Mobile (390x844): /app#reglages -> Index Data sheet -> MSCI World detail sheet with donuts & rebalances.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US' });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(`JS: ${e.message}`));
+      page.on('console', (m) => m.type() === 'error' && errs.push(`Console: ${m.text()}`));
+      try {
+        await page.goto(`${idxBase}/app#reglages`);
+        await page.waitForSelector('[data-rg-open="indices"]', { state: 'visible', timeout: 10000 });
+        await page.click('[data-rg-open="indices"]');
+        await page.waitForSelector('[data-m-idx-open="msci_world"]', { state: 'visible', timeout: 10000 });
+        await page.click('[data-m-idx-open="msci_world"]');
+        await page.waitForSelector('#m-idx-donuts #m-idx-lens-company', { state: 'visible', timeout: 10000 });
+
+        const sheetTxt = await page.locator('.sheet').innerText();
+        assert.match(sheetTxt, /MSCI World/);
+        assert.match(sheetTxt, /Physical ETF/i);
+        assert.match(sheetTxt, /Palantir/i);
+        assert.doesNotMatch(sheetTxt, /undefined|NaN|\[object/);
+        for (const cid of ['m-idx-lens-company', 'm-idx-lens-country', 'm-idx-lens-sector']) {
+          const box = await page.locator(`#${cid}`).boundingBox();
+          assert.ok(box && box.width > 80 && box.height > 80, `Mobile index donut #${cid} should be rendered`);
+        }
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Mobile index detail sheet must have 0px overflow');
+        assert.deepEqual(errs, []);
+      } finally {
+        await ctx.close();
+      }
+    }
+  } finally {
+    if (prevPeople !== undefined) process.env.PATRIMOINE_PEOPLE = prevPeople;
+    await new Promise((r) => idxServer.close(r));
+    fs.rmSync(testDir, { recursive: true, force: true });
+  }
+});
+
+
 
 
 

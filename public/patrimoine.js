@@ -9,6 +9,7 @@ import {
 import { setupPerf } from '/patrimoine-perf.js';
 import { setupBacktest } from '/patrimoine-backtest.js';
 import { setupRebalances } from '/patrimoine-rebalances.js';
+import { setupIndicesSettings } from '/patrimoine-indices.js';
 import { setupHistoryImport } from '/patrimoine-history-import.js';
 import { runMonteCarlo } from '/mc-run.js';
 import { mergeRefreshedPrices, positionKey } from '/patrimoine-ledger.js';
@@ -157,6 +158,13 @@ const backtestUi = setupBacktest({
 const rebalancesUi = setupRebalances({
   api: (path, body) => api(path, body),
   esc,
+});
+
+const indicesUi = setupIndicesSettings({
+  api: (path, body) => api(path, body),
+  esc,
+  showTab: (tab) => showTab(tab),
+  onRebalancesChanged: () => rebalancesUi.reload(),
 });
 
 const historyImportUi = setupHistoryImport({
@@ -2829,7 +2837,7 @@ const RENDER = {
   'budget-abos': () => budgetUi.render('budget-abos'),
   'budget-envelopes': () => budgetUi.render('budget-envelopes'),
   'budget-rules': () => budgetUi.render('budget-rules'),
-  reglages: () => (authUi.renderCard(), renderProfilesCard(), indicatorsUi.renderProfileCard(), alertsUi.renderCard(), bankUi.renderCard(), renderWidgetCard(), mcpUi.renderCard(), updatesUi.renderCard()),
+  reglages: () => (authUi.renderCard(), renderProfilesCard(), indicatorsUi.renderProfileCard(), alertsUi.renderCard(), bankUi.renderCard(), renderWidgetCard(), mcpUi.renderCard(), indicesUi.render(), updatesUi.renderCard()),
 };
 
 const GROUPS = {
@@ -2870,6 +2878,10 @@ function hideOnboarding() {
 }
 
 function showGroup(group) {
+  if (group === 'reglages' && state.tab === 'reglages' && indicesUi.activeKey()) {
+    indicesUi.closeIndex();
+    return;
+  }
   showTab(lastSub[group] || GROUPS[group][0]);
 }
 
@@ -2877,6 +2889,9 @@ function showTab(tab) {
   if (!state.data) return;
   tab = TAB_ALIASES[tab] || tab;
   if (!RENDER[tab]) tab = 'synthese';
+  if (tab !== 'reglages' && indicesUi.activeKey()) {
+    indicesUi.closeIndex({ push: null });
+  }
   state.tab = tab;
   const group = groupOf(tab);
   lastSub[group] = tab;
@@ -2889,7 +2904,9 @@ function showTab(tab) {
   const shown = PANELS[tab] || [tab];
   for (const p of $$('.tab-panel')) p.hidden = !shown.includes(p.id.replace(/^tab-/, ''));
   try {
-    history.replaceState(null, '', `?p=${encodeURIComponent(state.person)}${tab === 'synthese' ? '' : `&onglet=${tab}`}`);
+    const curIdx = tab === 'reglages' ? new URL(location.href).searchParams.get('indice') : null;
+    const idxPart = curIdx ? `&indice=${encodeURIComponent(curIdx)}` : '';
+    history.replaceState(null, '', `?p=${encodeURIComponent(state.person)}${tab === 'synthese' ? '' : `&onglet=${tab}`}${idxPart}`);
   } catch {}
   RENDER[tab]();
 }
@@ -2991,7 +3008,7 @@ document.addEventListener('change', async (e) => {
     state.filters[{ 'pf-scope': 'scope', 'pf-envelope': 'envelope', 'pf-class': 'assetClass', 'pf-pocket': 'pocket', 'pf-goal': 'goal' }[el.id]] = el.value;
     return renderPositions();
   }
-  if (el.dataset.lensFilter && el.dataset.lensFilter !== 'query' && state.lens?.result) {
+  if (el.dataset.lensFilter && el.dataset.lensFilter !== 'query' && el.closest('#lens-donuts') && state.lens?.result) {
     state.lensFilter[el.dataset.lensFilter] = el.value;
     return renderLens(state.lens.result);
   }
@@ -3142,7 +3159,7 @@ document.addEventListener('input', (e) => {
     state.filters.search = el.value;
     return renderPositions();
   }
-  if (el.dataset.lensFilter === 'query' && state.lens?.result) {
+  if (el.dataset.lensFilter === 'query' && el.closest('#lens-donuts') && state.lens?.result) {
     state.lensFilter.query = el.value;
     state.lensSearchOpen = true;
     return refreshLensCompany();
@@ -3471,7 +3488,7 @@ document.addEventListener('click', async (e) => {
     } catch {}
     return;
   }
-  if (el.hasAttribute('data-lens-search-toggle') && state.lens?.result) {
+  if (el.hasAttribute('data-lens-search-toggle') && el.closest('#lens-donuts') && state.lens?.result) {
     const wrap = $('#site-lens-search-wrap');
     const input = $('#site-lens-filter-query');
     const wasOpen = state.lensSearchOpen || !!(state.lensFilter.query || '');
@@ -3487,7 +3504,7 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
-  if (el.hasAttribute('data-lens-search-clear') && state.lens?.result) {
+  if (el.hasAttribute('data-lens-search-clear') && el.closest('#lens-donuts') && state.lens?.result) {
     const input = $('#site-lens-filter-query');
     state.lensFilter.query = '';
     if (input) input.value = '';
@@ -3495,14 +3512,14 @@ document.addEventListener('click', async (e) => {
     input?.focus();
     return;
   }
-  if (el.dataset.lensGeo && state.lens?.result) {
+  if (el.dataset.lensGeo && el.closest('#lens-donuts') && state.lens?.result) {
     const next = el.dataset.lensGeo === 'zone' ? 'zone' : 'country';
     if (state.lensGeo === next) return;
     state.lensGeo = next;
     try { localStorage.setItem('patrimoine-lens-geo', next); } catch {}
     return renderLens(state.lens.result);
   }
-  if (el.dataset.lensMore && state.lens?.result) {
+  if (el.dataset.lensMore && el.closest('#lens-donuts') && state.lens?.result) {
     const dim = el.dataset.lensMore;
     const level = Number(el.dataset.lensLevel) || 0;
     const fewer = level < (Number(state.lensOpen[dim]) || 0);
@@ -3578,7 +3595,7 @@ document.addEventListener('submit', async (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || e.target.dataset?.lensFilter !== 'query' || !state.lens?.result) return;
+  if (e.key !== 'Escape' || e.target.dataset?.lensFilter !== 'query' || !e.target.closest?.('#lens-donuts') || !state.lens?.result) return;
   if (state.lensFilter.query) {
     state.lensFilter.query = '';
     e.target.value = '';

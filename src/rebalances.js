@@ -744,12 +744,23 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
             sourceLabel: latestSnap?.source_label || w.source_label || (primary ? describeSource(primary) : ''),
             sourceKind: sourceKindOf(primary),
             since: snaps[0]?.date || null,
-            latest: latestSnap ? { date: latestSnap.date, count: latestSnap.count, sourceLabel: latestSnap.source_label || null } : null,
+            latest: latestSnap ? { date: latestSnap.date, count: latestSnap.count, sourceLabel: latestSnap.source_label || null, fetchedAt: latestSnap.fetched_at || null } : null,
             events: eventsFromSnaps(snaps),
           };
         }),
         availableCatalog: catalogWatchOptions().filter((c) => !watchedSet.has(c.key)),
       };
+    },
+    latestSnapshot(key) {
+      const k = String(key || '').trim();
+      if (!k) return null;
+      const snaps = loadSnaps(k);
+      const last = snaps.at(-1) || null;
+      const cached = readDailyCache(k);
+      if (cached?.constituents?.length && (!last || (cached.fetched_at || cached.date) >= (last.fetched_at || last.date))) {
+        return cached;
+      }
+      return last;
     },
     addWatch({ key = null, etfUrl = null, code = null, label = null, etfs = null, allowInsecure = false } = {}) {
       const cat = catalogWatchOptions();

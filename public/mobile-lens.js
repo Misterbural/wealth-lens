@@ -124,8 +124,8 @@ export function drawLens() {
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('button');
-  if (!el) return;
-  if (el.hasAttribute('data-lens-search-toggle') && $('#lens')) {
+  if (!el || !el.closest('#lens')) return;
+  if (el.hasAttribute('data-lens-search-toggle')) {
     const wrap = $('#lens-search-wrap');
     const input = $('#lens-filter-query');
     const wasOpen = local.searchOpen || !!(local.filter.query || '');
@@ -142,7 +142,7 @@ document.addEventListener('click', (e) => {
     }
     return;
   }
-  if (el.hasAttribute('data-lens-search-clear') && $('#lens')) {
+  if (el.hasAttribute('data-lens-search-clear')) {
     const input = $('#lens-filter-query');
     local.filter.query = '';
     if (input) input.value = '';
@@ -151,14 +151,14 @@ document.addEventListener('click', (e) => {
     input?.focus();
     return;
   }
-  if (el.dataset.lensGeo && $('#lens')) {
+  if (el.dataset.lensGeo) {
     const next = el.dataset.lensGeo === 'zone' ? 'zone' : 'country';
     if (local.geo === next) return;
     local.geo = next;
     setPref('lens-geo', local.geo);
     return hooks.render();
   }
-  if (el.dataset.lensMore && $('#lens')) {
+  if (el.dataset.lensMore) {
     const dim = el.dataset.lensMore;
     const level = Number(el.dataset.lensLevel) || 0;
     const fewer = level < (Number(local.all[dim]) || 0);
@@ -176,7 +176,7 @@ document.addEventListener('click', (e) => {
 
 // Filtre par nom (début d'un mot) : mise à jour de la carte Sociétés sans perdre le focus.
 document.addEventListener('input', (e) => {
-  if (e.target.dataset?.lensFilter !== 'query' || !$('#lens')) return;
+  if (e.target.dataset?.lensFilter !== 'query' || !e.target.closest?.('#lens')) return;
   local.filter.query = e.target.value;
   local.searchOpen = true;
   setSessionPref('lens-filter', local.filter);
@@ -184,7 +184,7 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || e.target.dataset?.lensFilter !== 'query' || !$('#lens')) return;
+  if (e.key !== 'Escape' || e.target.dataset?.lensFilter !== 'query' || !e.target.closest?.('#lens')) return;
   if (local.filter.query) {
     local.filter.query = '';
     e.target.value = '';
@@ -205,7 +205,7 @@ document.addEventListener('keydown', (e) => {
 // Filtre pays / secteur de la carte « Sociétés ».
 document.addEventListener('change', (e) => {
   const dim = e.target.dataset?.lensFilter;
-  if (!dim || dim === 'query' || !$('#lens')) return;
+  if (!dim || dim === 'query' || !e.target.closest?.('#lens')) return;
   local.filter[dim] = e.target.value;
   setSessionPref('lens-filter', local.filter);
   hooks.render();

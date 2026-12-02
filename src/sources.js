@@ -159,6 +159,8 @@ export async function fetchHoldings(sources, opts = {}) {
         holdings,
         stats,
         sourceLabel: label,
+        sourceType: spec.type,
+        sourceUrl: spec.type === 'http' ? spec.url : null,
         // Fonds actif : seules les premières lignes ont un poids publié.
         exact: spec.exact !== false && spec.type !== 'report',
         estimated: spec.type === 'report',
@@ -178,9 +180,23 @@ export async function fetchHoldings(sources, opts = {}) {
 const cache = new Map();
 const CACHE_TTL_MS = 13 * 3_600_000;
 
+const cacheKeyFor = (sources, opts = {}) => JSON.stringify([sources, opts.dataDir || '']);
+
+export function peekHoldingsCache(sources, opts = {}) {
+  if (!sources?.length || sources.some((s) => s.type === 'file')) return null;
+  const hit = cache.get(cacheKeyFor(sources, opts));
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+  return null;
+}
+
+export function evictHoldingsCache(sources, opts = {}) {
+  if (!sources?.length) return;
+  cache.delete(cacheKeyFor(sources, opts));
+}
+
 export async function fetchHoldingsCached(sources, opts = {}) {
   if (sources.some((s) => s.type === 'file')) return fetchHoldings(sources, opts);
-  const key = JSON.stringify([sources, opts.dataDir || '']);
+  const key = cacheKeyFor(sources, opts);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
   const value = await fetchHoldings(sources, opts);

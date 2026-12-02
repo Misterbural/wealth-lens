@@ -6,9 +6,11 @@ import { ACCOUNT_KINDS, accountList, FEE_KINDS, FEE_PERIODS, positionKey } from 
 import { envelopeLogo, INSTITUTION_LIST, logoHtml } from '/brand-logos.js';
 import {
   $, api, base, chev, clearPeopleCache, confirmTap, ANDROID_PACKAGE, DEFAULT_PERSON, PEOPLE, PERSON, PERSON_NAME,
-  switchPerson, dateTime, dayText, deName, esc, euro, getLang, hooks, labelAccountKind, locale, num, openSheet,
-  plural, refreshSheet, save, seg, setLang, sheetOpen, state, t, toast, tr,
+  switchPerson, dateTime, dayText, deName, esc, euro, getLang, hooks, labelAccountKind, labelCountry, locale, num,
+  onSheetRender, openSheet, pct, plural, refreshSheet, save, seg, setLang, sheetOpen, state, t, toast, tr,
 } from '/mobile-core.js';
+import { labelSector } from '/i18n-client.js';
+import { drawLensDonuts, lensDonutsHtml, updateLensCompanyCard } from '/lens-donut.js';
 import { projectionSheet } from '/mobile-avenir.js';
 import { profileSheet } from '/mobile-indicators.js';
 import {
@@ -29,6 +31,10 @@ const local = {
   mcp: null, mcpError: '', mcpBusy: false, mcpToken: null,
   auth: null, authError: '', authOk: '', authBusy: false,
   updates: null, updatesBusy: false, updatesMsg: '', updatesErr: '',
+  indices: null, indicesCadence: 'bimonthly', indicesErr: '', indicesBusy: false,
+  idxKey: null, idxDetail: null, idxLoading: false, idxSyncing: false, idxWatchBusy: false,
+  idxErr: '', idxMsg: '', idxLogos: null, idxOpen: {}, idxFilter: {}, idxSearchOpen: false, idxGeo: 'country',
+  idxRebDate: null, idxRebDetail: null, idxRebLoading: false,
 };
 
 // ------------------------------------------------------------------ page
@@ -101,6 +107,7 @@ export function render() {
       ${own ? row('widget', esc(tr('Mobile widget', 'Widget mobile')), !local.widget || local.widget.loading ? t('loading') : local.widget.linked ? `${esc(tr('Paired', 'Relié le'))} ${dateTime(local.widget.createdAt)}${local.widget.lastUsedAt ? ` · ${esc(tr('read', 'lu'))} ${dateTime(local.widget.lastUsedAt)}` : ''}` : esc(tr('Not paired', 'Non relié')), ICON('<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="12" y="3" width="7" height="7" rx="2"/><rect x="3" y="12" width="16" height="7" rx="2"/>')) : ''}
       ${row('thresholds', esc(tr('Alert thresholds', 'Seuils d’alerte')), a.enabled === false ? esc(tr('Alerts disabled', 'Alertes désactivées')) : `${esc(tr('Session', 'Séance'))} −${a.dayDrop ?? '—'}\u00A0%, ${esc(tr('drawdown', 'plus haut'))} −${a.drawdown ?? '—'}\u00A0%, ${esc(tr('line', 'ligne'))} −${a.lineDrop ?? '—'}\u00A0%`, ICON('<path d="M11 3l9 16H2z"/><path d="M11 9v4M11 16v.5"/>'))}
       ${row('mcp', esc(tr('AI Access (MCP)', 'Accès IA (MCP)')), esc(tr('Read access, write scopes, Bearer keys & audit', 'Lecture, scopes d’écriture, clés Bearer et audit')), ICON('<rect x="4" y="6" width="14" height="11" rx="2"/><path d="M8 6V4h6v2M9 11h.01M13 11h.01M8 14h6"/>'))}
+      ${row('indices', esc(t('indicesDataTitle')), esc(tr('Sources, sync dates, composition donuts & rebalances', 'Sources, dates de synchro, donuts et rebalancements')), ICON('<circle cx="11" cy="11" r="8"/><path d="M11 3v8l6 3"/>'))}
       ${row('updates', esc(tr('Updates & Version', 'Mises à jour & Version')), esc(updatesRowSub()), ICON('<path d="M11 3v10"/><path d="M7 9l4 4 4-4"/><path d="M4 17h14"/>'))}
     </div>
     <h2>${esc(tr('Wealth & Portfolio', 'Patrimoine'))}</h2>
@@ -928,9 +935,224 @@ function updatesSheet() {
       <div class="m-upd-changelog">${renderChangelogHtml(rel.changelog)}</div>` : ''}`;
 }
 
+// ------------------------------------------------------------------ index data & composition
+
+const M_IDX_UNKNOWN = 'Non renseigné';
+const M_IDX_GROUP = 'm-idx-detail';
+const M_IDX_PREFIX = 'm-idx-lens';
+
+function mIdxSourceBadge(kind) {
+  if (kind === 'report') return { cls: 'report', label: tr('Active fund', 'Fonds actif') };
+  if (kind === 'official') return { cls: 'official', label: tr('Official', 'Officiel') };
+  if (kind === 'msci') return { cls: 'msci', label: 'MSCI' };
+  return { cls: 'etf', label: tr('Physical ETF', 'ETF physique') };
+}
+
+function mIdxCadenceLabel(c) {
+  if (c === 'monthly') return t('rebalancesCadenceMonthly');
+  if (c === 'daily') return t('rebalancesCadenceDaily');
+  return t('rebalancesCadenceBimonthly');
+}
+
+function mIdxSyncText(iso) {
+  if (!iso) return tr('Not synced yet', 'Non synchronisé');
+  if (/T00:00:00(\.000)?Z$/.test(String(iso))) return dayText(String(iso).slice(0, 10));
+  return dateTime(iso);
+}
+
+function mBuildIdxCur(comp) {
+  if (!comp?.companies?.length) return null;
+  return {
+    total: 100,
+    companies: comp.companies.map((c) => ({
+      company: c.company,
+      pct: c.pct,
+      amount: c.pct,
+      country: c.country || M_IDX_UNKNOWN,
+      sector: c.sector || M_IDX_UNKNOWN,
+    })),
+    by: {
+      company: comp.companies.map((c) => ({ label: c.company, pct: c.pct, amount: c.pct })),
+      country: (comp.byCountry || []).map((g) => ({ label: g.label, pct: g.pct, amount: g.pct })),
+      sector: (comp.bySector || []).map((g) => ({ label: g.label, pct: g.pct, amount: g.pct })),
+    },
+  };
+}
+
+async function loadMobileIndices() {
+  local.indicesBusy = true;
+  local.indicesErr = '';
+  if (sheetOpen()) refreshSheet();
+  try {
+    const r = await api('/api/indices');
+    local.indices = r.indices || [];
+    local.indicesCadence = r.cadence || 'bimonthly';
+  } catch (e) {
+    local.indicesErr = e.message;
+  } finally {
+    local.indicesBusy = false;
+    if (sheetOpen()) refreshSheet();
+  }
+}
+
+async function openMobileIndexDetail(key) {
+  local.idxKey = key;
+  local.idxDetail = null;
+  local.idxLoading = true;
+  local.idxErr = '';
+  local.idxMsg = '';
+  local.idxOpen = {};
+  local.idxFilter = {};
+  local.idxSearchOpen = false;
+  local.idxRebDate = null;
+  local.idxRebDetail = null;
+  openSheet(indexDetailSheet);
+  try {
+    const [detail, logos] = await Promise.all([
+      api(`/api/indices/${encodeURIComponent(key)}`),
+      local.idxLogos || import('/company-logos.js').catch(() => null),
+    ]);
+    if (local.idxKey !== key) return;
+    local.idxDetail = detail;
+    local.idxLogos = logos;
+    if (detail.rebalance?.events?.[0]) {
+      local.idxRebDate = detail.rebalance.events[0].after;
+      local.idxRebDetail = await api(`/api/rebalances/detail?${new URLSearchParams({ indice: key, date: local.idxRebDate })}`).catch(() => null);
+    }
+  } catch (e) {
+    local.idxErr = e.message;
+  } finally {
+    if (local.idxKey === key) {
+      local.idxLoading = false;
+      if (sheetOpen()) refreshSheet();
+    }
+  }
+}
+
+function indicesSheet() {
+  const list = local.indices;
+  return `<h3>${esc(t('indicesDataTitle'))}</h3>
+    <div class="sub">${esc(mIdxCadenceLabel(local.indicesCadence))} · ${esc(tr('Tap an index to inspect its source, sync date, composition donuts, and rebalances.', 'Touchez un indice pour voir sa source, date de synchro, donuts et rebalancements.'))}</div>
+    ${local.indicesErr ? `<p class="errmsg">${esc(local.indicesErr)}</p>` : ''}
+    ${local.indicesBusy && !list ? `<p class="note">${esc(t('loading'))}</p>` : ''}
+    ${(list || []).length ? `<div class="menu card flush" style="margin-top:8px">${list.map((ix) => {
+      const b = mIdxSourceBadge(ix.activeSource?.kind);
+      const syncTxt = ix.syncedAt ? `${tr('Synced', 'Synchro')} ${mIdxSyncText(ix.syncedAt)}` : tr('Not synced', 'Non synchronisé');
+      const rebTxt = ix.rebalance?.watched
+        ? (ix.rebalance.eventsCount > 0 ? tr(`${ix.rebalance.eventsCount} reb.`, `${ix.rebalance.eventsCount} reb.`) : tr('Watched', 'Suivi'))
+        : '';
+      const subLine = `${b.label} · ${ix.activeSource?.label || '—'} · ${syncTxt}${rebTxt ? ` · ${rebTxt}` : ''}`;
+      return `<button type="button" class="mrow" data-m-idx-open="${esc(ix.key)}">
+        <span class="mt">${esc(ix.label)}<small>${esc(subLine)}</small></span>${chev}
+      </button>`;
+    }).join('')}</div>` : ''}
+    <div class="btn-row" style="margin-top:10px">
+      <button type="button" class="btn block" data-m-idx-list-refresh ${local.indicesBusy ? 'disabled' : ''}>${esc(t('refresh'))}</button>
+    </div>`;
+}
+
+function indexDetailSheet() {
+  if (local.idxLoading && !local.idxDetail) {
+    return `<button type="button" class="m-idx-back" data-m-idx-back>← ${esc(tr('All indices', 'Tous les indices'))}</button>
+      <h3>${esc(tr('Loading index…', 'Chargement de l’indice…'))}</h3>
+      <p class="note">${esc(t('loading'))}</p>`;
+  }
+  const d = local.idxDetail;
+  if (!d) {
+    return `<button type="button" class="m-idx-back" data-m-idx-back>← ${esc(tr('All indices', 'Tous les indices'))}</button>
+      <p class="errmsg">${esc(local.idxErr || tr('Index unavailable.', 'Indice indisponible.'))}</p>`;
+  }
+  const src = d.source || {};
+  const b = mIdxSourceBadge(src.usedKind);
+  const reb = d.rebalance || {};
+  const cur = mBuildIdxCur(d.composition);
+  const busy = local.idxSyncing || local.idxWatchBusy ? 'disabled' : '';
+  const errTxt = local.idxErr || d.syncError;
+  const rd = local.idxRebDetail;
+
+  const donutsHtml = cur
+    ? `<h3 class="sub-h">${esc(tr('Composition', 'Composition'))}</h3>
+      <div id="m-idx-donuts">${lensDonutsHtml({
+        cur,
+        tgt: null,
+        withTarget: false,
+        expanded: local.idxOpen,
+        filter: local.idxFilter,
+        searchOpen: local.idxSearchOpen,
+        geoMode: local.idxGeo,
+        fmt: { pct },
+        logos: local.idxLogos,
+        prefix: M_IDX_PREFIX,
+        group: M_IDX_GROUP,
+        shareLabel: tr('of index', 'de l’indice'),
+      })}</div>`
+    : `<p class="note" style="margin-top:10px">${esc(tr('No composition cached yet. Tap "Synchronize" above to fetch holdings.', 'Aucune composition en cache. Touchez « Synchroniser » ci-dessus.'))}</p>`;
+
+  const evHtml = (reb.events || []).length
+    ? `<div class="m-idx-ev-list">${reb.events.map((e) => {
+        const active = local.idxRebDate === e.after;
+        return `<button type="button" class="m-idx-ev${active ? ' on' : ''}" data-m-idx-reb-date="${esc(e.after)}">
+          <b>${esc(e.kind === 'rebalancement' ? t('rebalancesKindRebal') : t('rebalancesKindMinor'))} · ${esc(dayText(e.after))}</b>
+          <small>${esc(tr(`${e.entries} in, ${e.exits} out · turnover ${pct(e.turnoverPct, 1)}`, `${e.entries} entrées, ${e.exits} sorties · rotation ${pct(e.turnoverPct, 1)}`))}</small>
+        </button>`;
+      }).join('')}</div>`
+    : '';
+
+  const rdHtml = local.idxRebLoading
+    ? `<p class="note">${esc(t('loading'))}</p>`
+    : rd
+      ? `<div class="bank" style="margin-top:8px">
+          <div class="srow first"><span>${esc(tr('Compared', 'Comparaison'))}</span><b>${esc(dayText(rd.before.date))} → ${esc(dayText(rd.after.date))}</b></div>
+          <div class="srow"><span>${esc(t('rebalancesCompanies'))}</span><b>${rd.before.count} → ${rd.after.count}</b></div>
+          <div class="srow"><span>${esc(t('rebalancesEntries'))} / ${esc(t('rebalancesExits'))}</span><b>+${rd.entries.length} / −${rd.exits.length}</b></div>
+          <div class="srow"><span>${esc(t('rebalancesTurnover'))}</span><b>${pct(rd.turnoverPct, 1)}</b></div>
+          ${rd.entries.length ? `<p class="note" style="margin-top:6px"><b>${esc(t('rebalancesEntries'))} :</b> ${esc(rd.entries.slice(0, 8).map((x) => `${x.company} (${pct(x.afterPct, 2)})`).join(', '))}${rd.entries.length > 8 ? '…' : ''}</p>` : ''}
+          ${rd.exits.length ? `<p class="note" style="margin-top:4px"><b>${esc(t('rebalancesExits'))} :</b> ${esc(rd.exits.slice(0, 8).map((x) => `${x.company} (${pct(x.beforePct, 2)})`).join(', '))}${rd.exits.length > 8 ? '…' : ''}</p>` : ''}
+        </div>`
+      : '';
+
+  return `<button type="button" class="m-idx-back" data-m-idx-back>← ${esc(tr('All indices', 'Tous les indices'))}</button>
+    <h3>${esc(d.label)} <span class="m-idx-pill ${b.cls}">${esc(b.label)}</span></h3>
+    ${d.etfs ? `<div class="sub">${esc(d.etfs)}</div>` : ''}
+    ${local.idxMsg ? `<p class="okmsg">${esc(local.idxMsg)}</p>` : ''}
+    ${errTxt ? `<p class="errmsg">${esc(errTxt)}</p>` : ''}
+    <div class="bank">
+      <div class="srow first"><span>${esc(tr('Source used', 'Source utilisée'))}</span><b style="text-align:right;max-width:65%">${esc(src.usedLabel || '—')}</b></div>
+      <div class="srow"><span>${esc(tr('Last sync', 'Dernière synchro'))}</span><b>${esc(mIdxSyncText(src.syncedAt))}</b></div>
+      <div class="srow"><span>${esc(tr('Companies', 'Sociétés'))}</span><b>${d.composition?.count ? Number(d.composition.count).toLocaleString(locale()) : '—'}</b></div>
+      <div class="srow"><span>${esc(tr('Rebalances', 'Rebalancements'))}</span><b>${reb.watched ? esc(mIdxCadenceLabel(reb.cadence)) : esc(tr('Not watched', 'Non suivi'))}</b></div>
+      ${src.usedUrl ? `<div class="srow"><span>${esc(tr('Source file', 'Lien source'))}</span><a href="${esc(src.usedUrl)}" target="_blank" rel="noopener noreferrer">${esc(tr('Open ↗', 'Ouvrir ↗'))}</a></div>` : ''}
+    </div>
+    <div class="btn-row" style="margin-top:8px">
+      <button type="button" class="btn primary" data-m-idx-sync ${busy}>${esc(local.idxSyncing ? tr('Syncing…', 'Synchro…') : tr('↻ Synchronize', '↻ Synchroniser'))}</button>
+      ${reb.canWatch ? `<button type="button" class="btn" data-m-idx-watch ${busy}>${esc(reb.watched ? t('rebalancesRemove') : t('rebalancesAddBtn'))}</button>` : ''}
+    </div>
+    ${donutsHtml}
+    <h3 class="sub-h">${esc(tr('Rebalance history', 'Rebalancements'))}</h3>
+    <p class="note">${esc(
+      !reb.canWatch
+        ? tr('Updated from monthly manager reports.', 'Mis à jour depuis les rapports mensuels du gérant.')
+        : !reb.watched
+          ? tr('Enable tracking above to detect constituent entries, exits, and turnover.', 'Activez le suivi ci-dessus pour détecter les entrées, sorties et rotations.')
+          : !reb.latest
+            ? t('rebalancesPending')
+            : !(reb.events || []).length
+              ? t('rebalancesNoEvents', { since: dayText(reb.since), count: reb.latest.count, date: dayText(reb.latest.date) })
+              : t('rebalancesEventsCount', { since: dayText(reb.since), count: reb.events.length }),
+    )}</p>
+    ${evHtml}
+    ${rdHtml}`;
+}
+
+onSheetRender((el) => {
+  if (el.querySelector('#m-idx-donuts')) {
+    drawLensDonuts(M_IDX_GROUP);
+  }
+});
+
 const SHEETS = {
   security: securitySheet, profiles: profilesSheet, bank: bankSheet, push: pushSheet, report: reportSheet,
-  thresholds: thresholdsSheet, accounts: accountsSheet, widget: widgetSheet, mcp: mcpSheet, updates: updatesSheet,
+  thresholds: thresholdsSheet, accounts: accountsSheet, widget: widgetSheet, mcp: mcpSheet, indices: indicesSheet, updates: updatesSheet,
 };
 
 document.addEventListener('click', (e) => {
@@ -1023,8 +1245,115 @@ document.addEventListener('click', (e) => {
       local.totpRecovery = null;
       loadAuth();
     }
+    if (el.dataset.rgOpen === 'indices') {
+      loadMobileIndices();
+    }
     if (el.dataset.rgOpen === 'profiles') local.profilesErr = '';
     return openSheet(SHEETS[el.dataset.rgOpen]);
+  }
+  // Index Data & per-index detail sheet actions
+  if (el.dataset.mIdxOpen) return openMobileIndexDetail(el.dataset.mIdxOpen);
+  if (el.hasAttribute('data-m-idx-back')) {
+    local.idxKey = null;
+    loadMobileIndices();
+    return openSheet(indicesSheet);
+  }
+  if (el.hasAttribute('data-m-idx-list-refresh')) return loadMobileIndices();
+  if (el.hasAttribute('data-m-idx-sync') && local.idxKey && !local.idxSyncing) {
+    const k = local.idxKey;
+    local.idxSyncing = true;
+    local.idxErr = '';
+    local.idxMsg = '';
+    refreshSheet();
+    api(`/api/indices/${encodeURIComponent(k)}/sync`, {})
+      .then((updated) => {
+        if (local.idxKey !== k) return;
+        local.idxDetail = updated;
+        if (updated.syncError) local.idxErr = updated.syncError;
+        else local.idxMsg = tr(`Synced from ${updated.source?.usedLabel || 'source'}.`, `Synchronisé depuis ${updated.source?.usedLabel || 'la source'}.`);
+      })
+      .catch((err) => { local.idxErr = err.message; })
+      .finally(() => {
+        if (local.idxKey === k) {
+          local.idxSyncing = false;
+          refreshSheet();
+        }
+      });
+    return;
+  }
+  if (el.hasAttribute('data-m-idx-watch') && local.idxDetail && !local.idxWatchBusy) {
+    const d = local.idxDetail;
+    if (d.rebalance?.watched && !confirmTap(el, tr('Confirm stop', 'Confirmer'))) return;
+    local.idxWatchBusy = true;
+    local.idxErr = '';
+    local.idxMsg = '';
+    refreshSheet();
+    api('/api/rebalances', d.rebalance?.watched ? { op: 'remove', key: d.key } : { op: 'add', key: d.key })
+      .then(() => api(`/api/indices/${encodeURIComponent(d.key)}?cached=1`))
+      .then((refreshed) => {
+        local.idxDetail = refreshed;
+        local.idxRebDate = null;
+        local.idxRebDetail = null;
+        local.idxMsg = refreshed.rebalance?.watched
+          ? tr('Rebalance tracking enabled.', 'Suivi des rebalancements activé.')
+          : tr('Rebalance tracking disabled.', 'Suivi des rebalancements désactivé.');
+      })
+      .catch((err) => { local.idxErr = err.message; })
+      .finally(() => {
+        local.idxWatchBusy = false;
+        refreshSheet();
+      });
+    return;
+  }
+  if (el.dataset.mIdxRebDate && local.idxDetail) {
+    const date = el.dataset.mIdxRebDate;
+    local.idxRebDate = date;
+    local.idxRebLoading = true;
+    local.idxRebDetail = null;
+    refreshSheet();
+    api(`/api/rebalances/detail?${new URLSearchParams({ indice: local.idxDetail.key, date })}`)
+      .then((rd) => { local.idxRebDetail = rd; })
+      .catch(() => { local.idxRebDetail = null; })
+      .finally(() => {
+        local.idxRebLoading = false;
+        refreshSheet();
+      });
+    return;
+  }
+  if (el.closest?.('#m-idx-donuts')) {
+    const cur = mBuildIdxCur(local.idxDetail?.composition);
+    if (!cur) return;
+    if (el.hasAttribute('data-lens-search-toggle')) {
+      const wrap = $(`#${M_IDX_PREFIX}-search-wrap`);
+      const input = $(`#${M_IDX_PREFIX}-filter-query`);
+      const wasOpen = local.idxSearchOpen || !!(local.idxFilter.query || '');
+      local.idxSearchOpen = !wasOpen;
+      if (wrap) wrap.hidden = !local.idxSearchOpen;
+      el.setAttribute('aria-expanded', String(local.idxSearchOpen));
+      if (local.idxSearchOpen) input?.focus();
+      else if (local.idxFilter.query) {
+        local.idxFilter.query = '';
+        if (input) input.value = '';
+        updateLensCompanyCard({ cur, tgt: null, withTarget: false, expanded: local.idxOpen, filter: local.idxFilter, fmt: { pct }, logos: local.idxLogos, prefix: M_IDX_PREFIX, group: M_IDX_GROUP, shareLabel: tr('of index', 'de l’indice') });
+      }
+      return;
+    }
+    if (el.hasAttribute('data-lens-search-clear')) {
+      const input = $(`#${M_IDX_PREFIX}-filter-query`);
+      local.idxFilter.query = '';
+      if (input) input.value = '';
+      updateLensCompanyCard({ cur, tgt: null, withTarget: false, expanded: local.idxOpen, filter: local.idxFilter, fmt: { pct }, logos: local.idxLogos, prefix: M_IDX_PREFIX, group: M_IDX_GROUP, shareLabel: tr('of index', 'de l’indice') });
+      input?.focus();
+      return;
+    }
+    if (el.dataset.lensGeo) {
+      local.idxGeo = el.dataset.lensGeo === 'zone' ? 'zone' : 'country';
+      return refreshSheet();
+    }
+    if (el.dataset.lensMore) {
+      local.idxOpen[el.dataset.lensMore] = Number(el.dataset.lensLevel) || 0;
+      return refreshSheet();
+    }
   }
   // Security actions
   if (el.hasAttribute('data-auth-enable')) {
@@ -1441,5 +1770,30 @@ document.addEventListener('change', (e) => {
     const f = el.dataset.accountField;
     updateAccount(f, f === 'perfHeldOnly' ? el.checked : f === 'contributions' || f === 'fee' ? num(el.value) : el.value || null);
     if (f === 'kind' || f === 'opened' || f === 'logo' || f === 'broker') refreshSheet();
+    return;
   }
+  if (el.dataset?.lensFilter && el.dataset.lensFilter !== 'query' && el.closest?.('#m-idx-donuts')) {
+    local.idxFilter[el.dataset.lensFilter] = el.value;
+    refreshSheet();
+  }
+});
+
+document.addEventListener('input', (e) => {
+  if (e.target.dataset?.lensFilter !== 'query' || !e.target.closest?.('#m-idx-donuts')) return;
+  const cur = mBuildIdxCur(local.idxDetail?.composition);
+  if (!cur) return;
+  local.idxFilter.query = e.target.value;
+  local.idxSearchOpen = true;
+  updateLensCompanyCard({
+    cur,
+    tgt: null,
+    withTarget: false,
+    expanded: local.idxOpen,
+    filter: local.idxFilter,
+    fmt: { pct },
+    logos: local.idxLogos,
+    prefix: M_IDX_PREFIX,
+    group: M_IDX_GROUP,
+    shareLabel: tr('of index', 'de l’indice'),
+  });
 });
