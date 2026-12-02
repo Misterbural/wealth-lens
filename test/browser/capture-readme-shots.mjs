@@ -168,7 +168,51 @@ const demo = buildEnglishDemo();
 const prevPeople = process.env.PATRIMOINE_PEOPLE;
 delete process.env.PATRIMOINE_PEOPLE;
 
-const server = createAppServer({ patrimoineDb: dbPath, dataDir: dir, fetchQuotes: demoQuotes(demo.quotes), updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } } });
+const DEMO_WORLD_HOLDINGS = [
+  { name: 'NVIDIA CORP', ticker: 'NVDA', weight: 10.5, country: 'United States', sector: 'Information Technology' },
+  { name: 'APPLE INC', ticker: 'AAPL', weight: 9.8, country: 'United States', sector: 'Information Technology' },
+  { name: 'MICROSOFT CORP', ticker: 'MSFT', weight: 9.0, country: 'United States', sector: 'Information Technology' },
+  { name: 'AMAZON COM INC', ticker: 'AMZN', weight: 6.4, country: 'United States', sector: 'Consumer Discretionary' },
+  { name: 'ALPHABET INC', ticker: 'GOOGL', weight: 5.8, country: 'United States', sector: 'Communication Services' },
+  { name: 'META PLATFORMS INC', ticker: 'META', weight: 4.8, country: 'United States', sector: 'Communication Services' },
+  { name: 'BROADCOM INC', ticker: 'AVGO', weight: 4.1, country: 'United States', sector: 'Information Technology' },
+  { name: 'ELI LILLY & CO', ticker: 'LLY', weight: 3.6, country: 'United States', sector: 'Health Care' },
+  { name: 'JPMORGAN CHASE & CO', ticker: 'JPM', weight: 3.5, country: 'United States', sector: 'Financials' },
+  { name: 'VISA INC', ticker: 'V', weight: 3.1, country: 'United States', sector: 'Financials' },
+  { name: 'UNITEDHEALTH GROUP', ticker: 'UNH', weight: 2.9, country: 'United States', sector: 'Health Care' },
+  { name: 'EXXON MOBIL CORP', ticker: 'XOM', weight: 2.5, country: 'United States', sector: 'Energy' },
+  { name: 'ASML HOLDING NV', ticker: 'ASML', weight: 6.4, country: 'Netherlands', sector: 'Information Technology' },
+  { name: 'SAP SE', ticker: 'SAP', weight: 5.5, country: 'Germany', sector: 'Information Technology' },
+  { name: 'NOVO NORDISK A/S', ticker: 'NOVO B', weight: 5.2, country: 'Denmark', sector: 'Health Care' },
+  { name: 'NESTLE SA', ticker: 'NESN', weight: 4.8, country: 'Switzerland', sector: 'Consumer Staples' },
+  { name: 'TOYOTA MOTOR CORP', ticker: '7203', weight: 4.5, country: 'Japan', sector: 'Consumer Discretionary' },
+  { name: 'LVMH MOET HENNESSY', ticker: 'MC', weight: 4.1, country: 'France', sector: 'Consumer Discretionary' },
+  { name: 'ASTRAZENECA PLC', ticker: 'AZN', weight: 3.5, country: 'United Kingdom', sector: 'Health Care' },
+];
+const DEMO_SP500_HOLDINGS = [
+  { name: 'NVIDIA CORPORATION', ticker: 'NVDA', weight: 14.2, country: 'United States', sector: 'Information Technology' },
+  { name: 'APPLE INC.', ticker: 'AAPL', weight: 13.4, country: 'United States', sector: 'Information Technology' },
+  { name: 'MICROSOFT CORPORATION', ticker: 'MSFT', weight: 12.1, country: 'United States', sector: 'Information Technology' },
+  { name: 'AMAZON COM INC', ticker: 'AMZN', weight: 8.8, country: 'United States', sector: 'Consumer Discretionary' },
+  { name: 'ALPHABET INC', ticker: 'GOOGL', weight: 7.9, country: 'United States', sector: 'Communication Services' },
+  { name: 'META PLATFORMS INC', ticker: 'META', weight: 6.5, country: 'United States', sector: 'Communication Services' },
+  { name: 'BROADCOM INC', ticker: 'AVGO', weight: 5.6, country: 'United States', sector: 'Information Technology' },
+  { name: 'BERKSHIRE HATHAWAY INC', ticker: 'BRK.B', weight: 5.4, country: 'United States', sector: 'Financials' },
+  { name: 'ELI LILLY & CO', ticker: 'LLY', weight: 4.9, country: 'United States', sector: 'Health Care' },
+  { name: 'JPMORGAN CHASE & CO', ticker: 'JPM', weight: 4.8, country: 'United States', sector: 'Financials' },
+  { name: 'VISA INC', ticker: 'V', weight: 4.2, country: 'United States', sector: 'Financials' },
+  { name: 'COSTCO WHOLESALE CORP', ticker: 'COST', weight: 4.1, country: 'United States', sector: 'Consumer Staples' },
+  { name: 'UNITEDHEALTH GROUP', ticker: 'UNH', weight: 4.2, country: 'United States', sector: 'Health Care' },
+  { name: 'EXXON MOBIL CORP', ticker: 'XOM', weight: 3.9, country: 'United States', sector: 'Energy' },
+];
+
+const server = createAppServer({
+  patrimoineDb: dbPath,
+  dataDir: dir,
+  fetchQuotes: demoQuotes(demo.quotes),
+  rebalanceFetchRaw: async (spec) => (/IVV|S&P 500|239726/i.test(`${spec?.label || ''} ${spec?.url || ''}`) ? DEMO_SP500_HOLDINGS : DEMO_WORLD_HOLDINGS),
+  updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } },
+});
 let browser;
 
 try {
@@ -247,6 +291,17 @@ try {
     await settle(page, 700);
     await page.screenshot({ path: path.join(OUT_DIR, 'desktop-backtest.png') });
     console.log('✓ desktop-backtest.png');
+
+    // Settings > Index Data > Two-Index Comparator (MSCI World vs S&P 500)
+    await fetch(`${base}/api/indices/msci_world/sync`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    await page.setViewportSize({ width: 1440, height: 1040 });
+    await page.click('#tabs [data-group="reglages"]');
+    await page.waitForSelector('#idx-open-compare', { state: 'visible', timeout: 10000 });
+    await page.click('#idx-open-compare');
+    await page.waitForSelector('#idx-cmp-tbody tr', { state: 'visible', timeout: 10000 });
+    await settle(page, 500);
+    await page.screenshot({ path: path.join(OUT_DIR, 'desktop-index-compare.png') });
+    console.log('✓ desktop-index-compare.png');
 
     await ctx.close();
   }

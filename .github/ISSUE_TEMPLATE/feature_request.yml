@@ -1,0 +1,42 @@
+name: Feature Request
+description: Suggest a new feature or improvement for Wealth Lens
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Area
+      options:
+        - Desktop Web UI (/)
+        - Mobile Web / PWA (/app)
+        - Indices, Look-Through, Rebalances & Backtest
+        - Budget & Open Banking (Enable Banking)
+        - Security, Auth & Self-Hosting
+        - AI Access (MCP)
+        - Android / iOS Native App
+        - Documentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What problem does this solve for self-hosted users?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How would you expect this to work?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or extra context
+      description: Screenshots, links, or related tools (optional).

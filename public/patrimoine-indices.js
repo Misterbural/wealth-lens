@@ -34,6 +34,10 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     rebDetail: null,
     rebLoading: false,
     rebTab: 'entries',
+    fundDate: null,
+    fundDetail: null,
+    fundLoading: false,
+    fundTab: 'entries',
     cmpOpen: false,
     cmpA: 'msci_world',
     cmpB: 'sp500',
@@ -179,7 +183,11 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
                 : tr('Watched', 'Suivi'),
             )}</span>`
           : ix.kind === 'active'
-            ? `<span class="idx-watch-pill muted">${esc(tr('Monthly report', 'Rapport mensuel'))}</span>`
+            ? `<span class="idx-watch-pill muted">${esc(
+                ix.reportsCount > 0
+                  ? tr(`${ix.reportsCount} report${ix.reportsCount > 1 ? 's' : ''}`, `${ix.reportsCount} rapport${ix.reportsCount > 1 ? 's' : ''}`)
+                  : tr('Monthly report', 'Rapport mensuel'),
+              )}</span>`
             : '';
         const countTxt = ix.count ? `${Number(ix.count).toLocaleString(locale())} ${tr('companies', 'sociétés')}` : tr('Click to sync', 'Cliquer pour charger');
         const syncTxt = ix.syncedAt
@@ -245,6 +253,22 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     }
   }
 
+  async function selectFundReport(key, date, redraw = true) {
+    local.fundDate = date;
+    local.fundDetail = null;
+    local.fundLoading = true;
+    if (redraw) renderDetail();
+    try {
+      const qs = date ? `?${new URLSearchParams({ date })}` : '';
+      local.fundDetail = await api(`/api/indices/${encodeURIComponent(key)}/history${qs}`);
+    } catch {
+      local.fundDetail = null;
+    } finally {
+      local.fundLoading = false;
+      if (redraw) renderDetail();
+    }
+  }
+
   async function openIndex(key, { push = true } = {}) {
     const k = String(key || '').trim();
     if (!k) return closeIndex({ push });
@@ -260,6 +284,9 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     local.rebDate = null;
     local.rebDetail = null;
     local.rebTab = 'entries';
+    local.fundDate = null;
+    local.fundDetail = null;
+    local.fundTab = 'entries';
 
     const panel = settingsPanel();
     if (panel) panel.classList.add('idx-detail-open');
@@ -280,6 +307,10 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
       if (latestEv) {
         await selectRebalanceEvent(k, latestEv.after, false);
       }
+      const latestFundRep = detail.kind === 'active' ? (detail.fundHistory?.reports || []).find((r) => !r.first) : null;
+      if (latestFundRep) {
+        await selectFundReport(k, latestFundRep.asOf, false);
+      }
     } catch (e) {
       if (local.activeKey !== k || local.cmpOpen) return;
       local.detailError = e.message;
@@ -298,6 +329,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     local.cmpOpen = false;
     local.detail = null;
     local.cmpData = null;
+    local.fundDetail = null;
     local.detailError = '';
     local.detailMessage = '';
     local.cmpError = '';
@@ -333,6 +365,8 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
       }
       const latestEv = updated.rebalance?.events?.[0];
       if (latestEv) await selectRebalanceEvent(k, latestEv.after, false);
+      const latestFundRep = updated.kind === 'active' ? (updated.fundHistory?.reports || []).find((r) => !r.first) : null;
+      if (latestFundRep) await selectFundReport(k, latestFundRep.asOf, false);
       onRebalancesChanged();
     } catch (e) {
       local.detailError = e.message;
@@ -575,7 +609,114 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
       })
       .join('');
 
-    // Rebalance section
+    function renderFundHistoryDiffHtml() {
+      if (local.fundLoading) return `<p class="muted small" style="margin-top:12px">${esc(t('loading'))}</p>`;
+      const fd = local.fundDetail;
+      if (!fd) return '';
+      const tab = local.fundTab;
+      const tabs = [
+        ['entries', `${t('rebalancesEntries')} (${(fd.entries || []).length})`],
+        ['exits', `${t('rebalancesExits')} (${(fd.exits || []).length})`],
+        ['top', `Top 10 (${(fd.topChanges || []).length})`],
+        ['country', `${tr('Countries', 'Pays')} (${(fd.byCountry || []).length})`],
+        ['sector', `${tr('Sectors', 'Secteurs')} (${(fd.bySector || []).length})`],
+      ];
+
+      let bodyHtml = '';
+      if (tab === 'entries' || tab === 'exits') {
+        const list = tab === 'entries' ? fd.entries || [] : fd.exits || [];
+        bodyHtml = !list.length
+          ? `<p class="muted small">${esc(t('none'))}</p>`
+          : `<div class="table-wrap"><table class="idx-cmp-table">
+              <thead><tr>
+                <th>${esc(tr('Company', 'Société'))}</th>
+                <th>${esc(tr('Country', 'Pays'))}</th>
+                <th>${esc(tr('Sector', 'Secteur'))}</th>
+                <th class="num">${esc(tr('Published weight', 'Poids publié'))}</th>
+              </tr></thead>
+              <tbody>${list.map((x) => `<tr>
+                <td class="idx-cmp-name">${esc(x.company)}</td>
+                <td class="muted small">${esc(x.country ? labelCountry(x.country) : '—')}</td>
+                <td class="muted small">${esc(x.sector ? labelSector(x.sector) : '—')}</td>
+                <td class="num">${x.weight != null ? esc(pct(x.weight, 2)) : `<span class="muted small">${esc(tr('Outside Top 10', 'Hors top 10'))}</span>`}</td>
+              </tr>`).join('')}</tbody>
+            </table></div>`;
+      } else if (tab === 'top') {
+        const list = fd.topChanges || [];
+        bodyHtml = !list.length
+          ? `<p class="muted small">${esc(t('none'))}</p>`
+          : `<div class="table-wrap"><table class="idx-cmp-table">
+              <thead><tr>
+                <th>${esc(tr('Company', 'Société'))}</th>
+                <th class="num">${esc(fmtDate(fd.before.asOf, true))}</th>
+                <th class="num">${esc(fmtDate(fd.after.asOf, true))}</th>
+                <th class="num">${esc(tr('Change', 'Écart'))}</th>
+              </tr></thead>
+              <tbody>${list.map((x) => {
+                const badgeTxt = x.beforePct == null
+                  ? (x.inBefore ? tr('Entered Top 10', 'Entre top 10') : tr('New position', 'Nouvelle ligne'))
+                  : x.afterPct == null
+                    ? (x.inAfter ? tr('Left Top 10', 'Sort top 10') : tr('Exited fund', 'Sortie fonds'))
+                    : null;
+                const dCls = x.diffPct == null ? 'muted' : x.diffPct > 0.005 ? 'pos' : x.diffPct < -0.005 ? 'neg' : 'muted';
+                return `<tr>
+                  <td><div class="idx-cmp-name">${esc(x.company)}</div>${x.country || x.sector ? `<div class="muted small">${esc([x.country ? labelCountry(x.country) : '', x.sector ? labelSector(x.sector) : ''].filter(Boolean).join(' · '))}</div>` : ''}</td>
+                  <td class="num">${x.beforePct != null ? esc(pct(x.beforePct, 2)) : '—'}</td>
+                  <td class="num">${x.afterPct != null ? esc(pct(x.afterPct, 2)) : '—'}</td>
+                  <td class="num ${dCls}">${badgeTxt ? `<span class="reb-badge ${x.afterPct != null ? 'new' : 'gone'}">${esc(badgeTxt)}</span>` : esc(pts(x.diffPct, 2))}</td>
+                </tr>`;
+              }).join('')}</tbody>
+            </table></div>`;
+      } else {
+        const list = tab === 'country' ? fd.byCountry || [] : fd.bySector || [];
+        bodyHtml = !list.length
+          ? `<p class="muted small">${esc(t('none'))}</p>`
+          : `<div class="table-wrap"><table class="idx-cmp-table">
+              <thead><tr>
+                <th>${esc(tab === 'country' ? tr('Country (published)', 'Pays (publié)') : tr('Sector (estimated)', 'Secteur (estimé)'))}</th>
+                <th class="num">${esc(fmtDate(fd.before.asOf, true))}</th>
+                <th class="num">${esc(fmtDate(fd.after.asOf, true))}</th>
+                <th class="num">${esc(tr('Change', 'Écart'))}</th>
+              </tr></thead>
+              <tbody>${list.map((x) => {
+                const dCls = x.diffPct > 0.05 ? 'pos' : x.diffPct < -0.05 ? 'neg' : 'muted';
+                return `<tr>
+                  <td class="idx-cmp-name">${esc(tab === 'country' ? labelCountry(x.label) : labelSector(x.label))}</td>
+                  <td class="num">${esc(pct(x.beforePct, 1))}</td>
+                  <td class="num">${esc(pct(x.afterPct, 1))}</td>
+                  <td class="num ${dCls}">${esc(pts(x.diffPct, 1))}</td>
+                </tr>`;
+              }).join('')}</tbody>
+            </table></div>`;
+      }
+
+      const invBefore = fd.before.investedPct != null ? pct(fd.before.investedPct, 1) : '—';
+      const invAfter = fd.after.investedPct != null ? pct(fd.after.investedPct, 1) : '—';
+      const invDiff = fd.before.investedPct != null && fd.after.investedPct != null ? pts(fd.after.investedPct - fd.before.investedPct, 1) : '';
+
+      return `<div class="idx-reb-detail">
+        <div class="idx-reb-detail-head">
+          <h3>${esc(`${fmtDate(fd.before.asOf, true)} → ${fmtDate(fd.after.asOf, true)}`)}</h3>
+          ${fd.after.url ? `<a class="idx-src-link" href="${esc(fd.after.url)}" target="_blank" rel="noopener noreferrer">${esc(tr('Open official monthly PDF ↗', 'Ouvrir le PDF mensuel officiel ↗'))}</a>` : ''}
+        </div>
+        <div class="kpis compact-kpis">
+          <div class="kpi"><div class="label">${esc(t('rebalancesCompanies'))}</div><div class="value">${fd.before.count} → ${fd.after.count}</div><div class="sub">${esc(tr(`${fd.kept} kept`, `${fd.kept} conservées`))}</div></div>
+          <div class="kpi"><div class="label">${esc(t('rebalancesEntries'))}</div><div class="value pos">+${(fd.entries || []).length}</div></div>
+          <div class="kpi"><div class="label">${esc(t('rebalancesExits'))}</div><div class="value neg">−${(fd.exits || []).length}</div></div>
+          <div class="kpi"><div class="label">${esc(tr('Invested equity', 'Taux investi'))}</div><div class="value idx-kpi-sm">${esc(`${invBefore} → ${invAfter}`)}</div>${invDiff ? `<div class="sub">${esc(invDiff)}</div>` : ''}</div>
+        </div>
+        <div class="reb-tabs tabs">
+          ${tabs.map(([id, lbl]) => `<button type="button" data-idx-fundtab="${id}" aria-selected="${tab === id}">${esc(lbl)}</button>`).join('')}
+        </div>
+        ${bodyHtml}
+      </div>`;
+    }
+
+    // Rebalance vs Active Fund monthly history section
+    const fh = d.fundHistory || null;
+    const fhReports = fh?.reports || [];
+    const isActiveFund = d.kind === 'active';
+
     const rebStatusText = !reb.canWatch
       ? tr('Active funds are updated from monthly manager reports rather than index rebalance snapshots.', 'Les fonds actifs sont mis à jour depuis les rapports mensuels du gérant.')
       : !reb.watched
@@ -599,6 +740,59 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
         </button></li>`;
       })
       .join('');
+
+    const fundReportsListHtml = fhReports
+      .map((r) => {
+        const inv = r.investedPct != null ? ` · ${tr('invested', 'investi')} ${pct(r.investedPct, 1)}` : '';
+        if (r.first) {
+          return `<li class="reb-ev-btn" aria-current="false" style="cursor:default;opacity:0.8">
+            <span><span class="reb-kind minor">${esc(tr('Initial report', 'Premier rapport'))}</span> · ${esc(fmtDate(r.asOf, true))}</span>
+            <span class="muted small">${esc(`${r.count} ${tr('companies', 'sociétés')}${inv}`)}</span>
+          </li>`;
+        }
+        const active = local.fundDate === r.asOf;
+        const mv = tr(`${r.entries} added, ${r.exits} removed`, `${r.entries} entrée${r.entries > 1 ? 's' : ''}, ${r.exits} sortie${r.exits > 1 ? 's' : ''}`);
+        return `<li><button type="button" class="reb-ev-btn" data-idx-fund-date="${esc(r.asOf)}" aria-current="${active}">
+          <span><span class="reb-kind">${esc(tr('Monthly report', 'Rapport mensuel'))}</span> · ${esc(fmtDate(r.asOf, true))}</span>
+          <span class="muted small">${esc(`${mv} · ${r.count} ${tr('companies', 'sociétés')}${inv}`)}</span>
+        </button></li>`;
+      })
+      .join('');
+
+    const bottomCardHtml = isActiveFund
+      ? `<div class="card" id="idx-fund-history-card">
+          <div class="card-head">
+            <div>
+              <div class="reb-title-row">
+                <h2>${esc(tr('Monthly manager reports & movements', 'Historique des rapports mensuels du gérant'))}</h2>
+                <span class="reb-src-pill report">${esc(tr(`${fhReports.length} report${fhReports.length > 1 ? 's' : ''}`, `${fhReports.length} rapport${fhReports.length > 1 ? 's' : ''}`))}</span>
+              </div>
+              <p class="muted small" style="margin:6px 0 0">${esc(
+                fhReports.length >= 2
+                  ? tr(`Month-over-month entries, exits, Top 10 weights, and country/sector shifts since ${fmtDate(fh.since, true)}.`, `Entrées, sorties, variations du Top 10 et allocations pays/secteurs mois par mois depuis le ${fmtDate(fh.since, true)}.`)
+                  : fhReports.length === 1
+                    ? tr('One monthly report stored so far — month-over-month movements will appear as soon as a second report is synced.', 'Un seul rapport mensuel enregistré pour l’instant — les mouvements mois par mois apparaîtront dès le rapport suivant.')
+                    : tr('No monthly report stored yet. Click "Synchronize now" above to download the latest manager PDFs.', 'Aucun rapport mensuel enregistré. Cliquez sur « Synchroniser » ci-dessus pour importer les derniers rapports PDF.'),
+              )}</p>
+            </div>
+          </div>
+          ${fundReportsListHtml ? `<ul class="reb-ev-list">${fundReportsListHtml}</ul>` : ''}
+          ${renderFundHistoryDiffHtml()}
+        </div>`
+      : `<div class="card">
+          <div class="card-head">
+            <div>
+              <div class="reb-title-row">
+                <h2>${esc(tr('Rebalance tracking & history', 'Suivi des rebalancements'))}</h2>
+                ${reb.watched ? `<span class="reb-cadence-pill">${esc(cadenceLabel(reb.cadence))}</span>` : ''}
+              </div>
+              <p class="muted small" style="margin:6px 0 0">${esc(rebStatusText)}</p>
+            </div>
+            <button type="button" class="link-btn" id="idx-goto-rebalances">${esc(tr('Manage all rebalances →', 'Gérer tous les rebalancements →'))}</button>
+          </div>
+          ${evListHtml ? `<ul class="reb-ev-list">${evListHtml}</ul>` : ''}
+          ${renderRebalanceDiffHtml()}
+        </div>`;
 
     const alertErr = local.detailError || d.syncError;
 
@@ -637,11 +831,17 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
             <div class="value">${d.composition?.count ? Number(d.composition.count).toLocaleString(locale()) : '—'}</div>
             <div class="sub">${esc(src.estimated ? tr('Estimated (report)', 'Estimé (rapport)') : tr('Physical / official weights', 'Poids physiques / officiels'))}</div>
           </div>
-          <div class="kpi">
-            <div class="label">${esc(tr('Rebalances', 'Rebalancements'))}</div>
-            <div class="value">${reb.watched ? esc(String((reb.events || []).length)) : '—'}</div>
-            <div class="sub">${esc(reb.watched ? (reb.since ? tr(`Watched since ${fmtDate(reb.since, true)}`, `Suivi depuis le ${fmtDate(reb.since, true)}`) : tr('Baseline pending', 'Relevé initial en attente')) : tr('Not watched', 'Non suivi'))}</div>
-          </div>
+          ${isActiveFund
+            ? `<div class="kpi">
+                <div class="label">${esc(tr('Monthly reports', 'Rapports mensuels'))}</div>
+                <div class="value">${esc(String(fhReports.length))}</div>
+                <div class="sub">${esc(fh?.since ? tr(`Since ${fmtDate(fh.since, true)}`, `Depuis le ${fmtDate(fh.since, true)}`) : tr('Not downloaded yet', 'Aucun rapport'))}</div>
+              </div>`
+            : `<div class="kpi">
+                <div class="label">${esc(tr('Rebalances', 'Rebalancements'))}</div>
+                <div class="value">${reb.watched ? esc(String((reb.events || []).length)) : '—'}</div>
+                <div class="sub">${esc(reb.watched ? (reb.since ? tr(`Watched since ${fmtDate(reb.since, true)}`, `Suivi depuis le ${fmtDate(reb.since, true)}`) : tr('Baseline pending', 'Relevé initial en attente')) : tr('Not watched', 'Non suivi'))}</div>
+              </div>`}
         </div>
         ${chainHtml ? `<details class="extra idx-sources-details">
           <summary>${esc(tr(`Configured source priority (${(src.configuredSources || []).length})`, `Ordre de priorité des sources (${(src.configuredSources || []).length})`))}</summary>
@@ -649,20 +849,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
         </details>` : ''}
       </div>
       ${compSectionHtml}
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <div class="reb-title-row">
-              <h2>${esc(tr('Rebalance tracking & history', 'Suivi des rebalancements'))}</h2>
-              ${reb.watched ? `<span class="reb-cadence-pill">${esc(cadenceLabel(reb.cadence))}</span>` : ''}
-            </div>
-            <p class="muted small" style="margin:6px 0 0">${esc(rebStatusText)}</p>
-          </div>
-          <button type="button" class="link-btn" id="idx-goto-rebalances">${esc(tr('Manage all rebalances →', 'Gérer tous les rebalancements →'))}</button>
-        </div>
-        ${evListHtml ? `<ul class="reb-ev-list">${evListHtml}</ul>` : ''}
-        ${renderRebalanceDiffHtml()}
-      </div>`;
+      ${bottomCardHtml}`;
 
     if (cur) {
       local.charts = drawLensDonuts(DONUT_GROUP);
@@ -683,6 +870,15 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     for (const btn of box.querySelectorAll('[data-idx-rebtab]')) {
       btn.addEventListener('click', () => {
         local.rebTab = btn.dataset.idxRebtab;
+        renderDetail();
+      });
+    }
+    for (const btn of box.querySelectorAll('[data-idx-fund-date]')) {
+      btn.addEventListener('click', () => selectFundReport(d.key, btn.dataset.idxFundDate));
+    }
+    for (const btn of box.querySelectorAll('[data-idx-fundtab]')) {
+      btn.addEventListener('click', () => {
+        local.fundTab = btn.dataset.idxFundtab;
         renderDetail();
       });
     }
@@ -879,8 +1075,13 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
         : tab === 'sector'
           ? labelSector(r.label)
           : labelCountry(r.label);
+      const tks = Array.isArray(r.tickers)
+        ? r.tickers
+        : typeof r.tickers === 'string'
+          ? r.tickers.split(',').map((s) => s.trim()).filter(Boolean)
+          : [];
       const sub = isCompany
-        ? [r.tickers?.[0], r.country && r.country !== UNKNOWN ? labelCountry(r.country) : '', r.sector && r.sector !== UNKNOWN ? labelSector(r.sector) : '']
+        ? [tks[0], r.country && r.country !== UNKNOWN ? labelCountry(r.country) : '', r.sector && r.sector !== UNKNOWN ? labelSector(r.sector) : '']
             .filter(Boolean)
             .join(' · ')
         : '';
@@ -890,7 +1091,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
         aPct: Number(r.aPct) || 0,
         bPct: Number(r.bPct) || 0,
         diffPct: Number(r.diffPct) || 0,
-        searchText: `${display} ${sub} ${(r.tickers || []).join(' ')}`.toLowerCase(),
+        searchText: `${display} ${sub} ${tks.join(' ')}`.toLowerCase(),
       };
     });
 

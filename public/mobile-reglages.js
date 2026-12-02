@@ -35,6 +35,7 @@ const local = {
   idxKey: null, idxDetail: null, idxLoading: false, idxSyncing: false, idxWatchBusy: false,
   idxErr: '', idxMsg: '', idxLogos: null, idxOpen: {}, idxFilter: {}, idxSearchOpen: false, idxGeo: 'country',
   idxRebDate: null, idxRebDetail: null, idxRebLoading: false,
+  idxFundDate: null, idxFundDetail: null, idxFundLoading: false,
   idxCmpA: 'msci_world', idxCmpB: 'sp500', idxCmpData: null, idxCmpLoading: false, idxCmpErr: '', idxCmpTab: 'companies', idxCmpQuery: '',
 };
 
@@ -1007,6 +1008,8 @@ async function openMobileIndexDetail(key) {
   local.idxSearchOpen = false;
   local.idxRebDate = null;
   local.idxRebDetail = null;
+  local.idxFundDate = null;
+  local.idxFundDetail = null;
   openSheet(indexDetailSheet);
   try {
     const [detail, logos] = await Promise.all([
@@ -1019,6 +1022,11 @@ async function openMobileIndexDetail(key) {
     if (detail.rebalance?.events?.[0]) {
       local.idxRebDate = detail.rebalance.events[0].after;
       local.idxRebDetail = await api(`/api/rebalances/detail?${new URLSearchParams({ indice: key, date: local.idxRebDate })}`).catch(() => null);
+    }
+    const latestFundRep = detail.kind === 'active' ? (detail.fundHistory?.reports || []).find((r) => !r.first) : null;
+    if (latestFundRep) {
+      local.idxFundDate = latestFundRep.asOf;
+      local.idxFundDetail = await api(`/api/indices/${encodeURIComponent(key)}/history?${new URLSearchParams({ date: latestFundRep.asOf })}`).catch(() => null);
     }
   } catch (e) {
     local.idxErr = e.message;
@@ -1042,7 +1050,9 @@ function indicesSheet() {
       const syncTxt = ix.syncedAt ? `${tr('Synced', 'Synchro')} ${mIdxSyncText(ix.syncedAt)}` : tr('Not synced', 'Non synchronisé');
       const rebTxt = ix.rebalance?.watched
         ? (ix.rebalance.eventsCount > 0 ? tr(`${ix.rebalance.eventsCount} reb.`, `${ix.rebalance.eventsCount} reb.`) : tr('Watched', 'Suivi'))
-        : '';
+        : ix.kind === 'active' && ix.reportsCount > 0
+          ? tr(`${ix.reportsCount} rep.`, `${ix.reportsCount} rap.`)
+          : '';
       const subLine = `${b.label} · ${ix.activeSource?.label || '—'} · ${syncTxt}${rebTxt ? ` · ${rebTxt}` : ''}`;
       return `<button type="button" class="mrow" data-m-idx-open="${esc(ix.key)}">
         <span class="mt">${esc(ix.label)}<small>${esc(subLine)}</small></span>${chev}
@@ -1131,8 +1141,13 @@ function mRenderIdxCmpRows(c) {
   const rows = raw
     .map((r) => {
       const display = isCompany ? r.company : tab === 'sector' ? labelSector(r.label) : labelCountry(r.label);
+      const tks = Array.isArray(r.tickers)
+        ? r.tickers
+        : typeof r.tickers === 'string'
+          ? r.tickers.split(',').map((s) => s.trim()).filter(Boolean)
+          : [];
       const sub = isCompany
-        ? [r.tickers?.[0], r.country && r.country !== M_IDX_UNKNOWN ? labelCountry(r.country) : '', r.sector && r.sector !== M_IDX_UNKNOWN ? labelSector(r.sector) : '']
+        ? [tks[0], r.country && r.country !== M_IDX_UNKNOWN ? labelCountry(r.country) : '', r.sector && r.sector !== M_IDX_UNKNOWN ? labelSector(r.sector) : '']
             .filter(Boolean)
             .join(' · ')
         : '';
@@ -1142,7 +1157,7 @@ function mRenderIdxCmpRows(c) {
         aPct: Number(r.aPct) || 0,
         bPct: Number(r.bPct) || 0,
         diffPct: Number(r.diffPct) || 0,
-        qText: `${display} ${sub} ${(r.tickers || []).join(' ')}`.toLowerCase(),
+        qText: `${display} ${sub} ${tks.join(' ')}`.toLowerCase(),
       };
     })
     .filter((r) => (!q || r.qText.includes(q)))
@@ -1298,6 +1313,38 @@ function indexDetailSheet() {
         </div>`
       : '';
 
+  const isActiveFund = d.kind === 'active';
+  const fhReports = d.fundHistory?.reports || [];
+  const fd = local.idxFundDetail;
+  const fhListHtml = isActiveFund && fhReports.length
+    ? `<div class="m-idx-ev-list">${fhReports.map((r) => {
+        if (r.first) {
+          return `<div class="m-idx-ev" style="cursor:default;opacity:0.78"><b>${esc(tr('Initial report', 'Premier rapport'))} · ${esc(dayText(r.asOf))}</b><small>${esc(`${r.count} ${tr('companies', 'sociétés')}${r.investedPct != null ? ` · ${pct(r.investedPct, 1)}` : ''}`)}</small></div>`;
+        }
+        const active = local.idxFundDate === r.asOf;
+        return `<button type="button" class="m-idx-ev${active ? ' on' : ''}" data-m-idx-fund-date="${esc(r.asOf)}">
+          <b>${esc(tr('Monthly report', 'Rapport mensuel'))} · ${esc(dayText(r.asOf))}</b>
+          <small>${esc(tr(`${r.entries} in, ${r.exits} out · ${r.count} lines`, `${r.entries} entrées, ${r.exits} sorties · ${r.count} lignes`))}</small>
+        </button>`;
+      }).join('')}</div>`
+    : '';
+  const fhDetailHtml = !isActiveFund
+    ? ''
+    : local.idxFundLoading
+      ? `<p class="note">${esc(t('loading'))}</p>`
+      : fd
+        ? `<div class="bank" id="m-idx-fund-diff" style="margin-top:8px">
+            <div class="srow first"><span>${esc(tr('Compared', 'Comparaison'))}</span><b>${esc(dayText(fd.before.asOf))} → ${esc(dayText(fd.after.asOf))}</b></div>
+            <div class="srow"><span>${esc(t('rebalancesCompanies'))}</span><b>${fd.before.count} → ${fd.after.count}</b></div>
+            <div class="srow"><span>${esc(t('rebalancesEntries'))} / ${esc(t('rebalancesExits'))}</span><b>+${(fd.entries || []).length} / −${(fd.exits || []).length}</b></div>
+            ${fd.before.investedPct != null && fd.after.investedPct != null ? `<div class="srow"><span>${esc(tr('Invested', 'Taux investi'))}</span><b>${esc(`${pct(fd.before.investedPct, 1)} → ${pct(fd.after.investedPct, 1)}`)}</b></div>` : ''}
+            ${fd.after.url ? `<div class="srow"><span>${esc(tr('Official PDF', 'PDF officiel'))}</span><a href="${esc(fd.after.url)}" target="_blank" rel="noopener noreferrer">${esc(tr('Open ↗', 'Ouvrir ↗'))}</a></div>` : ''}
+            ${(fd.entries || []).length ? `<p class="note" style="margin-top:6px"><b>${esc(t('rebalancesEntries'))} :</b> ${esc(fd.entries.slice(0, 8).map((x) => (x.weight != null ? `${x.company} (${pct(x.weight, 2)})` : x.company)).join(', '))}${fd.entries.length > 8 ? '…' : ''}</p>` : ''}
+            ${(fd.exits || []).length ? `<p class="note" style="margin-top:4px"><b>${esc(t('rebalancesExits'))} :</b> ${esc(fd.exits.slice(0, 8).map((x) => (x.weight != null ? `${x.company} (${pct(x.weight, 2)})` : x.company)).join(', '))}${fd.exits.length > 8 ? '…' : ''}</p>` : ''}
+            ${(fd.topChanges || []).length ? `<p class="note" style="margin-top:4px"><b>Top 10 :</b> ${esc(fd.topChanges.slice(0, 5).map((x) => `${x.company} (${x.afterPct != null ? pct(x.afterPct, 1) : '—'}${x.diffPct != null ? ` ${mPts(x.diffPct, 1)}` : ''})`).join(', '))}</p>` : ''}
+          </div>`
+        : '';
+
   return `<button type="button" class="m-idx-back" data-m-idx-back>← ${esc(tr('All indices', 'Tous les indices'))}</button>
     <h3>${esc(d.label)} <span class="m-idx-pill ${b.cls}">${esc(b.label)}</span></h3>
     ${d.etfs ? `<div class="sub">${esc(d.etfs)}</div>` : ''}
@@ -1307,7 +1354,9 @@ function indexDetailSheet() {
       <div class="srow first"><span>${esc(tr('Source used', 'Source utilisée'))}</span><b style="text-align:right;max-width:65%">${esc(src.usedLabel || '—')}</b></div>
       <div class="srow"><span>${esc(tr('Last sync', 'Dernière synchro'))}</span><b>${esc(mIdxSyncText(src.syncedAt))}</b></div>
       <div class="srow"><span>${esc(tr('Companies', 'Sociétés'))}</span><b>${d.composition?.count ? Number(d.composition.count).toLocaleString(locale()) : '—'}</b></div>
-      <div class="srow"><span>${esc(tr('Rebalances', 'Rebalancements'))}</span><b>${reb.watched ? esc(mIdxCadenceLabel(reb.cadence)) : esc(tr('Not watched', 'Non suivi'))}</b></div>
+      ${isActiveFund
+        ? `<div class="srow"><span>${esc(tr('Monthly reports', 'Rapports mensuels'))}</span><b>${esc(String(fhReports.length))}</b></div>`
+        : `<div class="srow"><span>${esc(tr('Rebalances', 'Rebalancements'))}</span><b>${reb.watched ? esc(mIdxCadenceLabel(reb.cadence)) : esc(tr('Not watched', 'Non suivi'))}</b></div>`}
       ${src.usedUrl ? `<div class="srow"><span>${esc(tr('Source file', 'Lien source'))}</span><a href="${esc(src.usedUrl)}" target="_blank" rel="noopener noreferrer">${esc(tr('Open ↗', 'Ouvrir ↗'))}</a></div>` : ''}
     </div>
     <div class="btn-row" style="margin-top:8px">
@@ -1316,20 +1365,27 @@ function indexDetailSheet() {
     </div>
     <button type="button" class="btn block" style="margin-top:6px" data-m-idx-compare="${esc(d.key)}">⇄ ${esc(tr('Compare with another index', 'Comparer avec un autre indice'))}</button>
     ${donutsHtml}
-    <h3 class="sub-h">${esc(tr('Rebalance history', 'Rebalancements'))}</h3>
-    <p class="note">${esc(
-      !reb.canWatch
-        ? tr('Updated from monthly manager reports.', 'Mis à jour depuis les rapports mensuels du gérant.')
-        : !reb.watched
-          ? tr('Enable tracking above to detect constituent entries, exits, and turnover.', 'Activez le suivi ci-dessus pour détecter les entrées, sorties et rotations.')
-          : !reb.latest
-            ? t('rebalancesPending')
-            : !(reb.events || []).length
-              ? t('rebalancesNoEvents', { since: dayText(reb.since), count: reb.latest.count, date: dayText(reb.latest.date) })
-              : t('rebalancesEventsCount', { since: dayText(reb.since), count: reb.events.length }),
-    )}</p>
-    ${evHtml}
-    ${rdHtml}`;
+    ${isActiveFund
+      ? `<h3 class="sub-h">${esc(tr('Monthly manager reports', 'Rapports mensuels du gérant'))}</h3>
+        <p class="note">${esc(
+          fhReports.length >= 2
+            ? tr(`Entries, exits & Top 10 shifts since ${dayText(d.fundHistory.since)}.`, `Entrées, sorties et variations Top 10 depuis le ${dayText(d.fundHistory.since)}.`)
+            : tr('Sync at least 2 monthly reports to compare month-over-month changes.', 'Au moins 2 rapports mensuels sont nécessaires pour comparer d’un mois à l’autre.'),
+        )}</p>
+        ${fhListHtml}
+        ${fhDetailHtml}`
+      : `<h3 class="sub-h">${esc(tr('Rebalance history', 'Rebalancements'))}</h3>
+        <p class="note">${esc(
+          !reb.watched
+            ? tr('Enable tracking above to detect constituent entries, exits, and turnover.', 'Activez le suivi ci-dessus pour détecter les entrées, sorties et rotations.')
+            : !reb.latest
+              ? t('rebalancesPending')
+              : !(reb.events || []).length
+                ? t('rebalancesNoEvents', { since: dayText(reb.since), count: reb.latest.count, date: dayText(reb.latest.date) })
+                : t('rebalancesEventsCount', { since: dayText(reb.since), count: reb.events.length }),
+        )}</p>
+        ${evHtml}
+        ${rdHtml}`}`;
 }
 
 onSheetRender((el) => {
@@ -1467,11 +1523,16 @@ document.addEventListener('click', (e) => {
     local.idxMsg = '';
     refreshSheet();
     api(`/api/indices/${encodeURIComponent(k)}/sync`, {})
-      .then((updated) => {
+      .then(async (updated) => {
         if (local.idxKey !== k) return;
         local.idxDetail = updated;
         if (updated.syncError) local.idxErr = updated.syncError;
         else local.idxMsg = tr(`Synced from ${updated.source?.usedLabel || 'source'}.`, `Synchronisé depuis ${updated.source?.usedLabel || 'la source'}.`);
+        const latestFundRep = updated.kind === 'active' ? (updated.fundHistory?.reports || []).find((r) => !r.first) : null;
+        if (latestFundRep) {
+          local.idxFundDate = latestFundRep.asOf;
+          local.idxFundDetail = await api(`/api/indices/${encodeURIComponent(k)}/history?${new URLSearchParams({ date: latestFundRep.asOf })}`).catch(() => null);
+        }
       })
       .catch((err) => { local.idxErr = err.message; })
       .finally(() => {
@@ -1517,6 +1578,21 @@ document.addEventListener('click', (e) => {
       .catch(() => { local.idxRebDetail = null; })
       .finally(() => {
         local.idxRebLoading = false;
+        refreshSheet();
+      });
+    return;
+  }
+  if (el.dataset.mIdxFundDate && local.idxDetail) {
+    const date = el.dataset.mIdxFundDate;
+    local.idxFundDate = date;
+    local.idxFundLoading = true;
+    local.idxFundDetail = null;
+    refreshSheet();
+    api(`/api/indices/${encodeURIComponent(local.idxDetail.key)}/history?${new URLSearchParams({ date })}`)
+      .then((fd) => { local.idxFundDetail = fd; })
+      .catch(() => { local.idxFundDetail = null; })
+      .finally(() => {
+        local.idxFundLoading = false;
         refreshSheet();
       });
     return;

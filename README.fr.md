@@ -42,10 +42,19 @@ Définissez vos pondérations cibles par classe d’actifs et par poche Actions 
   </tr>
 </table>
 
-### Suivi des rebalancements & Fiches d’indices (via ETF physiques en priorité)
-Surveillez les entrées, sorties et rotations de poids sur **tous les indices du catalogue** (MSCI World / ACWI / EM / Quality / Momentum / USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600, CAC 40) ou sur n’importe quel indice personnalisé en ajoutant l’**URL de son ETF physique** (les pages produit iShares sont converties automatiquement en CSV ; les données publiques MSCI restent en repli automatique). **MSCI World** (via iShares SWDA / URTH) est suivi par défaut dès l’installation, et le planificateur intégré vérifie automatiquement 2 fois par mois (1er et 15, configurable via `WEALTH_LENS_REBALANCE_CADENCE`) en conservant les historiques dans SQLite. Depuis **Réglages → Données des indices** (Desktop & Mobile), ouvrez une page dédiée par indice pour consulter la source utilisée et l’ordre de repli, la date de synchronisation, les donuts de composition interactifs (sociétés, pays/zones, secteurs) et l’historique des rebalancements, ou **comparez deux indices entre eux** (chevauchement pondéré, part active, sociétés communes / exclusives et écarts pays, zones et secteurs).
+### Suivi des rebalancements, Fiches d’indices & Comparateur (via ETF physiques en priorité)
+Surveillez les entrées, sorties et rotations de poids sur **tous les indices du catalogue** (MSCI World / ACWI / EM / Quality / Momentum / USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600, CAC 40) ou sur n’importe quel indice personnalisé en ajoutant l’**URL de son ETF physique** (les pages produit iShares sont converties automatiquement en CSV ; les données publiques MSCI restent en repli automatique). **MSCI World** (via iShares SWDA / URTH) est suivi par défaut dès l’installation, et le planificateur intégré vérifie automatiquement 2 fois par mois (1er et 15, configurable via `WEALTH_LENS_REBALANCE_CADENCE`) en conservant les historiques dans SQLite. Depuis **Réglages → Données des indices** (Desktop & Mobile), ouvrez une page dédiée par indice ou fonds actif pour consulter la source utilisée et l’ordre de repli, la date de synchronisation, les donuts de composition interactifs (sociétés, pays/zones, secteurs), l’historique des rebalancements ou les **mouvements mensuels des fonds actifs** (entrées, sorties, variations Top 10, pays/secteurs), ou **comparez deux indices entre eux** (chevauchement pondéré, part active, sociétés communes / exclusives et écarts pays, zones et secteurs).
 
-![Suivi des rebalancements d’indices](docs/screenshots/desktop-rebalances.png)
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/desktop-rebalances.png" alt="Suivi des rebalancements d’indices" />
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/desktop-index-compare.png" alt="Comparateur de deux indices" />
+    </td>
+  </tr>
+</table>
 
 ### Backtest historique de stratégies (Desktop & Mobile)
 Comparez deux stratégies Actions rejouées jour par jour depuis 1999 (en EUR dividendes nets réinvestis), avec prise en charge des ETF à levier journalier (coût de financement €STR), des versements programmés (DCA), des bandes de rééquilibrage, du rééquilibrage calendaire et des frais de courtage.
@@ -187,10 +196,10 @@ Wealth Lens est utilisable directement sur mobile via `/app`, et fournit des **a
 ### Développement & Tests
 
 ```bash
-# Lancer les tests unitaires et d'intégration (362 tests)
+# Lancer les tests unitaires et d'intégration (369 tests)
 npm test
 
-# Lancer les tests navigateur E2E Desktop & Mobile (26 tests)
+# Lancer les tests navigateur E2E Desktop & Mobile (27 tests)
 CHROME_PATH=/usr/bin/google-chrome npm run test:app
 
 # Générer un hash scrypt pour WEALTH_LENS_PASSWORD_HASH
@@ -202,6 +211,8 @@ node src/cli.js reset-2fa
 # Regénérer les captures d'écran en mode sombre dans docs/screenshots/
 CHROME_PATH=/usr/bin/google-chrome npm run screenshots
 ```
+
+Consultez [`CONTRIBUTING.md`](./CONTRIBUTING.md) pour contribuer et [`SECURITY.md`](./SECURITY.md) pour signaler une vulnérabilité en privé.
 
 ---
 

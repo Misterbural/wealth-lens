@@ -42,10 +42,19 @@ Define target weights by asset class and equity sleeve with custom alert bands, 
   </tr>
 </table>
 
-### Index Rebalance Tracker & Index Data Explorer (Physical ETF-First)
-Keep an eye on constituent additions, removals, and index weight turnover across **all catalog indices** (MSCI World / ACWI / EM / Quality / Momentum / USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600, CAC 40) or any custom index by pasting a **physical ETF holdings URL** (iShares product pages auto-convert to CSV; MSCI public data is kept as an automatic fallback). **MSCI World** (via iShares SWDA / URTH) is watched out of the box, and the built-in scheduler automatically checks twice a month (1st & 15th, configurable via `WEALTH_LENS_REBALANCE_CADENCE`) and stores snapshot diffs in SQLite. From **Settings → Index Data & Sources** (Desktop & Mobile), open a dedicated page for any index to inspect its active source & fallback chain, last sync date, interactive composition donuts (companies, countries/zones, sectors), and rebalance history, or **compare any two indices side by side** (weight overlap, active share, common vs. unique companies, and country/zone/sector gaps).
+### Index Rebalance Tracker, Index Data Explorer & Two-Index Comparator (Physical ETF-First)
+Keep an eye on constituent additions, removals, and index weight turnover across **all catalog indices** (MSCI World / ACWI / EM / Quality / Momentum / USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600, CAC 40) or any custom index by pasting a **physical ETF holdings URL** (iShares product pages auto-convert to CSV; MSCI public data is kept as an automatic fallback). **MSCI World** (via iShares SWDA / URTH) is watched out of the box, and the built-in scheduler automatically checks twice a month (1st & 15th, configurable via `WEALTH_LENS_REBALANCE_CADENCE`) and stores snapshot diffs in SQLite. From **Settings → Index Data & Sources** (Desktop & Mobile), open a dedicated page for any index or active fund to inspect its active source & fallback chain, last sync date, interactive composition donuts (companies, countries/zones, sectors), rebalance history or **month-over-month active-fund manager movements** (entries, exits, Top 10 shifts, countries/sectors), or **compare any two indices side by side** (weight overlap, active share, common vs. unique companies, and country/zone/sector gaps).
 
-![Index Rebalances Tracker](docs/screenshots/desktop-rebalances.png)
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/desktop-rebalances.png" alt="Index Rebalances Tracker" />
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/desktop-index-compare.png" alt="Two-Index Comparator" />
+    </td>
+  </tr>
+</table>
 
 ### Historical Strategy Backtester (Desktop & Mobile)
 Compare two daily-replayed equity strategies going back to 1999 in EUR net total return — complete with daily leveraged ETFs (€STR financing), recurring DCA contributions, rebalancing bands, calendar rebalancing, and brokerage fees.
@@ -187,10 +196,10 @@ Wealth Lens runs natively on mobile browsers via `/app`, and ships **universal c
 ### Development & Testing
 
 ```bash
-# Run unit & integration tests (362 tests)
+# Run unit & integration tests (369 tests)
 npm test
 
-# Run headless Chromium desktop & mobile E2E suite (26 tests)
+# Run headless Chromium desktop & mobile E2E suite (27 tests)
 CHROME_PATH=/usr/bin/google-chrome npm run test:app
 
 # Generate a scrypt password hash for WEALTH_LENS_PASSWORD_HASH
@@ -202,6 +211,8 @@ node src/cli.js reset-2fa
 # Regenerate dark-mode README screenshots in docs/screenshots/
 CHROME_PATH=/usr/bin/google-chrome npm run screenshots
 ```
+
+See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for pull request guidelines and [`SECURITY.md`](./SECURITY.md) for private vulnerability disclosure.
 
 ---
 

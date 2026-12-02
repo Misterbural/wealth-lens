@@ -1198,13 +1198,16 @@ export function createAppServer({
         return send(res, 200, await (await getIndicesData()).compareIndices(url.searchParams.get('a'), url.searchParams.get('b')));
       }
       {
-        const mIdx = /^\/api\/indices\/([^/]+?)(?:\/(sync))?$/.exec(url.pathname);
+        const mIdx = /^\/api\/indices\/([^/]+?)(?:\/(sync|history))?$/.exec(url.pathname);
         if (mIdx) {
           const idxKey = decodeURIComponent(mIdx[1]);
           const idxAct = mIdx[2] || null;
           if (req.method === 'GET' && !idxAct) {
             const fetchIfMissing = url.searchParams.get('cached') !== '1';
             return send(res, 200, await (await getIndicesData()).getIndex(idxKey, { fetchIfMissing }));
+          }
+          if (req.method === 'GET' && idxAct === 'history') {
+            return send(res, 200, (await getIndicesData()).getFundHistoryDetail(idxKey, url.searchParams.get('date')));
           }
           if (req.method === 'POST' && idxAct === 'sync') {
             return send(res, 200, await (await getIndicesData()).syncIndex(idxKey));

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { loadCatalog } from './catalog.js';
 import { compare, groupDiff, topDifferences, UNKNOWN } from './compare-model.js';
 import { economicZoneOfCountry } from './countries.js';
+import { fundDetail, summarizeFundHistory } from './fund-history.js';
 import { cleanHoldings, companyKey } from './normalize.js';
 import { buildReference, computeBreakdown, groupBy, needsEnrichment } from './portfolio.js';
 import { prioritizeRebalanceSources } from './rebalances.js';
@@ -59,6 +60,12 @@ function loadReferenceMap(dataDir) {
   return snap?.rows?.length ? buildReference(snap.rows) : null;
 }
 
+function toTickersList(v) {
+  if (Array.isArray(v)) return v.map((s) => String(s || '').trim()).filter(Boolean);
+  if (typeof v === 'string') return v.split(',').map((s) => s.trim()).filter(Boolean);
+  return [];
+}
+
 function buildComposition(key, label, holdings, { exact = true, estimated = false, rawRows = null, dataDir = null } = {}) {
   if (!holdings?.length) return null;
   const reference = needsEnrichment([holdings]) ? loadReferenceMap(dataDir) : null;
@@ -75,7 +82,7 @@ function buildComposition(key, label, holdings, { exact = true, estimated = fals
       sector: r.sector || null,
       market: r.market || null,
       region: r.region || null,
-      tickers: r.tickers || [],
+      tickers: toTickersList(r.tickers),
     })),
     byCountry: groupBy(breakdown, 'country').map((g) => ({ label: g.label, pct: g.weightPct })),
     bySector: groupBy(breakdown, 'sector').map((g) => ({ label: g.label, pct: g.weightPct })),
@@ -461,6 +468,9 @@ export function openIndicesData(
     const usedUrl = state?.sourceUrl ?? (primary?.type === 'http' ? primary.url : null);
     const configuredSources = formatConfiguredSources(entry, state ? usedLabel : null, state ? usedUrl : null, state ? usedKind : null);
 
+    const reportSpec = entry.kind === 'active' ? entry.sources.find((s) => s.type === 'report' && s.dir) : null;
+    const fundHistory = reportSpec ? summarizeFundHistory({ ...entry, report: reportSpec }, { dataDir }) : null;
+
     return {
       key: entry.key,
       label: entry.label,
@@ -480,6 +490,7 @@ export function openIndicesData(
       },
       syncError,
       composition: state?.composition || null,
+      ...(fundHistory ? { fundHistory } : {}),
       rebalance: {
         watched: Boolean(entry.watch),
         canWatch: entry.canWatch,
@@ -505,6 +516,8 @@ export function openIndicesData(
         const usedKind = local?.sourceKind || (primary ? classifySourceKind(primary) : 'etf');
         const usedUrl = local?.sourceUrl ?? (primary?.type === 'http' ? primary.url : null);
         const events = entry.watch?.events || [];
+        const reportSpec = entry.kind === 'active' ? entry.sources.find((s) => s.type === 'report' && s.dir) : null;
+        const reportsCount = reportSpec ? summarizeFundHistory({ ...entry, report: reportSpec }, { dataDir }).reports.length : 0;
         list.push({
           key: entry.key,
           label: entry.label,
@@ -521,6 +534,7 @@ export function openIndicesData(
           count: local?.count ?? entry.watch?.latest?.count ?? null,
           estimated: local ? local.estimated : entry.kind === 'active',
           configuredSourcesCount: entry.sources.length,
+          ...(entry.kind === 'active' ? { reportsCount } : {}),
           rebalance: {
             watched: Boolean(entry.watch),
             canWatch: entry.canWatch,
@@ -640,6 +654,7 @@ export function openIndicesData(
         for (const c of rows) {
           const id = companyKey(c.company) || String(c.company || '').toUpperCase();
           if (!id) continue;
+          const cTickers = toTickersList(c.tickers);
           let rec = merged.get(id);
           if (!rec) {
             rec = {
@@ -647,14 +662,14 @@ export function openIndicesData(
               country: c.country || null,
               sector: c.sector || null,
               zone: null,
-              tickers: c.tickers || [],
+              tickers: cTickers,
               w: [0, 0],
             };
             merged.set(id, rec);
           } else {
             if (!rec.country && c.country) rec.country = c.country;
             if (!rec.sector && c.sector) rec.sector = c.sector;
-            if (!rec.tickers.length && c.tickers?.length) rec.tickers = c.tickers;
+            if (cTickers.length) rec.tickers = [...new Set([...rec.tickers, ...cTickers])];
           }
           rec.w[slot] += Number(c.pct) || 0;
         }
@@ -692,6 +707,11 @@ export function openIndicesData(
         byZone: groupDiff(cmp.companies, 'zone'),
         bySector: cmp.bySector,
       };
+    },
+
+    /** Month-over-month diff between two successive monthly reports of an active fund. */
+    getFundHistoryDetail(key, date = null) {
+      return fundDetail(String(key || '').trim(), date || null, { dataDir, catalog: loadCatalogFn() });
     },
   };
 }

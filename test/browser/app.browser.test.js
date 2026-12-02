@@ -2475,9 +2475,39 @@ test('Wealth Lens : Mobile-browser app download banner (Android APK, iOS PWA + e
   }
 });
 
-test('Wealth Lens : Settings Index Data list, openable per-index page, and two-index comparator on Desktop & Mobile', async () => {
+test('Wealth Lens : Settings Index Data list, openable per-index page, two-index comparator, and active-fund monthly history on Desktop & Mobile', async () => {
   const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-idx-e2e-'));
   writeSyntheticBacktest(path.join(testDir, 'backtest'));
+  const YAML = (await import('yaml')).default;
+  const { holdingsFromReport, loadReport } = await import('../../src/report.js');
+  const activeFundDir = path.join(testDir, 'active-funds', 'independance-europe-small');
+  fs.mkdirSync(activeFundDir, { recursive: true });
+  fs.writeFileSync(path.join(activeFundDir, '2026-08-31.yaml'), YAML.stringify({
+    label: 'Indépendance AM Europe Small',
+    report: 'Rapport mensuel Indépendance AM',
+    as_of: '2026-08-31',
+    url: 'https://example.invalid/260831-small.pdf',
+    invested_pct: 94.0,
+    countries: { France: 32, Allemagne: 24, Italie: 20, rest: 24 },
+    holdings: [
+      { name: 'GTT', country: 'France', sector: 'Énergie', weight: 6.0 },
+      { name: 'Ipsos', country: 'France', sector: 'Services de communication', weight: 5.0 },
+      { name: 'Danieli', country: 'Italie', sector: 'Industrie' },
+    ],
+  }));
+  fs.writeFileSync(path.join(activeFundDir, '2026-09-30.yaml'), YAML.stringify({
+    label: 'Indépendance AM Europe Small',
+    report: 'Rapport mensuel Indépendance AM',
+    as_of: '2026-09-30',
+    url: 'https://example.invalid/260930-small.pdf',
+    invested_pct: 96.5,
+    countries: { France: 35, Allemagne: 22, Italie: 19, rest: 24 },
+    holdings: [
+      { name: 'GTT', country: 'France', sector: 'Énergie', weight: 6.8 },
+      { name: 'Bilfinger', country: 'Allemagne', sector: 'Industrie', weight: 4.5 },
+      { name: 'Danieli', country: 'Italie', sector: 'Industrie' },
+    ],
+  }));
   const dbPath = path.join(testDir, 'wealth-lens.db');
   const prevPeople = process.env.PATRIMOINE_PEOPLE;
   process.env.PATRIMOINE_PEOPLE = 'alex:Alex';
@@ -2505,6 +2535,7 @@ test('Wealth Lens : Settings Index Data list, openable per-index page, and two-i
   ];
   let liveHoldings = holdingsAfter;
   const fetchRawBySpec = async (spec) => {
+    if (spec?.type === 'report') return holdingsFromReport(loadReport(spec.dir, { dataDir: testDir }));
     const tag = `${spec?.label || ''} ${spec?.url || ''}`;
     if (/IVV|S&P 500|239726/i.test(tag)) return sp500Holdings;
     return liveHoldings;
@@ -2529,7 +2560,7 @@ test('Wealth Lens : Settings Index Data list, openable per-index page, and two-i
     await seedReb.checkAll({ onlyKey: 'msci_world', now: new Date('2026-10-15T07:00:00Z') });
     seedStore.close();
 
-    // 1. Desktop (1440x900): Settings > Index Data card -> MSCI World page -> Comparator -> direct URL -> back to Settings.
+    // 1. Desktop (1440x900): Settings > Index Data card -> MSCI World page -> Comparator -> Active Fund history -> back to Settings.
     {
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', locale: 'en-US' });
       await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
@@ -2604,9 +2635,17 @@ test('Wealth Lens : Settings Index Data list, openable per-index page, and two-i
         await page.waitForSelector('#idx-cmp-tbody tr', { state: 'visible', timeout: 10000 });
         assert.match(await page.locator('#index-detail-page').innerText(), /80\.0%/);
 
-        // Direct bookmark URL opens straight to MSCI World page.
-        await page.goto(`${idxBase}/?onglet=reglages&indice=msci_world`);
-        await page.waitForSelector('#index-detail-page #idx-lens-company', { state: 'visible', timeout: 10000 });
+        // Direct bookmark URL opens active fund with monthly manager report history (entries, exits, Top 10).
+        await page.goto(`${idxBase}/?onglet=reglages&indice=independance_europe_small`);
+        await page.waitForSelector('#idx-fund-history-card .idx-reb-detail', { state: 'visible', timeout: 10000 });
+        const fhTxt = await page.locator('#idx-fund-history-card').innerText();
+        assert.match(fhTxt, /Bilfinger/i);
+        assert.doesNotMatch(fhTxt, /undefined|NaN|\[object/);
+        await page.click('[data-idx-fundtab="exits"]');
+        assert.match(await page.locator('#idx-fund-history-card').innerText(), /Ipsos/i);
+        await page.click('[data-idx-fundtab="top"]');
+        assert.match(await page.locator('#idx-fund-history-card').innerText(), /GTT/i);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Desktop active-fund history page must have 0px overflow');
 
         // Back button returns to Settings.
         await page.click('#idx-back');
@@ -2618,7 +2657,7 @@ test('Wealth Lens : Settings Index Data list, openable per-index page, and two-i
       }
     }
 
-    // 2. Mobile (390x844): /app#reglages -> Index Data sheet -> MSCI World detail sheet -> Index Comparator sheet.
+    // 2. Mobile (390x844): /app#reglages -> Index Data sheet -> MSCI World detail -> Comparator -> Active Fund history.
     {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US' });
       await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
@@ -2658,6 +2697,17 @@ test('Wealth Lens : Settings Index Data list, openable per-index page, and two-i
         await page.click('[data-m-idx-cmp-swap]');
         await page.waitForFunction(() => document.querySelector('#m-idx-cmp-a')?.value === 'sp500', { timeout: 10000 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Mobile index comparator sheet must have 0px overflow');
+
+        // Back to all indices -> open Indépendance AM Europe Small -> verify monthly report diff on Mobile.
+        await page.click('[data-m-idx-back]');
+        await page.waitForSelector('[data-m-idx-open="independance_europe_small"]', { state: 'visible', timeout: 10000 });
+        await page.click('[data-m-idx-open="independance_europe_small"]');
+        await page.waitForSelector('#m-idx-fund-diff', { state: 'visible', timeout: 10000 });
+        const mFundTxt = await page.locator('#m-idx-fund-diff').innerText();
+        assert.match(mFundTxt, /Bilfinger/i);
+        assert.match(mFundTxt, /Ipsos/i);
+        assert.match(mFundTxt, /GTT/i);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Mobile active-fund history sheet must have 0px overflow');
         assert.deepEqual(errs, []);
       } finally {
         await ctx.close();

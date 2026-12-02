@@ -125,22 +125,22 @@ test('HTTP API /api/indices: zero-network list, per-index detail with source/syn
 
 test('HTTP API /api/indices/compare: compares two indices (catalog & custom ETF) with exact overlap, canonical matching, and validation errors', async () => {
   const WORLD_HOLDINGS = [
-    { name: 'NVIDIA CORP', weight: 30, country: 'United States', sector: 'Information Technology' },
-    { name: 'APPLE INC', weight: 20, country: 'United States', sector: 'Information Technology' },
-    { name: 'MICROSOFT CORP', weight: 20, country: 'United States', sector: 'Information Technology' },
-    { name: 'NOVO NORDISK', weight: 15, country: 'Denmark', sector: 'Health Care' },
-    { name: 'ASML HOLDING', weight: 15, country: 'Netherlands', sector: 'Information Technology' },
+    { name: 'NVIDIA CORP', ticker: 'NVDA', weight: 30, country: 'United States', sector: 'Information Technology' },
+    { name: 'APPLE INC', ticker: 'AAPL', weight: 20, country: 'United States', sector: 'Information Technology' },
+    { name: 'MICROSOFT CORP', ticker: 'MSFT', weight: 20, country: 'United States', sector: 'Information Technology' },
+    { name: 'NOVO NORDISK', ticker: 'NOVO B', weight: 15, country: 'Denmark', sector: 'Health Care' },
+    { name: 'ASML HOLDING', ticker: 'ASML', weight: 15, country: 'Netherlands', sector: 'Information Technology' },
   ];
   const SP500_HOLDINGS = [
     // Slightly different name casing/suffix to verify canonical companyKey() deduplication.
-    { name: 'NVIDIA Corporation', weight: 40, country: 'United States', sector: 'Information Technology' },
-    { name: 'APPLE INC.', weight: 30, country: 'United States', sector: 'Information Technology' },
-    { name: 'MICROSOFT CORPORATION', weight: 20, country: 'United States', sector: 'Information Technology' },
-    { name: 'BERKSHIRE HATHAWAY', weight: 10, country: 'United States', sector: 'Financials' },
+    { name: 'NVIDIA Corporation', ticker: 'NVDA', weight: 40, country: 'United States', sector: 'Information Technology' },
+    { name: 'APPLE INC.', ticker: 'AAPL', weight: 30, country: 'United States', sector: 'Information Technology' },
+    { name: 'MICROSOFT CORPORATION', ticker: 'MSFT', weight: 20, country: 'United States', sector: 'Information Technology' },
+    { name: 'BERKSHIRE HATHAWAY', ticker: 'BRK.B', weight: 10, country: 'United States', sector: 'Financials' },
   ];
   const CUSTOM_HOLDINGS = [
-    { name: 'ASML HOLDING', weight: 60, country: 'Netherlands', sector: 'Information Technology' },
-    { name: 'LVMH MOET HENNESSY', weight: 40, country: 'France', sector: 'Consumer Discretionary' },
+    { name: 'ASML HOLDING', ticker: 'ASML', weight: 60, country: 'Netherlands', sector: 'Information Technology' },
+    { name: 'LVMH MOET HENNESSY', ticker: 'MC', weight: 40, country: 'France', sector: 'Consumer Discretionary' },
   ];
 
   const fetchRawFn = async (spec) => {
@@ -176,6 +176,7 @@ test('HTTP API /api/indices/compare: compares two indices (catalog & custom ETF)
     assert.equal(cmp.onlyACompanies.length, 2);
     assert.equal(cmp.onlyBCompanies.length, 1);
     assert.match(cmp.onlyBCompanies[0].company, /Berkshire/i);
+    assert.ok(Array.isArray(cmp.onlyBCompanies[0].tickers) && cmp.onlyBCompanies[0].tickers.includes('BRK.B'));
 
     // Country, zone, sector & topDifferences breakdowns.
     const usRow = cmp.byCountry.find((c) => c.label === 'États-Unis');
