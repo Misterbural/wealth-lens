@@ -120,6 +120,16 @@ npm start
 
 By default, the server binds strictly to `127.0.0.1:3000` and stores its SQLite database outside the repository at `~/.local/share/wealth-lens/wealth-lens.db`.
 
+### Option 3 — Autonomous AI Agent Install on Your VPS
+
+Give **Claude Code**, **Codex**, **Cursor**, or any agent with SSH access to your VPS this single instruction:
+
+```text
+Install and configure https://github.com/Misterbural/wealth-lens on my VPS (<user@host>) following docs/agent-install.md.
+```
+
+The repository ships a complete agent runbook ([`docs/agent-install.md`](./docs/agent-install.md) + root [`AGENTS.md`](./AGENTS.md)) covering preflight detection, Docker Compose vs. Node.js 22 `systemd`, scrypt password hashing, `WEALTH_LENS_TRUST_PROXY`, HTTPS reverse proxy setup (Caddy / Nginx / Cloudflare Tunnel), firewall hygiene, and automated post-install verification checks.
+
 ---
 
 ## Documentation Guides
@@ -128,8 +138,9 @@ All detailed setup and operational guides are available in both English and Fren
 
 | Guide | English | Français | What it covers |
 | :--- | :--- | :--- | :--- |
-| **Installation & Self-Hosting** | [docs/installation.md](./docs/installation.md) | [docs/fr/installation.md](./docs/fr/installation.md) | Docker Compose, bare-metal Node.js 22 + `systemd`, **built-in password auth & sessions**, **AI-assisted install prompt**, reverse proxies / Cloudflare Tunnel & Access, automated R2 SQLite backups, Enable Banking (PSD2), SMTP, Web Push, and full `.env` reference. |
-| **AI Integration (MCP)** | [docs/mcp.md](./docs/mcp.md) | [docs/fr/mcp.md](./docs/fr/mcp.md) | Connect Claude Code, Claude Desktop, or Claude.ai to `/mcp`, scoped `wlm_` Bearer keys, Cloudflare Access auth, double-lock write scopes, and the complete tool reference. |
+| **Installation & Self-Hosting** | [docs/installation.md](./docs/installation.md) | [docs/fr/installation.md](./docs/fr/installation.md) | Docker Compose, bare-metal Node.js 22 + `systemd`, **built-in password auth, 2FA TOTP & sessions**, reverse proxies / Cloudflare Tunnel & Access, automated R2 SQLite backups, Enable Banking (PSD2), SMTP, Web Push, and full `.env` reference. |
+| **AI Agent VPS Install Spec** | [docs/agent-install.md](./docs/agent-install.md) | [docs/fr/agent-install.md](./docs/fr/agent-install.md) | Deterministic end-to-end deployment runbook for Claude Code / Codex / Cursor agents with SSH access (security invariants, preflight, Docker/`systemd`, Caddy/Nginx/Cloudflare, verification suite, and Day-2 ops). Also referenced by [`AGENTS.md`](./AGENTS.md). |
+| **AI Integration (MCP)** | [docs/mcp.md](./docs/mcp.md) | [docs/fr/mcp.md](./docs/fr/mcp.md) | Connect Claude Code, Claude Desktop, or Claude.ai to `/mcp`, built-in OAuth 2.1 + PKCE, scoped `wlm_` Bearer keys, Cloudflare Access auth, double-lock write scopes, and the complete tool reference. |
 | **Mobile Apps & Widgets** | [docs/mobile.md](./docs/mobile.md) | [docs/fr/mobile.md](./docs/fr/mobile.md) | Universal Android APK from GitHub Releases (enter your server URL on first launch) + Home-Screen **Today** widget, custom GitHub Actions/Gradle builds, iOS Safari PWA, and experimental universal native iOS SwiftUI + WidgetKit app. |
 | **Importing Wealth History** | [docs/import-history.md](./docs/import-history.md) | [docs/fr/import-history.md](./docs/fr/import-history.md) | How the wealth curve merges `history` and `points` in `src/patrimoine-model.js`, supported CSV/JSON formats, and step-by-step instructions to recreate your curve from **Finary**, spreadsheets, or HTTP API. |
 

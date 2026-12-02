@@ -120,6 +120,16 @@ npm start
 
 Par défaut, le serveur écoute uniquement sur `127.0.0.1:3000` et stocke sa base SQLite hors du dépôt dans `~/.local/share/wealth-lens/wealth-lens.db`.
 
+### Option 3 — Installation autonome sur votre VPS par agent IA
+
+Donnez simplement cette consigne à **Claude Code**, **Codex**, **Cursor** ou tout agent IA ayant accès en SSH à votre VPS :
+
+```text
+Installe et configure https://github.com/Misterbural/wealth-lens sur mon VPS (<user@host>) en suivant docs/fr/agent-install.md.
+```
+
+Le dépôt inclut une spécification d’installation dédiée ([`docs/fr/agent-install.md`](./docs/fr/agent-install.md) + [`AGENTS.md`](./AGENTS.md) à la racine) : détection de l’environnement, choix Docker Compose ou Node.js 22 `systemd`, génération sécurisée du hash `scrypt`, réglage de `WEALTH_LENS_TRUST_PROXY`, configuration HTTPS (Caddy / Nginx / Cloudflare Tunnel), hygiène pare-feu et batterie de vérifications post-installation.
+
 ---
 
 ## Guides de documentation
@@ -128,8 +138,9 @@ Tous les guides détaillés sont disponibles en français et en anglais :
 
 | Guide | Français | English | Contenu |
 | :--- | :--- | :--- | :--- |
-| **Installation & auto-hébergement** | [docs/fr/installation.md](./docs/fr/installation.md) | [docs/installation.md](./docs/installation.md) | Docker Compose, Node.js 22 + `systemd`, **authentification intégrée par mot de passe & sessions**, **prompt d’installation assistée par IA**, reverse proxy / Cloudflare Tunnel & Access, sauvegardes SQLite R2, Enable Banking (DSP2), SMTP, Web Push et référence complète `.env`. |
-| **Intégration IA (MCP)** | [docs/fr/mcp.md](./docs/fr/mcp.md) | [docs/mcp.md](./docs/mcp.md) | Connexion à Claude Code, Claude Desktop ou Claude.ai sur `/mcp`, clés Bearer `wlm_`, authentification Cloudflare Access, double verrou d’écriture et liste des outils MCP. |
+| **Installation & auto-hébergement** | [docs/fr/installation.md](./docs/fr/installation.md) | [docs/installation.md](./docs/installation.md) | Docker Compose, Node.js 22 + `systemd`, **authentification intégrée, 2FA TOTP & sessions**, reverse proxy / Cloudflare Tunnel & Access, sauvegardes SQLite R2, Enable Banking (DSP2), SMTP, Web Push et référence complète `.env`. |
+| **Spécification d’installation par agent IA** | [docs/fr/agent-install.md](./docs/fr/agent-install.md) | [docs/agent-install.md](./docs/agent-install.md) | Runbook déterministe de déploiement VPS pour Claude Code / Codex / Cursor via SSH (invariants de sécurité, preflight, Docker/`systemd`, Caddy/Nginx/Cloudflare, vérifications et exploitation Day-2). Référencé par [`AGENTS.md`](./AGENTS.md). |
+| **Intégration IA (MCP)** | [docs/fr/mcp.md](./docs/fr/mcp.md) | [docs/mcp.md](./docs/mcp.md) | Connexion à Claude Code, Claude Desktop ou Claude.ai sur `/mcp`, OAuth 2.1 + PKCE intégré, clés Bearer `wlm_`, authentification Cloudflare Access, double verrou d’écriture et liste des outils MCP. |
 | **Applications mobiles & widgets** | [docs/fr/mobile.md](./docs/fr/mobile.md) | [docs/mobile.md](./docs/mobile.md) | APK Android universel sur GitHub Releases (saisie de l’URL serveur au premier lancement) + widget « Aujourd’hui », builds personnalisés GitHub Actions/Gradle, PWA Safari iOS et application native universelle iOS SwiftUI + WidgetKit (expérimentale). |
 | **Recréer l’historique de la courbe** | [docs/fr/import-history.md](./docs/fr/import-history.md) | [docs/import-history.md](./docs/import-history.md) | Fonctionnement interne de la fusion `history` / `points` dans `src/patrimoine-model.js`, formats CSV/JSON pris en charge et tutoriel complet pour importer son historique depuis **Finary**, un tableur ou l’API HTTP. |
 

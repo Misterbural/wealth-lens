@@ -99,7 +99,9 @@ RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/wealth-lens
+# Inclure /opt/wealth-lens uniquement si WEALTH_LENS_SELF_UPDATE=true (mise à jour git pull en 1 clic) ;
+# retirez /opt/wealth-lens ici si vous préférez garder le code strictement en lecture seule.
+ReadWritePaths=/var/lib/wealth-lens /opt/wealth-lens
 
 [Install]
 WantedBy=multi-user.target
@@ -139,10 +141,11 @@ WEALTH_LENS_SESSION_DAYS=30
 
 - **Détails de sécurité :**
   - Mots de passe salés et hachés avec `crypto.scryptSync` natif Node.js (`N=16384, r=8, p=1`) et comparés en temps constant (`timingSafeEqual`).
-  - Protection anti-brute-force par IP sur `POST /api/auth/login` (HTTP `429` avec temporisation exponentielle après 5 échecs).
+  - Protection anti-brute-force par IP sur `POST /api/auth/login` (HTTP `429` avec temporisation exponentielle après 5 échecs), coupe-circuit global anti-botnet et extraction d’IP proxy anti-usurpation (`WEALTH_LENS_TRUST_PROXY`).
+  - **Double authentification 2FA (TOTP, RFC 6238)** optionnelle sans dépendance avec QR code SVG intégré, 8 codes de secours à usage unique et commande de reset CLI d’urgence (`node src/cli.js reset-2fa`) activable dans **Réglages → Sécurité & Mot de passe**.
   - Sessions stockées sous forme de hash SHA-256 en SQLite, transmises via cookie `HttpOnly; SameSite=Lax` (`Secure` automatique en HTTPS) avec renouvellement glissant de 30 jours lorsque *« Rester connecté »* est coché.
   - Gestion et révocation des appareils actifs (individuellement ou *« Déconnecter les autres appareils »*) dans **Réglages → Sécurité & Mot de passe** sur Desktop comme sur Mobile.
-  - Compatibilité totale avec l’écosystème : `/api/widget` continue d’utiliser `X-Widget-Key`, et `/mcp` continue d’utiliser les clés Bearer `wlm_...`.
+  - Compatibilité totale avec l’écosystème : `/api/widget` continue d’utiliser `X-Widget-Key`, et `/mcp` utilise OAuth 2.1 ou des clés Bearer `wlm_...`.
 - **SSO externe (Tailscale, Authelia, Authentik, Cloudflare Access) :**
   - Si `PUBLIC_HOSTS` est renseigné sans mot de passe intégré ni `CF_ACCESS_*`, Wealth Lens affiche un avertissement dans les logs au démarrage ainsi qu’un bandeau de sécurité dans l’interface.
   - Si vous utilisez déjà Tailscale, Authelia ou Authentik devant l’application, définissez `WEALTH_LENS_AUTH=none` pour masquer cet avertissement.
@@ -154,19 +157,15 @@ WEALTH_LENS_SESSION_DAYS=30
 
 ## Prompt d’installation assistée par IA
 
-Vous pouvez copier-coller le prompt ci-dessous dans **Claude Code**, **Cursor**, **Codex** ou tout assistant connecté à votre serveur pour automatiser toute l’installation :
+Wealth Lens inclut une **spécification complète d’installation par agent IA** ([`docs/fr/agent-install.md`](./agent-install.md), également référencée par [`AGENTS.md`](../../AGENTS.md)) conçue pour **Claude Code**, **Codex**, **Cursor** ou tout agent disposant d’un accès SSH à votre VPS.
 
-````markdown
-Je veux auto-héberger Wealth Lens (https://github.com/Misterbural/wealth-lens) sur cette machine / ce serveur.
+Il suffit de donner cette simple ligne à votre agent :
 
-Aide-moi à tout installer proprement :
-1. Vérifie si Docker + Docker Compose ou Node.js 22+ est installé et propose l’option la plus propre pour cette machine.
-2. Clone le dépôt, crée un fichier `.env` protégé (`chmod 600`), définis `PUBLIC_HOSTS=<mon-domaine>`, et génère un `WEALTH_LENS_PASSWORD_HASH` via `node src/cli.js hash-password` pour que l’authentification intégrée verrouille l’instance dès le démarrage.
-3. Place la base SQLite dans un répertoire persistant avec sauvegardes quotidiennes.
-4. Expose l’app en HTTPS devant `http://127.0.0.1:3000` (ou `http://wealth-lens:3000` dans Docker) via Caddy/Nginx/Traefik ou un Cloudflare Tunnel (`cloudflared`), avec Cloudflare Access en option si je souhaite une seconde couche Zero Trust.
-5. Vérifie que `http://127.0.0.1:3000/healthz` répond en HTTP 200, que `/` redirige les requêtes non connectées vers `/login`, et que le service redémarre automatiquement après un reboot.
-6. N’expose JAMAIS le port 3000 directement en HTTP sur le pare-feu public.
-````
+```text
+Installe et configure https://github.com/Misterbural/wealth-lens sur mon VPS (<user@host>) en suivant docs/fr/agent-install.md.
+```
+
+L’agent réalise automatiquement la reconnaissance du serveur, regroupe ses questions en une seule fois (domaine, mot de passe, intégrations optionnelles), déploie Docker Compose ou Node.js 22 `systemd`, configure HTTPS et `WEALTH_LENS_TRUST_PROXY`, vérifie `/healthz`, la redirection `/login` et la protection anti-DNS rebinding, puis vous remet vos URLs prêtes à l’emploi.
 
 ---
 

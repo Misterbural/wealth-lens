@@ -99,7 +99,9 @@ RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/wealth-lens
+# Include /opt/wealth-lens only if WEALTH_LENS_SELF_UPDATE=true (1-click bare-metal git pull);
+# remove /opt/wealth-lens here if you prefer strictly read-only application code.
+ReadWritePaths=/var/lib/wealth-lens /opt/wealth-lens
 
 [Install]
 WantedBy=multi-user.target
@@ -139,10 +141,11 @@ WEALTH_LENS_SESSION_DAYS=30
 
 - **Security details:**
   - Passwords are salted and hashed with Node's native `crypto.scryptSync` (`N=16384, r=8, p=1`) and checked in constant time (`timingSafeEqual`).
-  - Failed login attempts on `POST /api/auth/login` are rate-limited per IP (HTTP `429` with exponential backoff after 5 failures).
+  - Failed login attempts on `POST /api/auth/login` are rate-limited per IP (HTTP `429` with exponential backoff after 5 failures) plus a global anti-botnet circuit breaker and anti-spoof proxy IP extraction (`WEALTH_LENS_TRUST_PROXY`).
+  - Optional zero-dependency **2FA (TOTP, RFC 6238)** with inline SVG QR enrollment, 8 single-use recovery codes, and emergency CLI reset (`node src/cli.js reset-2fa`) can be activated in **Settings → Security & Password**.
   - Sessions are stored hashed (SHA-256) in SQLite and issued as `HttpOnly; SameSite=Lax` cookies (`Secure` automatically over HTTPS) with 30-day sliding renewal when *"Keep me signed in"* is checked.
   - Manage or revoke individual devices (or sign out all other devices) from **Settings → Security & Password** on both Desktop and Mobile.
-  - Machine endpoints keep working independently: `/api/widget` uses `X-Widget-Key`, and `/mcp` uses scoped `wlm_...` Bearer keys.
+  - Machine endpoints keep working independently: `/api/widget` uses `X-Widget-Key`, and `/mcp` uses OAuth 2.1 or scoped `wlm_...` Bearer keys.
 - **External SSO (Tailscale, Authelia, Authentik, Cloudflare Access):**
   - If `PUBLIC_HOSTS` is set with neither a built-in password nor `CF_ACCESS_*`, Wealth Lens logs a startup warning and shows a persistent banner inviting you to set a password.
   - If you already protect Wealth Lens with Tailscale, Authelia, or Authentik, set `WEALTH_LENS_AUTH=none` to silence the warning.
@@ -154,19 +157,15 @@ WEALTH_LENS_SESSION_DAYS=30
 
 ## AI-Assisted Installation Prompt
 
-You can paste the prompt below into **Claude Code**, **Cursor**, **Codex**, or any coding assistant connected to your server or machine to automate setup end-to-end:
+Wealth Lens includes a full **AI Agent Deployment Specification** ([`docs/agent-install.md`](./agent-install.md), also routed from [`AGENTS.md`](../AGENTS.md)) designed specifically for **Claude Code**, **Codex**, **Cursor**, or any coding agent with SSH access to your VPS.
 
-````markdown
-I want to self-host Wealth Lens (https://github.com/Misterbural/wealth-lens) on this machine/server.
+Just give your agent this single line:
 
-Please help me set it up cleanly:
-1. Check whether Docker + Docker Compose or Node.js 22+ is available and recommend the cleanest option for this host.
-2. Clone the repo, configure `.env` with secure file permissions (`chmod 600`), set `PUBLIC_HOSTS=<my-domain>`, and generate a `WEALTH_LENS_PASSWORD_HASH` via `node src/cli.js hash-password` so built-in password authentication is locked from boot.
-3. Ensure the SQLite database lives in a persistent directory with daily backups enabled.
-4. Put HTTPS in front of `http://127.0.0.1:3000` (or `http://wealth-lens:3000` in Docker) using either Caddy/Nginx/Traefik or Cloudflare Tunnel (`cloudflared`), and optionally Cloudflare Access if I want a second Zero Trust layer.
-5. Verify that `http://127.0.0.1:3000/healthz` returns HTTP 200, that `/` redirects unauthenticated requests to `/login`, and that the service restarts automatically on reboot.
-6. Do NOT expose port 3000 publicly on the firewall — keep all external traffic behind HTTPS.
-````
+```text
+Install and configure https://github.com/Misterbural/wealth-lens on my VPS (<user@host>) following docs/agent-install.md.
+```
+
+The agent will run preflight checks, ask only for missing details in one batch (domain, password, optional integrations), deploy Docker Compose or Node.js 22 `systemd`, configure HTTPS + `WEALTH_LENS_TRUST_PROXY`, verify `/healthz` + `/login` redirect + anti-DNS rebinding, and hand back your ready-to-use URLs.
 
 ---
 
