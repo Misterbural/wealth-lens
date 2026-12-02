@@ -5,6 +5,14 @@
 // source of the chain answers again. See docs/indices.md, "Source alerts".
 
 const SCHEMA = `
+CREATE TABLE IF NOT EXISTS index_events (
+  index_key TEXT NOT NULL,
+  date TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  label TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY (index_key, date, kind)
+);
 CREATE TABLE IF NOT EXISTS index_source_status (
   index_key TEXT PRIMARY KEY,
   label TEXT NOT NULL,
@@ -92,6 +100,75 @@ export function indexSourceConditions(db, lang = null, isListed = () => true) {
         text: en
           ? `On ${when}, every source failed, the app shows the last data it kept. Failed: ${failed}.`
           : `Le ${when}, toutes les sources ont échoué, l’app affiche les dernières données conservées. En échec : ${failed}.`,
+      });
+    }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ index events
+
+const EVENT_DAYS = 7;
+
+/**
+ * Records a change seen by the daily download: an index rebalance (kind 'rebalance',
+ * detail { entries, exits, turnoverPct, rebalance }) or a new monthly report of an active fund
+ * (kind 'fund-report', detail { asOf, entries, exits, count }). Shown as in-app alerts (and push)
+ * by indexEventConditions.
+ */
+export function recordIndexEvent(db, { key, label, kind, date, detail = {} }) {
+  if (!db || !key || !kind || !date) return;
+  try {
+    ensure(db);
+    db.prepare('INSERT OR REPLACE INTO index_events (index_key, date, kind, label, detail) VALUES (?, ?, ?, ?, ?)')
+      .run(String(key), String(date).slice(0, 10), kind, String(label || key), JSON.stringify(detail));
+  } catch {}
+}
+
+const fmtPct = (v, en) => {
+  const t = Number(v || 0).toFixed(1);
+  return en ? `${t}%` : `${t.replace('.', ',')} %`;
+};
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
+/** Events of the last 7 days, as alert conditions of kind 'event' (opened once, kept in history). */
+export function indexEventConditions(db, lang = null, isListed = () => true, today = new Date().toISOString().slice(0, 10)) {
+  const en = lang === 'en';
+  const since = new Date(Date.parse(`${today}T12:00:00Z`) - EVENT_DAYS * 86_400_000).toISOString().slice(0, 10);
+  let rows = [];
+  try {
+    ensure(db);
+    rows = db.prepare('SELECT index_key, date, kind, label, detail FROM index_events WHERE date >= ? ORDER BY date, label').all(since);
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const r of rows) {
+    if (!isListed(r.index_key)) continue;
+    let d = {};
+    try {
+      d = JSON.parse(r.detail || '{}');
+    } catch {}
+    const moves = en
+      ? `${plural(d.entries || 0, 'entry', 'entries')}, ${plural(d.exits || 0, 'exit', 'exits')}`
+      : `${plural(d.entries || 0, 'entrée', 'entrées')}, ${plural(d.exits || 0, 'sortie', 'sorties')}`;
+    if (r.kind === 'fund-report') {
+      const asOf = dateText(d.asOf || r.date, en);
+      out.push({
+        key: `index:fund-report:${r.index_key}:${d.asOf || r.date}`, kind: 'event', level: 'warn',
+        title: en ? `${r.label}: new monthly report (${asOf})` : `${r.label} : nouveau rapport mensuel (${asOf})`,
+        text: en
+          ? `Manager moves since the previous report: ${moves}${d.count ? ` (${d.count} holdings)` : ''}. Details on the fund page.`
+          : `Mouvements du gérant depuis le rapport précédent : ${moves}${d.count ? ` (${d.count} lignes)` : ''}. Détail sur la fiche du fonds.`,
+      });
+    } else {
+      const what = d.rebalance ? (en ? 'rebalance' : 'rebalancement') : (en ? 'constituent change' : 'changement de composition');
+      out.push({
+        key: `index:rebalance:${r.index_key}:${r.date}`, kind: 'event', level: 'warn',
+        title: `${r.label} : ${what}`.replace(' : ', en ? ': ' : ' : '),
+        text: en
+          ? `${moves} (turnover ${fmtPct(d.turnoverPct, en)}), seen in the download of ${dateText(r.date, en)}.`
+          : `${moves} (rotation ${fmtPct(d.turnoverPct, en)}), relevé du ${dateText(r.date, en)}.`,
       });
     }
   }

@@ -10,6 +10,7 @@
 //   (mouvement « frais » par ligne, quantité de la position diminuée d'autant).
 // Aucune action n'est demandée : le planificateur tourne dans le serveur.
 
+import { recordIndexEvent } from './index-source-status.js';
 import { ALL_BENCHMARKS, benchmarkKey, ledger, positionKey } from './patrimoine-ledger.js';
 import { r2ConfigFromEnv, uploadBackup } from './r2-backup.js';
 import { fetchHistory as defaultFetchHistory, fetchQuotes as defaultFetchQuotes, historySymbolForIsin } from './quotes.js';
@@ -379,6 +380,23 @@ export async function runPeriodicJobs(
     await notify(defId, alertList, store.read(defId)).catch(() => {});
   };
 
+  // Active funds (Indépendance AM): look for a new monthly report every morning, before the
+  // index download so the stored composition uses it the same day. A new report is recorded as
+  // an event (in-app alert + push) with the manager's entries and exits.
+  if (refreshActiveFunds && t.time >= INDEX_REFRESH_TIME && state.activeFundsDate !== t.date) {
+    state.activeFundsDate = t.date;
+    try {
+      const r = await refreshActiveFunds();
+      const updated = typeof r === 'number' ? r : r?.count || 0;
+      if (updated) done.push(`active funds updated (${updated})`);
+      for (const m of r?.moves || []) {
+        recordIndexEvent(store.db, { key: m.key, label: m.label, kind: 'fund-report', date: t.date, detail: m });
+      }
+    } catch (e) {
+      log(`wealth-lens: active funds check failed (${e.message})`);
+    }
+  }
+
   // Daily index download: every index of the list is downloaded once, stored in SQLite (used
   // all day by the look-through and index pages) and compared with its last rebalance snapshot.
   if (getIndicesData) {
@@ -388,7 +406,13 @@ export async function runPeriodicJobs(
         const { results, changes } = await (await getIndicesData()).refreshAll({ now });
         const failed = results.filter((r) => r.status === 'error').length;
         done.push(`indices downloaded (${results.length - failed}/${results.length}${changes.length ? `, ${changes.length} rebalance${changes.length > 1 ? 's' : ''}` : ''})`);
-        await notifyChanges(changes);
+        // Recorded as events: in-app alerts (and push) on the default profile, see index-source-status.js.
+        for (const c of changes) {
+          recordIndexEvent(store.db, {
+            key: c.index, label: c.label, kind: 'rebalance', date: c.date || t.date,
+            detail: { entries: c.entries, exits: c.exits, turnoverPct: c.turnoverPct, rebalance: c.kind === 'rebalancement' },
+          });
+        }
         if (afterIndicesRefresh) await afterIndicesRefresh();
       } catch (e) {
         log(`wealth-lens: daily index download failed (${e.message})`);
@@ -427,17 +451,6 @@ export async function runPeriodicJobs(
       if (added) done.push(`backtest data refreshed (+${added})`);
     } catch (e) {
       log(`wealth-lens: backtest data refresh failed (${e.message})`);
-    }
-  }
-
-  // Daily active funds monthly report check (from 06:30 Europe/Paris).
-  if (refreshActiveFunds && t.time >= '06:30' && state.activeFundsDate !== t.date) {
-    state.activeFundsDate = t.date;
-    try {
-      const updated = await refreshActiveFunds();
-      if (updated) done.push(`active funds updated (${updated})`);
-    } catch (e) {
-      log(`wealth-lens: active funds check failed (${e.message})`);
     }
   }
 

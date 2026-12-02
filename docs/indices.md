@@ -93,6 +93,12 @@ Providers are called once a day per index, not on every view:
   A change is recorded when companies enter or leave the index. Weight moves caused by market prices are
   not a rebalance: between two consecutive downloads, turnover must exceed 5 % to count, and one or two
   tiny lines (< 0.08 % in total) appearing or disappearing in an ETF file are ignored as sampling noise.
+- **Active funds** (Indépendance AM): right before the daily download, the server looks for a new monthly
+  report on the manager's site and stores it, so the same day's download uses it. Their changes are the
+  manager's moves, compared report to report on the fund page, not index rebalances.
+- **Alerts**: a rebalance, or a new monthly report of an active fund (with the manager's entries and exits), is
+  recorded in `index_events` and shown as an in-app alert (and push) on the default profile, in the instance
+  language (`indexEventConditions` in [`src/index-source-status.js`](../src/index-source-status.js)).
 - Cash, futures, FX forwards and other non-equity lines of an ETF file are dropped
   ([`src/normalize.js`](../src/normalize.js)); weights are rescaled to 100 % of the companies kept.
 - Cached compositions record the rules version (`COMPOSITION_RULES_VERSION`); one computed with older rules is

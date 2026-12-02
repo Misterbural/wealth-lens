@@ -14,7 +14,8 @@ import { analyze } from './analyze.js';
 import { fileEntry, loadCatalog, msciEntry } from './catalog.js';
 import { amountsFromPercentages } from './portfolio.js';
 import { openRebalances } from './rebalances.js';
-import { indexSourceConditions } from './index-source-status.js';
+import { indexEventConditions, indexSourceConditions } from './index-source-status.js';
+import { newReportMoves } from './fund-history.js';
 import { openIndicesData } from './indices-data.js';
 import { defaultDbPath, openStore } from './patrimoine-store.js';
 import { openBudgetStore } from './budget-store.js';
@@ -898,7 +899,12 @@ export function createAppServer({
       ...bank.conditions(id, today, undefined, lang),
       ...budget.engine.alertConditions(id, today, lang),
       // Index data is shared by the instance: its source alerts go to the default profile only.
-      ...(id === store.defaultPerson() ? indexSourceConditions(store.db, lang, (key) => indexStillListed(store.db, key)) : []),
+      ...(id === store.defaultPerson()
+        ? [
+          ...indexSourceConditions(store.db, lang, (key) => indexStillListed(store.db, key)),
+          ...indexEventConditions(store.db, lang, (key) => indexStillListed(store.db, key), today),
+        ]
+        : []),
     ],
   })).catch((e) => {
     alertsPromise = null;
@@ -1406,11 +1412,18 @@ function main() {
       afterIndicesRefresh: async () => {
         const done = await (await server.patrimoineLens()).refreshAll();
         if (done.length) console.log(`wealth-lens: composition cache refreshed (${done.join(', ')})`);
+        // Rebalances and new fund reports of the day: in-app alerts + push on the default profile.
+        const store = await server.patrimoineStore();
+        const id = store.defaultPerson();
+        if (id) await (await server.patrimoineAlerts()).check(id, { today: parisNow().date, notify: server.notify });
       },
       getUpdates: server.patrimoineUpdates,
       getPush: server.patrimoinePush,
       refreshBacktest: async () => (await server.hydrator.hydrateBacktest({ force: true }))?.added || 0,
-      refreshActiveFunds: async () => (await server.hydrator.hydrateActiveFunds({ force: true }))?.count || 0,
+      refreshActiveFunds: async () => {
+        const r = await server.hydrator.hydrateActiveFunds({ force: true });
+        return { count: r?.count || 0, moves: newReportMoves(r?.results, { dataDir: server.hydrator.dataDir || undefined }) };
+      },
     });
     startLensSchedule(server.patrimoineLens);
   }

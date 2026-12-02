@@ -444,8 +444,8 @@ test('Node scheduler runPeriodicJobs: bimonthly rebalances (1st & 15th) + notify
   });
 
   try {
-    // 1. Before 06:30 Paris time (05:00 UTC = 06:00 CET on Tuesday 2026-12-01) -> nothing runs.
-    const early = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-01T05:00:00Z') });
+    // 1. Before 06:00 Paris time (04:59 UTC = 05:59 CET on Tuesday 2026-12-01) -> nothing runs.
+    const early = await runPeriodicJobs(store, { ...opts(), now: new Date('2026-12-01T04:59:00Z') });
     assert.deepEqual(early, []);
     assert.deepEqual([rebCalls, btCalls, fundCalls], [0, 0, 0]);
 

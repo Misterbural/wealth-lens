@@ -403,3 +403,50 @@ test('planificateur : téléchargement des indices une fois par jour à partir d
   await runPeriodicJobs(store, opts('2026-12-03T05:10:00Z'));
   assert.equal(refreshed, 2);
 });
+
+test('planificateur : fonds actifs vérifiés avant les indices, rebalancements et nouveaux rapports en alertes', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { runPeriodicJobs } = await import('../src/patrimoine-sync.js');
+  const { indexEventConditions } = await import('../src/index-source-status.js');
+  const db = new DatabaseSync(':memory:');
+  const store = { db, defaultPerson: () => 'alice', read: () => ({}) };
+  const order = [];
+  const change = { index: 'msci_world', label: 'MSCI World', status: 'changed', date: '2026-12-02', entries: 5, exits: 4, turnoverPct: 1.2, kind: 'rebalancement' };
+  await runPeriodicJobs(store, {
+    now: new Date('2026-12-02T05:30:00Z'),
+    state: {},
+    refreshActiveFunds: async () => {
+      order.push('funds');
+      return { count: 1, moves: [{ key: 'independance_europe_small', label: 'Indépendance Europe Small', asOf: '2026-11-28', entries: 2, exits: 1, count: 48 }] };
+    },
+    getIndicesData: async () => ({ refreshAll: async () => { order.push('indices'); return { results: [change], changes: [change] }; } }),
+    afterIndicesRefresh: async () => order.push('lens+alerts'),
+  });
+  assert.deepEqual(order, ['funds', 'indices', 'lens+alerts']);
+  const fr = indexEventConditions(db, 'fr', () => true, '2026-12-02');
+  assert.deepEqual(fr.map((c) => [c.key, c.kind]), [
+    ['index:fund-report:independance_europe_small:2026-11-28', 'event'],
+    ['index:rebalance:msci_world:2026-12-02', 'event'],
+  ]);
+  assert.match(fr[0].title, /Indépendance Europe Small : nouveau rapport mensuel \(28\/11\/2026\)/);
+  assert.match(fr[0].text, /2 entrées, 1 sortie \(48 lignes\)/);
+  assert.match(fr[1].title, /MSCI World : rebalancement/);
+  assert.match(fr[1].text, /5 entrées, 4 sorties \(rotation 1,2 %\)/);
+  const en = indexEventConditions(db, 'en', () => true, '2026-12-02');
+  assert.match(en[1].title, /^MSCI World: rebalance$/);
+  // Au-delà de 7 jours, l'évènement reste dans l'historique des alertes mais n'est plus proposé.
+  assert.equal(indexEventConditions(db, 'fr', () => true, '2026-12-20').length, 0);
+});
+
+test('fonds actifs : mouvements du gérant pour un nouveau rapport', async () => {
+  const { newReportMoves } = await import('../src/fund-history.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fund-moves-'));
+  const catalog = { indices: { fund_x: { key: 'fund_x', label: 'Fonds X', kind: 'active', sources: [{ type: 'report', dir: 'active-funds/fund-x' }] } } };
+  const fdir = path.join(dir, 'active-funds', 'fund-x');
+  fs.mkdirSync(fdir, { recursive: true });
+  const yaml = (asOf, names) => `as_of: "${asOf}"\nlabel: Fonds X\ninvested_pct: 95\nholdings:\n${names.map((n, i) => `  - name: ${n}\n    country: France\n    sector: Industrials\n${i < 2 ? '    weight: 5\n' : ''}`).join('')}`;
+  fs.writeFileSync(path.join(fdir, '2026-10-31.yaml'), yaml('2026-10-31', ['ALPHA', 'BETA', 'GAMMA', 'DELTA']));
+  fs.writeFileSync(path.join(fdir, '2026-11-28.yaml'), yaml('2026-11-28', ['ALPHA', 'BETA', 'EPSILON', 'ZETA', 'ETA']));
+  const moves = newReportMoves([{ key: 'fund_x', asOf: '2026-11-28', file: 'x' }, { key: 'fund_x', asOf: '2026-11-28', error: 'boom' }], { dataDir: dir, catalog });
+  assert.deepEqual(moves, [{ key: 'fund_x', label: 'Fonds X', asOf: '2026-11-28', entries: 3, exits: 2, count: 5 }]);
+});

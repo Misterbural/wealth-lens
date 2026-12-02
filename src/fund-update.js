@@ -277,7 +277,7 @@ export async function updateFunds({
         const { report, review } = buildReport(parsed, { label: entry.label, asOf, url, companies, snapshot });
         const file = dryRun ? null : writeReport(dir, report);
         log(`  ${asOf} : ${parsed.count} sociétés${parsed.unnamed ? ` (+${parsed.unnamed} sans nom dans le PDF)` : ''}, ${parsed.top.length} poids publiés${parsed.countries ? '' : ', répartition par pays illisible'} → ${file || '(non écrit)'}`);
-        results.push({ fund: entry.label, asOf, url, file, review, countries: Boolean(parsed.countries) });
+        results.push({ key: entry.key, fund: entry.label, asOf, url, file, review, countries: Boolean(parsed.countries) });
       } catch (e) {
         log(`  ${asOf} : échec (${e.message})`);
         results.push({ fund: entry.label, asOf, url, error: e.message });

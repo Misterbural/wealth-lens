@@ -103,6 +103,14 @@ Les fournisseurs sont appelés une fois par jour et par indice, pas à chaque af
   aux cours ne sont pas un rebalancement : entre deux téléchargements consécutifs, la rotation doit dépasser 5 %
   pour compter, et une ou deux toutes petites lignes (moins de 0,08 % au total) qui apparaissent ou disparaissent
   d'un fichier d'ETF sont ignorées comme bruit d'échantillonnage.
+- **Fonds actifs** (Indépendance AM) : juste avant le téléchargement quotidien, le serveur cherche un nouveau
+  rapport mensuel sur le site du gérant et l'enregistre, pour que le téléchargement du jour l'utilise. Leurs
+  changements sont les mouvements du gérant, comparés d'un rapport à l'autre sur la fiche du fonds, pas des
+  rebalancements d'indice.
+- **Alertes** : un rebalancement, ou un nouveau rapport mensuel d'un fonds actif (avec les entrées et sorties du
+  gérant), est enregistré dans `index_events` et affiché en alerte dans l'app (et en push) sur le patrimoine par
+  défaut, dans la langue de l'instance (`indexEventConditions` dans
+  [`src/index-source-status.js`](../../src/index-source-status.js)).
 - Les lignes de liquidités, futures, changes à terme et autres lignes hors actions d'un fichier d'ETF sont
   écartées ([`src/normalize.js`](../../src/normalize.js)) ; les poids sont ramenés à 100 % des sociétés gardées.
 - Les compositions en cache portent la version des règles (`COMPOSITION_RULES_VERSION`) : une composition
