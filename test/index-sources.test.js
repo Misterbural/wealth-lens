@@ -26,9 +26,9 @@ async function xlsx(rows) {
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
-test('catalogue : 8 indices + fonds Indépendance AM par défaut, ETF physique non iShares en premier', () => {
+test('catalogue : seulement les 8 indices + fonds Indépendance AM par défaut, ETF physique non iShares en premier', () => {
   const { indices } = loadCatalog();
-  const shown = Object.values(indices).filter((e) => e.isDefault).map((e) => e.key);
+  const shown = Object.keys(indices);
   assert.deepEqual(shown, [
     'msci_world', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'sp500', 'nasdaq100',
     'euro_stoxx_50', 'stoxx_europe_600', 'independance_europe_small', 'independance_europe_mid',
@@ -181,19 +181,18 @@ test('HTTP API : ajouter / retirer un indice du catalogue ou personnalisé (avec
   };
   const list = async () => (await fetch(`${base}/api/indices`)).json();
   try {
-    // Indice du catalogue non affiché par défaut : ajouté puis retiré.
-    assert.ok(!(await list()).indices.some((x) => x.key === 'cac40'));
-    const addCac = await post({ op: 'add', key: 'cac40' });
-    assert.equal(addCac.status, 200);
-    assert.ok(addCac.body.list.indices.some((x) => x.key === 'cac40'));
-    assert.ok(!addCac.body.list.available.some((x) => x.key === 'cac40'));
-    const rmCac = await post({ op: 'remove', key: 'cac40' });
-    assert.ok(!rmCac.body.indices.some((x) => x.key === 'cac40'));
-    // Un indice par défaut peut aussi être masqué, puis rajouté.
-    await post({ op: 'remove', key: 'msci_em' });
+    // Un indice par défaut peut être masqué, puis rajouté.
+    assert.deepEqual((await list()).available, []);
+    const rmEm = await post({ op: 'remove', key: 'msci_em' });
+    assert.ok(!rmEm.body.indices.some((x) => x.key === 'msci_em'));
     assert.ok((await list()).available.some((x) => x.key === 'msci_em'));
-    await post({ op: 'add', key: 'msci_em' });
-    assert.ok((await list()).indices.some((x) => x.key === 'msci_em'));
+    const catalogHidden = await (await fetch(`${base}/api/catalog`)).json();
+    assert.equal(catalogHidden.indices.find((x) => x.key === 'msci_em').hidden, true);
+    const addEm = await post({ op: 'add', key: 'msci_em' });
+    assert.equal(addEm.status, 200);
+    assert.ok(addEm.body.list.indices.some((x) => x.key === 'msci_em'));
+    // Clé inconnue du catalogue : refusée (un nouvel indice se crée avec un nom et une source).
+    assert.equal((await post({ op: 'add', key: 'cac40' })).status, 404);
     // Indice suivi (rebalancements) : on désactive d'abord le suivi.
     assert.equal((await post({ op: 'remove', key: 'msci_world' })).status, 400);
 
@@ -222,7 +221,6 @@ test('HTTP API : ajouter / retirer un indice du catalogue ou personnalisé (avec
     // Proposé pour relier une position, et utilisable pour le calcul d'exposition.
     const catalog = await (await fetch(`${base}/api/catalog`)).json();
     assert.ok(catalog.indices.some((x) => x.key === key && x.kind === 'custom'));
-    assert.equal(catalog.indices.find((x) => x.key === 'cac40').hidden, true);
     assert.equal(catalog.indices.find((x) => x.key === 'msci_world').hidden, undefined);
     const compute = await fetch(`${base}/api/compute`, {
       method: 'POST',

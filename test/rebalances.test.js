@@ -66,7 +66,7 @@ test('default watched index is MSCI World with physical ETF prioritized and MSCI
   assert.equal(entry.msci.index_code, '703755');
 
   // Every major index in catalog.yaml has a physical ETF / official primary source ahead of MSCI fallback.
-  for (const key of ['msci_world', 'msci_world_quality', 'msci_world_momentum', 'msci_acwi', 'msci_em', 'msci_usa', 'msci_usa_quality', 'sp500', 'nasdaq100', 'euro_stoxx_50', 'stoxx_europe_600', 'cac40']) {
+  for (const key of ['msci_world', 'msci_world_momentum', 'msci_acwi', 'msci_em', 'sp500', 'nasdaq100', 'euro_stoxx_50', 'stoxx_europe_600']) {
     const ordered = prioritizeRebalanceSources(catalog.indices[key]?.sources);
     assert.ok(ordered.length >= 1, `${key} should have at least 1 rebalance source`);
     assert.notEqual(ordered[0].type, 'msci', `${key} should prioritize physical ETF or official source over delayed MSCI tool`);
@@ -286,7 +286,7 @@ test('SQLite openRebalances & API : full catalog indices, custom physical ETF UR
     assert.equal(initial.cadence, 'bimonthly');
     assert.equal(initial.indices[0].sourceKind, 'etf');
     const availKeys = new Set(initial.availableCatalog.map((c) => c.key));
-    for (const expectedKey of ['sp500', 'nasdaq100', 'msci_world_quality', 'msci_usa', 'msci_usa_quality', 'euro_stoxx_50', 'stoxx_europe_600', 'cac40']) {
+    for (const expectedKey of ['sp500', 'nasdaq100', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'euro_stoxx_50', 'stoxx_europe_600']) {
       assert.ok(availKeys.has(expectedKey), `availableCatalog should include ${expectedKey}`);
     }
 

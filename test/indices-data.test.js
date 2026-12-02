@@ -35,15 +35,12 @@ test('HTTP API /api/indices: zero-network list, per-index detail with source/syn
     assert.equal(fetchCalls, 0, 'listing indices must not perform network fetches');
     assert.equal(list.cadence, 'bimonthly');
     const keys = new Set(list.indices.map((x) => x.key));
-    // Default list: the 8 core indices + Indépendance AM funds; the rest is available to add.
+    // Default list: the 8 core indices + Indépendance AM funds (catalog.yaml holds nothing else).
     assert.deepEqual([...keys].sort(), [
       'euro_stoxx_50', 'independance_europe_mid', 'independance_europe_small', 'msci_acwi', 'msci_em',
       'msci_world', 'msci_world_momentum', 'nasdaq100', 'sp500', 'stoxx_europe_600',
     ]);
-    const available = new Set(list.available.map((x) => x.key));
-    for (const k of ['msci_world_quality', 'msci_usa', 'msci_usa_quality', 'msci_usa_quality_ats', 'cac40']) {
-      assert.ok(available.has(k), `${k} should be available to add`);
-    }
+    assert.deepEqual(list.available, []);
     const worldRow = list.indices.find((x) => x.key === 'msci_world');
     assert.equal(worldRow.rebalance.watched, true);
     assert.equal(worldRow.activeSource.kind, 'etf');

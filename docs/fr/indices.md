@@ -9,21 +9,22 @@ Ces règles sont appliquées dans le code (chemins entre crochets) et vérifiée
 Réglages > Données des indices affiche par défaut : MSCI World, MSCI ACWI, MSCI Emerging Markets,
 MSCI World Momentum, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600 et les fonds Indépendance AM.
 
-Les autres indices du catalogue (`default: false` dans [`catalog.yaml`](../../catalog.yaml) : MSCI World Quality,
-MSCI USA, MSCI USA Quality, MSCI USA Quality Advanced Target Select, CAC 40) restent disponibles via
-**Ajouter un indice**, et les positions ou cibles déjà liées à l'un d'eux continuent de fonctionner.
+[`catalog.yaml`](../../catalog.yaml) ne contient que ceux-là. Tout autre indice est ajouté par l'utilisateur (ci-dessous).
 
 ## Ajouter ou retirer un indice
 
-**Ajouter un indice** propose les indices du catalogue, ou crée un indice personnalisé avec sa propre source :
+**Ajouter un indice** crée un indice à partir d'un nom et de sa source :
 
 - les positions du jour d'un ETF physique qui le réplique (lien CSV, XLSX ou JSON ; les pages produit iShares
   et Xtrackers sont converties automatiquement ; les adresses privées sont refusées) ;
-- éventuellement un code d'indice MSCI, utilisé en secours (nom et poids seulement).
+- pour un indice MSCI, son code MSCI : source de secours (nom et poids seulement), et l'indice est alors
+  considéré comme classé par MSCI.
+
+Un indice par défaut retiré de la liste peut être rajouté depuis le même panneau.
 
 Les choix sont enregistrés en base SQLite (table `index_list`, [`src/indices-data.js`](../../src/indices-data.js))
-et survivent aux redémarrages et mises à jour. **Retirer de la liste** masque un indice du catalogue (il peut
-être rajouté) ou supprime un indice personnalisé. Pour un indice dont les rebalancements sont suivis, il faut
+et survivent aux redémarrages et mises à jour. **Retirer de la liste** masque un indice par défaut ou supprime un
+indice ajouté. Pour un indice dont les rebalancements sont suivis, il faut
 d'abord désactiver le suivi. Un indice personnalisé peut être relié à une position pour la transparence.
 
 ## Sources, dans l'ordre

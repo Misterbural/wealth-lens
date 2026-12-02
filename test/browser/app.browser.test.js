@@ -1640,7 +1640,7 @@ test('Wealth Lens : Desktop Backtest (equity sleeve capital default), Rebalances
     const catValues = await page.$$eval('#reb-cat-key option', (opts) => opts.map((o) => o.value));
     assert.ok(catValues.includes('sp500'), 'Rebalances catalog should include S&P 500');
     assert.ok(catValues.includes('nasdaq100'), 'Rebalances catalog should include Nasdaq-100');
-    assert.ok(catValues.includes('msci_world_quality'), 'Rebalances catalog should include MSCI World Quality');
+    assert.ok(catValues.includes('msci_world_momentum'), 'Rebalances catalog should include MSCI World Momentum');
 
     // EN -> FR language switch in header (page reloads and preserves active tab)
     await Promise.all([
@@ -2576,19 +2576,21 @@ test('Wealth Lens : Settings Index Data list, openable per-index page, two-index
         assert.match(listTxt, /S&P 500/);
         assert.match(listTxt, /Nasdaq-100/);
         assert.ok(await page.locator('#idx-open-compare').isVisible(), 'Desktop Settings should expose Compare two indices button');
-        assert.doesNotMatch(listTxt, /CAC 40|MSCI USA Quality/, 'Optional catalog indices are not listed by default');
+        assert.doesNotMatch(listTxt, /CAC 40|MSCI USA Quality/, 'Only the default indices ship in catalog.yaml');
 
-        // Add an index: suggested catalog index (CAC 40) opens its page, then remove it from the list.
+        // Add an index with its own data source: it opens its page, then remove it from the list.
         await page.click('#idx-add-toggle');
         await page.waitForSelector('#idx-add-form', { state: 'visible' });
-        await page.selectOption('#idx-add-key', 'cac40');
+        await page.fill('#idx-add-label', 'MSCI World Quality');
+        await page.fill('#idx-add-url', 'https://etf.dws.com/en-gb/IE00BL25JL35-msci-world-quality-factor-ucits-etf-1c/');
+        await page.fill('#idx-add-code', '702787');
         await page.click('#idx-add-form button[type="submit"]');
         await page.waitForSelector('#index-detail-page #idx-remove-btn', { state: 'visible', timeout: 10000 });
-        assert.match(page.url(), /indice=cac40/);
+        assert.match(page.url(), /indice=custom_msci_world_quality/);
         await page.click('#idx-remove-btn');
         await page.click('dialog.confirm-dialog button[value="ok"]');
         await page.waitForSelector('#indices-section .idx-card', { state: 'visible', timeout: 10000 });
-        assert.equal(await page.locator('#indices-section [data-idx-open="cac40"]').count(), 0, 'Removed index leaves the list');
+        assert.equal(await page.locator('#indices-section [data-idx-open^="custom_"]').count(), 0, 'Removed index leaves the list');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Desktop Settings Index Data list must have 0px overflow');
 
         // Click MSCI World to open its dedicated page.

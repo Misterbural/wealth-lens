@@ -13,9 +13,10 @@
 # 3. `classification: msci` marks a source whose country / sector are MSCI's (an ETF
 #    replicating an MSCI index). When two sources disagree on a company's country or
 #    sector, the MSCI one wins everywhere (see src/classification.js).
-# 4. `default: false` keeps an index out of the default list: it stays available in
-#    "Add an index" (and keeps working for positions already linked to it).
-#    Users can also add their own index with its own data source (stored in SQLite).
+# 4. This file only holds the default indices. Any other index is added by the user
+#    from Settings > Index data with a name and its data source (physical ETF holdings
+#    link, plus an MSCI code for an MSCI index), stored in SQLite (src/indices-data.js).
+#    A default index can be hidden from the list and added back.
 #
 #   type: http    Public file: physical ETF daily holdings (CSV / XLSX / JSON) or official PDF (Euronext).
 #   type: msci    Public MSCI constituents tool (last-resort fallback; may lag live rebalances).
@@ -189,73 +190,6 @@ indices:
         discovery:
           site: https://www.independance-am.com
           slug: reporting-europe-mid-i-eur-c3-fr
-
-  # ------------------------------------------------- optional (not shown by default)
-  # Available from "Add an index"; positions or targets already linked to them keep working.
-
-  msci_world_quality:
-    label: MSCI World Quality
-    default: false
-    etfs: iShares Edge MSCI World Quality Factor (IWQU), Xtrackers MSCI World Quality (XDEQ)
-    sources:
-      - type: http
-        exact: false
-        classification: msci
-        label: Xtrackers MSCI World Quality UCITS ETF 1C (XDEQ, daily holdings)
-        url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/IE00BL25JL35/
-      - type: http
-        exact: false
-        classification: msci
-        label: iShares Edge MSCI World Quality Factor UCITS ETF (IWQU, daily holdings)
-        url: https://www.ishares.com/uk/individual/en/products/270054/ishares-msci-world-quality-factor-ucits-etf/1506575576011.ajax?fileType=csv&fileName=IWQU_holdings&dataType=fund
-      - type: msci
-        index_code: "702787"
-
-  msci_usa:
-    label: MSCI USA
-    default: false
-    etfs: Xtrackers MSCI USA (XD9U), iShares MSCI USA UCITS (CSUS / CU1), Amundi MSCI USA Daily 2x (CL2)
-    sources:
-      - type: http
-        exact: false
-        classification: msci
-        label: Xtrackers MSCI USA UCITS ETF 1C (XD9U, daily holdings)
-        url: https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/IE00BJ0KDR00/
-      - type: http
-        exact: false
-        classification: msci
-        label: iShares MSCI USA UCITS ETF (CSUS / CU1, daily holdings)
-        url: https://www.ishares.com/uk/individual/en/products/253740/ishares-msci-usa-b-ucits-etf/1506575576011.ajax?fileType=csv&fileName=CSUS_holdings&dataType=fund
-      - type: msci
-        index_code: "984000"
-
-  msci_usa_quality:
-    label: MSCI USA Quality
-    default: false
-    etfs: iShares MSCI USA Quality Factor ETF (QUAL)
-    sources:
-      - type: http
-        exact: false
-        classification: msci
-        label: iShares MSCI USA Quality Factor ETF (QUAL, daily holdings)
-        url: https://www.ishares.com/us/products/256101/ishares-msci-usa-quality-factor-etf/1467271812596.ajax?fileType=csv&fileName=QUAL_holdings&dataType=fund
-
-  msci_usa_quality_ats:
-    label: MSCI USA Quality Advanced Target Select
-    default: false
-    etfs: UBS Factor MSCI USA Quality Screened (IE00BX7RRJ27)
-    sources:
-      - type: msci
-        index_code: "752969"
-
-  cac40:
-    label: CAC 40
-    default: false
-    etfs: Amundi CAC 40 (CAC / C40), BNP Paribas Easy CAC 40
-    sources:
-      - type: http
-        label: Euronext – official CAC 40 composition (quarterly PDF)
-        url: https://live.euronext.com/sites/default/files/documentation/index-composition/CAC_40_Index_Composition.pdf
 
 # Country / sector reference, used to fill companies a source leaves blank (MSCI, Nasdaq,
 # Invesco, Slickcharts, Euronext) and to enforce one classification per company across

@@ -9,21 +9,21 @@ These rules are enforced in code (paths in brackets) and covered by `test/index-
 Settings > Index data shows by default: MSCI World, MSCI ACWI, MSCI Emerging Markets, MSCI World Momentum,
 S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600 and the Indépendance AM funds.
 
-Other catalog indices (`default: false` in [`catalog.yaml`](../catalog.yaml): MSCI World Quality, MSCI USA,
-MSCI USA Quality, MSCI USA Quality Advanced Target Select, CAC 40) stay available from **Add an index**, and
-positions or targets already linked to them keep working.
+[`catalog.yaml`](../catalog.yaml) holds only these. Any other index is added by the user (below).
 
 ## Adding or removing an index
 
-**Add an index** offers the suggested catalog indices, or creates a custom index from its own data source:
+**Add an index** creates an index from a name and its data source:
 
 - the daily holdings of a physical ETF replicating it (CSV, XLSX or JSON link; iShares and Xtrackers product
   pages are converted to their holdings file automatically; private hosts are refused);
-- optionally an MSCI index code, used as a fallback (name and weight only).
+- for an MSCI index, its MSCI code: fallback source (name and weight only), and it marks the index as
+  MSCI-classified.
+
+A default index removed from the list can be added back from the same panel.
 
 Choices are stored in SQLite (`index_list` table, [`src/indices-data.js`](../src/indices-data.js)) and survive
-restarts and updates. **Remove from the list** hides a catalog index (it can be added back) or deletes a custom
-one. An index whose rebalances are tracked must have tracking disabled first. Custom indices can be linked to
+restarts and updates. **Remove from the list** hides a default index or deletes a user-added one. An index whose rebalances are tracked must have tracking disabled first. Custom indices can be linked to
 positions for look-through.
 
 ## Sources, in order

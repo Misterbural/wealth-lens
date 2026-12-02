@@ -269,7 +269,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     return `<div class="idx-add-panel">
         ${local.addError ? `<div class="alert error">${esc(local.addError)}</div>` : ''}
         <form class="reb-add-form" id="idx-add-form">
-          ${catOpts ? `<label class="reb-field-cat">${esc(tr('Suggested index', 'Indice proposé'))}
+          ${catOpts ? `<label class="reb-field-cat">${esc(tr('Hidden default index', 'Indice par défaut masqué'))}
             <select id="idx-add-key" ${busy}><option value="">— ${esc(tr('Or create your own below…', 'Ou créez le vôtre ci-dessous…'))}</option>${catOpts}</select>
           </label>` : ''}
           <label class="reb-field-label">${esc(tr('Name', 'Nom'))}
@@ -278,7 +278,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
           <label class="reb-field-url">${esc(tr('Data source: physical ETF holdings link', 'Source des données : lien des positions d’un ETF physique'))}
             <input id="idx-add-url" type="url" value="${esc(d.url)}" placeholder="https://etf.dws.com/… · https://www.ishares.com/… · CSV / XLSX" ${busy}>
           </label>
-          <label class="reb-field-code">${esc(tr('Fallback MSCI code', 'Code MSCI de secours'))}
+          <label class="reb-field-code">${esc(tr('MSCI code (MSCI index)', 'Code MSCI (indice MSCI)'))}
             <input id="idx-add-code" value="${esc(d.code)}" inputmode="numeric" placeholder="${esc(tr('e.g. 990100', 'ex. 990100'))}" ${busy}>
           </label>
           <label class="reb-field-url">${esc(tr('Replicating ETFs (optional)', 'ETF qui le répliquent (facultatif)'))}
@@ -287,8 +287,8 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
           <button type="submit" class="btn-primary reb-field-submit" ${busy}>${esc(local.addBusy ? tr('Adding…', 'Ajout…') : tr('Add', 'Ajouter'))}</button>
         </form>
         <p class="muted small reb-form-hint">${esc(tr(
-          'Pick a suggested index, or name your own and give its data source: the daily holdings of a physical ETF replicating it (CSV, XLSX or JSON link, or an Xtrackers / iShares product page, converted automatically), and optionally an MSCI index code used as a fallback. Prefer Xtrackers or SPDR files: iShares often refuses requests coming from a server.',
-          'Choisissez un indice proposé, ou nommez le vôtre et indiquez sa source : les positions du jour d’un ETF physique qui le réplique (lien CSV, XLSX ou JSON, ou page produit Xtrackers / iShares, convertie automatiquement), et éventuellement un code d’indice MSCI utilisé en secours. Préférez les fichiers Xtrackers ou SPDR : iShares refuse souvent les requêtes venant d’un serveur.',
+          'Name the index and give its data source: the daily holdings of a physical ETF replicating it (CSV, XLSX or JSON link, or an Xtrackers / iShares product page, converted automatically), plus its MSCI code for an MSCI index (fallback source, and MSCI classification for countries and sectors). Prefer Xtrackers or SPDR files: iShares refuses requests coming from a server.',
+          'Nommez l’indice et indiquez sa source : les positions du jour d’un ETF physique qui le réplique (lien CSV, XLSX ou JSON, ou page produit Xtrackers / iShares, convertie automatiquement), et son code MSCI s’il s’agit d’un indice MSCI (source de secours, et classification MSCI des pays et secteurs). Préférez les fichiers Xtrackers ou SPDR : iShares refuse les requêtes venant d’un serveur.',
         ))}</p>
       </div>`;
   }
