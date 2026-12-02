@@ -2,11 +2,14 @@
 // Core mobile module for Wealth Lens (/app): state, API, formatting, bottom sheets, and chart touch.
 import { addMonths, buildCurve, currentMonth, isMonth, monthIndex, parisDate, settingsPatch } from '/patrimoine-model.js';
 import {
-  getLang, labelAccountKind, labelBondSleeve, labelBudgetCategory, labelClass, labelCountry, labelRepartition, labelScope, labelSector, locale, setLang, t, tr,
+  adoptServerLang, applyStaticI18n, getLang, labelAccountKind, labelBondSleeve, labelBudgetCategory, labelClass, labelCountry, labelMovementHelp, labelMovementType, labelRepartition, labelScope, labelSector, locale, setLang, t, tr,
 } from '/i18n-client.js';
 
+// Textes fixes de mobile.html (aria-label, chargement) dans la langue choisie.
+if (typeof document !== 'undefined') applyStaticI18n();
+
 export {
-  getLang, labelAccountKind, labelBondSleeve, labelBudgetCategory, labelClass, labelCountry, labelRepartition, labelScope, labelSector, locale, setLang, t, tr,
+  getLang, labelAccountKind, labelBondSleeve, labelBudgetCategory, labelClass, labelCountry, labelMovementHelp, labelMovementType, labelRepartition, labelScope, labelSector, locale, setLang, t, tr,
 };
 
 export function clearPeopleCache() {
@@ -29,6 +32,7 @@ async function loadPeople() {
     }
     if (res.ok) {
       const d = await res.json();
+      adoptServerLang(d?.lang);
       const list = Array.isArray(d?.people) ? d.people : [];
       const v = { people: list, defaultPerson: d.defaultPerson || list[0]?.id || null, androidPackage: d.androidPackage || null };
       try {
@@ -178,9 +182,9 @@ export async function api(path, body, { fresh = false } = {}) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.authRequired) {
     location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`);
-    throw Object.assign(new Error(data.error || 'Authentication required.'), { status: 401, authRequired: true });
+    throw Object.assign(new Error(data.error || tr('Authentication required.', 'Authentification requise.')), { status: 401, authRequired: true });
   }
-  if (!res.ok) throw Object.assign(new Error(data.error || `Error ${res.status}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data.error || `${tr('Error', 'Erreur')} ${res.status}`), { status: res.status });
   if (data?.settings && typeof data.settings === 'object') settingsBase.set(data.settings, structuredClone(data.settings));
   return data;
 }

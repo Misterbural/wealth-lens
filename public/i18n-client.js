@@ -1,5 +1,10 @@
-// Browser i18n wrapper over /i18n.js (English default, French toggle).
-// Persists selection in localStorage['wealth-lens-lang'] and provides DOM auto-translation.
+// Browser i18n wrapper over /i18n.js (English / French) with DOM auto-translation.
+// Language resolution, in order:
+//   1. the choice remembered on this browser (localStorage['wealth-lens-lang'], cookie 'wl-lang'),
+//   2. the language saved on the server for this instance (adoptServerLang, once the API answers),
+//   3. on a first visit, the browser's preferred languages (navigator.languages), English otherwise.
+// Changing the language (setLang) saves it on this browser and on the server, so every device
+// opens in the same language next time.
 
 import {
   accountKindLabel,
@@ -11,8 +16,10 @@ import {
   DEFAULT_LANG,
   HOUSEHOLD_I18N,
   localeOf,
+  movementTypeHelp,
   movementTypeLabel,
   normalizeLang,
+  SUPPORTED_LANGS,
   repartitionLabelI18n,
   RISK_PROFILE_I18N,
   scopeLabel,
@@ -21,30 +28,98 @@ import {
 } from '/i18n.js';
 
 const STORAGE_KEY = 'wealth-lens-lang';
+const COOKIE = 'wl-lang';
+const SUPPORTED = new Set(SUPPORTED_LANGS);
 
 function readStoredLang() {
   try {
     const v = localStorage.getItem(STORAGE_KEY);
-    if (v === 'en' || v === 'fr') return v;
+    if (SUPPORTED.has(v)) return v;
   } catch {}
+  try {
+    const m = document.cookie.match(/(?:^|;\s*)wl-lang=(en|fr)\b/);
+    if (m) return m[1];
+  } catch {}
+  return null;
+}
+
+/** First supported language in the browser's preference list (navigator.languages). */
+export function browserLang(nav = globalThis.navigator) {
+  const list = nav?.languages?.length ? nav.languages : [nav?.language];
+  for (const l of list) {
+    const code = String(l || '').toLowerCase().split(/[-_]/)[0];
+    if (SUPPORTED.has(code)) return code;
+  }
   return DEFAULT_LANG;
 }
 
-let currentLang = readStoredLang();
+function remember(lang) {
+  try {
+    localStorage.setItem(STORAGE_KEY, lang);
+  } catch {}
+  try {
+    document.cookie = `${COOKIE}=${lang}; Path=/; Max-Age=${400 * 86400}; SameSite=Lax`;
+  } catch {}
+}
+
+/** Saves the language on the server (instance preference); silent when offline or signed out. */
+function saveOnServer(lang) {
+  try {
+    fetch('/api/patrimoine/preferences', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {}
+}
+
+let storedLang = readStoredLang();
+let currentLang = storedLang || browserLang();
 document.documentElement.lang = currentLang;
 
 export function getLang() {
   return currentLang;
 }
 
-export function setLang(lang, { reload = true } = {}) {
+export function setLang(lang, { reload = true, persist = true } = {}) {
   const next = normalizeLang(lang);
   currentLang = next;
+  storedLang = next;
   document.documentElement.lang = next;
-  try {
-    localStorage.setItem(STORAGE_KEY, next);
-  } catch {}
+  remember(next);
+  if (persist) saveOnServer(next);
   if (reload) location.reload();
+}
+
+/**
+ * Reconciles this browser with the language saved on the server (GET /api/patrimoine → lang).
+ * The server value wins, so a language chosen on one device follows on the others; when the
+ * server has none yet, the language in use here is saved there. Returns true when the page
+ * reloads to switch language.
+ */
+export function adoptServerLang(serverLang) {
+  const s = SUPPORTED.has(serverLang) ? serverLang : null;
+  if (!s) {
+    saveOnServer(currentLang);
+    return false;
+  }
+  if (s === currentLang) {
+    if (storedLang !== s) {
+      storedLang = s;
+      remember(s);
+    }
+    return false;
+  }
+  // Guard against a reload loop when this browser cannot store anything.
+  try {
+    if (sessionStorage.getItem('wl-lang-adopted') === s) return false;
+    sessionStorage.setItem('wl-lang-adopted', s);
+  } catch {
+    return false;
+  }
+  setLang(s, { persist: false });
+  return true;
 }
 
 export const isFr = () => currentLang === 'fr';
@@ -61,6 +136,7 @@ export const labelScope = (sc) => scopeLabel(sc, currentLang);
 export const labelRepartition = (lbl) => repartitionLabelI18n(lbl, currentLang);
 export const labelBondSleeve = (sl) => bondSleeveLabel(sl, currentLang);
 export const labelMovementType = (tp) => movementTypeLabel(tp, currentLang);
+export const labelMovementHelp = (tp, frHelp) => movementTypeHelp(tp, currentLang, frHelp);
 export const labelAccountKind = (k) => accountKindLabel(k, currentLang);
 export const labelBudgetCategory = (cat) => budgetCategoryLabel(cat, currentLang);
 export const labelSector = (s) => sectorLabel(s, currentLang);
@@ -68,6 +144,14 @@ export const labelCountry = (c) => countryLabel(c, currentLang);
 export const labelCrisis = (name) => crisisLabel(name, currentLang);
 export const labelRiskProfile = (k) => RISK_PROFILE_I18N[k]?.[currentLang] || k || '';
 export const labelHousehold = (k) => HOUSEHOLD_I18N[k]?.[currentLang] || k || '';
+const MCP_SCOPE_FR = {
+  'budget:write': 'Budget (catégories, règles, opérations manuelles, enveloppes, abonnements)',
+  'suivi:write': 'Suivi (tâches et notes)',
+  'portefeuille:write': 'Portefeuille (ajout de mouvements, positions manuelles, profil, relevé mensuel — aucune suppression)',
+  'sync:trigger': 'Synchronisations (banques DSP2 et cours)',
+};
+/** Description d'un scope d'écriture MCP (en : libellé envoyé par le serveur). */
+export const labelMcpScope = (sc, en) => (currentLang === 'fr' && MCP_SCOPE_FR[sc]) || en || sc;
 
 /** Applies data-i18n, data-i18n-placeholder, data-i18n-title, data-i18n-aria inside root. */
 export function applyStaticI18n(root = document) {

@@ -702,59 +702,59 @@ export function render() {
 
 function txSheet() {
   const t = local.selectedTx;
-  if (!t) return '<p class="empty">Opération introuvable.</p>';
+  if (!t) return `<p class="empty">${esc(tr('Transaction not found.', 'Opération introuvable.'))}</p>`;
   const acc = t.accountKey ? local.accByKey.get(t.accountKey) : null;
   const isRec = !!(t.recurringConfirmed || t.isRecurring);
   const carryLbl = t.budgetDate && t.budgetDate !== t.date ? budgetMonthLabel(t.budgetDate) : '';
-  return `<div class="sheet-head"><h3 class="with-logo">${catLogo(t.categoryId, { recurring: isRec, cls: 'logo lg' })}<span>${esc(t.merchantLabel || t.counterparty || t.description)}</span></h3><button type="button" class="sheet-close" data-sheet-close aria-label="Fermer">✕</button></div>
-    ${srow('Montant', signedEuro(t.amount, 2), cls(t.amount))}
+  return `<div class="sheet-head"><h3 class="with-logo">${catLogo(t.categoryId, { recurring: isRec, cls: 'logo lg' })}<span>${esc(t.merchantLabel || t.counterparty || t.description)}</span></h3><button type="button" class="sheet-close" data-sheet-close aria-label="${esc(tr('Close', 'Fermer'))}">✕</button></div>
+    ${srow(tr('Amount', 'Montant'), signedEuro(t.amount, 2), cls(t.amount))}
     ${srow('Date', dayText(t.date))}
-    ${acc ? srow('Compte', esc(acc.name)) : ''}
+    ${acc ? srow(tr('Account', 'Compte'), esc(acc.name)) : ''}
     ${carryLbl ? srow('Budget', `→ ${carryLbl}`) : ''}
     ${isRec ? srow(tr('Subscription', 'Abonnement'), tr('Confirmed (↻)', 'Confirmé (↻)')) : ''}
-    ${t.status === 'PDNG' ? srow('Statut', 'En attente (incluse au mois)') : ''}
+    ${t.status === 'PDNG' ? srow(tr('Status', 'Statut'), tr('Pending (counted in the month)', 'En attente (incluse au mois)')) : ''}
     ${t.description && t.description !== t.merchantLabel ? `<p class="note">${esc(t.description)}</p>` : ''}
-    <div class="field"><label for="bg-sh-cat">Catégorie</label><select id="bg-sh-cat" name="bg-sh-cat" data-bg-sh-cat>${leafOptions(t.categoryId)}</select></div>
+    <div class="field"><label for="bg-sh-cat">${esc(tr('Category', 'Catégorie'))}</label><select id="bg-sh-cat" name="bg-sh-cat" data-bg-sh-cat>${leafOptions(t.categoryId)}</select></div>
     <div class="btn-row" style="margin-top:12px">
-      <button type="button" class="btn" data-bg-open-picker>Créer une règle</button>
-      <button type="button" class="btn" data-bg-sh-excl>${t.excluded ? 'Inclure' : 'Exclure'}</button>
+      <button type="button" class="btn" data-bg-open-picker>${esc(tr('Create a rule', 'Créer une règle'))}</button>
+      <button type="button" class="btn" data-bg-sh-excl>${t.excluded ? esc(tr('Include', 'Inclure')) : esc(tr('Exclude', 'Exclure'))}</button>
     </div>
-    ${!isRec && !t.excluded ? '<button type="button" class="btn block" style="margin-top:10px" data-bg-sh-abo>↻ Marquer comme abonnement</button>' : ''}
-    ${t.source === 'manual' ? '<button type="button" class="btn block" style="margin-top:10px" data-bg-sh-del>Supprimer l’opération</button>' : ''}`;
+    ${!isRec && !t.excluded ? `<button type="button" class="btn block" style="margin-top:10px" data-bg-sh-abo>↻ ${esc(tr('Mark as subscription', 'Marquer comme abonnement'))}</button>` : ''}
+    ${t.source === 'manual' ? `<button type="button" class="btn block" style="margin-top:10px" data-bg-sh-del>${esc(tr('Delete the transaction', 'Supprimer l’opération'))}</button>` : ''}`;
 }
 
 function pickerSheet() {
   const pk = local.picker;
   if (!pk) return '';
-  return `<h3>Créer une règle</h3>
-    <p class="note">Touchez les mots à retenir :</p>
+  return `<h3>${esc(tr('Create a rule', 'Créer une règle'))}</h3>
+    <p class="note">${esc(tr('Tap the words to keep:', 'Touchez les mots à retenir :'))}</p>
     <div class="bg-word-chips">${pk.tokens.map((tok) => `<button type="button" class="bg-wchip ${pk.keys.has(tok.key) ? 'on' : ''} ${tok.noise ? 'noise' : ''}" data-bg-pk-tok="${esc(tok.key)}">${esc(tok.text)}</button>`).join('')}</div>
-    <div class="field"><label for="bg-pk-cat">Catégorie cible</label><select id="bg-pk-cat" name="bg-pk-cat" data-bg-pk-cat>${leafOptions(pk.categoryId, { includeEmpty: false })}</select></div>
-    <label class="field" style="display:flex;align-items:center;gap:8px;flex-direction:row"><input id="bg-pk-rec" name="bg-pk-rec" type="checkbox" data-bg-pk-rec ${pk.isRecurring ? 'checked' : ''} style="width:auto"> <span>Marquer comme abonnement récurrent</span></label>
-    <p class="note">${pk.preview ? `${plural(pk.preview.count, 'opération éligible', 'opérations éligibles')} (hors catégories manuelles).` : 'Calcul de l’aperçu…'}</p>
-    <button type="button" class="btn primary block" data-bg-pk-save ${!pk.keys.size ? 'disabled' : ''}>Enregistrer et appliquer</button>`;
+    <div class="field"><label for="bg-pk-cat">${esc(tr('Target category', 'Catégorie cible'))}</label><select id="bg-pk-cat" name="bg-pk-cat" data-bg-pk-cat>${leafOptions(pk.categoryId, { includeEmpty: false })}</select></div>
+    <label class="field" style="display:flex;align-items:center;gap:8px;flex-direction:row"><input id="bg-pk-rec" name="bg-pk-rec" type="checkbox" data-bg-pk-rec ${pk.isRecurring ? 'checked' : ''} style="width:auto"> <span>${esc(tr('Mark as a recurring subscription', 'Marquer comme abonnement récurrent'))}</span></label>
+    <p class="note">${pk.preview ? `${plural(pk.preview.count, tr('eligible transaction', 'opération éligible'), tr('eligible transactions', 'opérations éligibles'))} ${tr('(manual categories excluded).', '(hors catégories manuelles).')}` : tr('Computing preview…', 'Calcul de l’aperçu…')}</p>
+    <button type="button" class="btn primary block" data-bg-pk-save ${!pk.keys.size ? 'disabled' : ''}>${esc(tr('Save and apply', 'Enregistrer et appliquer'))}</button>`;
 }
 
 function newTxSheet() {
   const f = local.newTx;
-  return `<h3>Opération manuelle</h3>
+  return `<h3>${esc(tr('Manual transaction', 'Opération manuelle'))}</h3>
     <div class="field"><label for="bg-ntx-date">Date</label><input id="bg-ntx-date" name="bg-ntx-date" type="date" data-bg-ntx="date" value="${esc(f.date)}"></div>
-    <div class="field"><label for="bg-ntx-amount">Montant (€, négatif = dépense)</label><input id="bg-ntx-amount" name="bg-ntx-amount" type="number" step="0.01" data-bg-ntx="amount" value="${esc(f.amount)}" placeholder="-18.50"></div>
-    <div class="field"><label for="bg-ntx-label">Marchand / libellé</label><input id="bg-ntx-label" name="bg-ntx-label" data-bg-ntx="merchantLabel" value="${esc(f.merchantLabel)}" placeholder="Boulangerie, Salaire…"></div>
-    <div class="field"><label for="bg-ntx-cat">Catégorie</label><select id="bg-ntx-cat" name="bg-ntx-cat" data-bg-ntx="categoryId">${leafOptions(f.categoryId, { emptyLabel: 'Auto (règles / enseignes)' })}</select></div>
-    <button type="button" class="btn primary block" data-bg-ntx-save>Enregistrer</button>`;
+    <div class="field"><label for="bg-ntx-amount">${esc(tr('Amount (€, negative = expense)', 'Montant (€, négatif = dépense)'))}</label><input id="bg-ntx-amount" name="bg-ntx-amount" type="number" step="0.01" data-bg-ntx="amount" value="${esc(f.amount)}" placeholder="-18.50"></div>
+    <div class="field"><label for="bg-ntx-label">${esc(tr('Merchant / label', 'Marchand / libellé'))}</label><input id="bg-ntx-label" name="bg-ntx-label" data-bg-ntx="merchantLabel" value="${esc(f.merchantLabel)}" placeholder="${esc(tr('Bakery, Salary…', 'Boulangerie, Salaire…'))}"></div>
+    <div class="field"><label for="bg-ntx-cat">${esc(tr('Category', 'Catégorie'))}</label><select id="bg-ntx-cat" name="bg-ntx-cat" data-bg-ntx="categoryId">${leafOptions(f.categoryId, { emptyLabel: tr('Auto (rules / merchants)', 'Auto (règles / enseignes)') })}</select></div>
+    <button type="button" class="btn primary block" data-bg-ntx-save>${esc(tr('Save', 'Enregistrer'))}</button>`;
 }
 
 function newEnvSheet() {
   const f = local.newEnv;
   const expCats = local.categories.filter((c) => !c.archived && c.kind === 'expense');
-  return `<h3>${f.editing ? 'Modifier l’enveloppe' : 'Nouvelle enveloppe'}</h3>
-    <div class="field"><label for="bg-nenv-cat">Catégorie</label><select id="bg-nenv-cat" name="bg-nenv-cat" data-bg-nenv="categoryId">${expCats.map((c) => {
+  return `<h3>${f.editing ? esc(tr('Edit envelope', 'Modifier l’enveloppe')) : esc(tr('New envelope', 'Nouvelle enveloppe'))}</h3>
+    <div class="field"><label for="bg-nenv-cat">${esc(tr('Category', 'Catégorie'))}</label><select id="bg-nenv-cat" name="bg-nenv-cat" data-bg-nenv="categoryId">${expCats.map((c) => {
       const p = c.parentId ? local.catById.get(c.parentId) : null;
       return `<option value="${c.id}" ${String(f.categoryId) === String(c.id) ? 'selected' : ''}>${esc(p ? `${p.name} › ${c.name}` : c.name)}</option>`;
     }).join('')}</select></div>
-    <div class="field"><label for="bg-nenv-amount">Plafond par mois (€)</label><input id="bg-nenv-amount" name="bg-nenv-amount" type="number" step="1" min="1" data-bg-nenv="amount" value="${esc(f.amount)}" placeholder="450"></div>
-    <button type="button" class="btn primary block" data-bg-nenv-save>Enregistrer</button>`;
+    <div class="field"><label for="bg-nenv-amount">${esc(tr('Monthly cap (€)', 'Plafond par mois (€)'))}</label><input id="bg-nenv-amount" name="bg-nenv-amount" type="number" step="1" min="1" data-bg-nenv="amount" value="${esc(f.amount)}" placeholder="450"></div>
+    <button type="button" class="btn primary block" data-bg-nenv-save>${esc(tr('Save', 'Enregistrer'))}</button>`;
 }
 
 function newRecSheet() {

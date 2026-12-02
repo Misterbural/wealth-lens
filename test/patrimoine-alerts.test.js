@@ -176,3 +176,29 @@ test('email des alertes de fourchette : seulement les règles, lien vers le patr
   assert.match(mail.html, /<a href="https:\/\/invest\.example\.fr\/patrimoine\?p=bob">/);
   assert.equal(ruleAlertEmail('Bob', [alerts[1]]), null);
 });
+
+test('langue : alertes et email dans la langue enregistrée pour l’instance', async () => {
+  const positions = [pos('A', 10, 90), pos('B', 20, 100, { pocket: 'Nasdaq' })];
+  const targets = [{ kind: 'pocket', name: 'World', pct: 50, min: 40, max: 45 }, { kind: 'pocket', name: 'Nasdaq', pct: 50 }];
+  const en = evaluateAlerts({ positions, targets, settings: {}, today: '2026-11-04' });
+  const fr = evaluateAlerts({ positions, targets, settings: {}, today: '2026-11-04', lang: 'fr' });
+  assert.match(en.find((a) => a.key === 'rule:pocket:World').title, /^World below 40%$/);
+  assert.match(fr.find((a) => a.key === 'rule:pocket:World').title, /^World sous 40\s%$/);
+  assert.match(fr.find((a) => a.key === 'rule:pocket:World').text, /Revenir à la cible maintenant : acheter pour environ/);
+  assert.match(fr.find((a) => a.key === 'drift:pocket:Nasdaq').title, /au-dessus de la cible/);
+  assert.match(ruleAlertEmail('Bob', en, { lang: 'en' }).subject, /^Bob: rebalancing needed/);
+  assert.match(ruleAlertEmail('Bob', fr).subject, /^Bob : rééquilibrage à faire/);
+
+  const store = await openStore(':memory:');
+  assert.equal(store.language(), null);
+  assert.throws(() => store.setLanguage('de'));
+  store.setLanguage('fr');
+  assert.equal(store.language(), 'fr');
+  const alerts = openAlerts(store, { extra: (id, today, lang) => [{ key: 'x', kind: 'state', level: 'warn', title: lang, text: '' }] });
+  store.write('alice', 'positions', positions);
+  store.write('alice', 'targets', targets);
+  const opened = await alerts.check('alice', { today: '2026-11-04' });
+  assert.equal(opened.find((a) => a.key === 'x').title, 'fr');
+  assert.match(opened.find((a) => a.key === 'rule:pocket:World').title, /sous/);
+  store.close();
+});

@@ -27,7 +27,7 @@ import { askConfirm, confirmDelete } from '/confirm-dialog.js';
 import { allocLines, parisDate, EURO_FUND_RE, repartitionLabel, looksLikeCurrentAccount, isValueClass, bondSleeve, BOND_SLEEVES, isClosedLine, isLongTerm, kindBase, linkToGoal, monthsBetween, normalizeScope, SCOPES, sortPocketsByClass } from '/patrimoine-model.js';
 import { describeRequired, goalAllocation, goalAllocationAdvice, goalsOverview, requiredReturn } from '/patrimoine-goals.js';
 import {
-  applyStaticI18n, getLang, labelBondSleeve, labelClass, labelCountry, labelRepartition, labelScope, labelSector, locale, setLang, t, tr,
+  adoptServerLang, applyStaticI18n, getLang, labelBondSleeve, labelClass, labelCountry, labelRepartition, labelScope, labelSector, locale, setLang, t, tr,
 } from '/i18n-client.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -187,9 +187,9 @@ async function api(path, body) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.authRequired) {
     location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`);
-    throw Object.assign(new Error(data.error || 'Authentication required.'), { status: 401, authRequired: true });
+    throw Object.assign(new Error(data.error || tr('Authentication required.', 'Authentification requise.')), { status: 401, authRequired: true });
   }
-  if (!res.ok) throw Object.assign(new Error(data.error || `Erreur ${res.status}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data.error || `${tr('Error', 'Erreur')} ${res.status}`), { status: res.status });
   rememberSettings(data);
   return data;
 }
@@ -703,7 +703,7 @@ const evoReadoutPlugin = {
       // Pendant la sélection d'une période : l'encart annonce la période qui sera zoomée.
       const sx = chart.scales.x;
       const [p1, p2] = [evoSelect.start, evoSelect.end].sort((u, v) => u - v).map((px) => dateLabel(sx.getValueForPixel(px), true));
-      box.innerHTML = `<div class="ro-date">Zoom sur la période</div><div class="ro-label">${esc(p1)} → ${esc(p2)}</div>`;
+      box.innerHTML = `<div class="ro-date">${tr('Zoom to period', 'Zoom sur la période')}</div><div class="ro-label">${esc(p1)} → ${esc(p2)}</div>`;
       box.hidden = false;
       if (!narrow) Object.assign(box.style, { top: `${a.top + 6}px`, left: `${a.left + 8}px`, right: '' });
       return;
@@ -1471,8 +1471,8 @@ function renderQuantityCheck() {
   if (!box) return;
   const list = perf.quantityMismatches();
   box.innerHTML = list.length
-    ? `<div class="alert">Quantité différente du journal des mouvements pour ${list.map(({ position: p, quantity: q }) => `<strong>${esc(p.label)}</strong>${p.envelope ? ` (${esc(p.envelope)})` : ''} : ${qtyText(p.quantity)} ici, ${qtyText(q)} d’après le journal`).join(' ; ')}.
-      <button type="button" class="link-btn" id="align-qty">Reprendre les quantités du journal</button></div>`
+    ? `<div class="alert">${tr('Quantity differs from the transaction ledger for', 'Quantité différente du journal des mouvements pour')} ${list.map(({ position: p, quantity: q }) => `<strong>${esc(p.label)}</strong>${p.envelope ? ` (${esc(p.envelope)})` : ''} : ${qtyText(p.quantity)} ${tr('here', 'ici')}, ${qtyText(q)} ${tr('per the ledger', 'd’après le journal')}`).join(' ; ')}.
+      <button type="button" class="link-btn" id="align-qty">${tr('Use the ledger quantities', 'Reprendre les quantités du journal')}</button></div>`
     : '';
 }
 
@@ -1636,22 +1636,22 @@ function priceChangesHtml(p) {
   const key = positionKey(p);
   if (!state.priceChanges) {
     loadPriceChanges().then(() => state.posOpen !== null && renderPosDrawer()).catch(() => {});
-    return '<h3>Prix de part</h3><p class="muted small">Chargement…</p>';
+    return `<h3>${tr('Unit price', 'Prix de part')}</h3><p class="muted small">${tr('Loading…', 'Chargement…')}</p>`;
   }
   const list = (state.pcDraft?.key === key ? state.pcDraft.list : null) || (state.priceChanges[key] || []).map((c) => ({ ...c }));
   state.pcDraft = { key, list };
   const num = (j, f, v, label) => `<input type="number" step="any" min="0" inputmode="decimal" value="${v ?? ''}" placeholder="€" data-pc="${j}" data-pc-field="${f}" aria-label="${label} (€)">`;
   const rows = list.map((c, j) => `<div class="pc-row">
-      <input type="date" value="${esc(c.date || '')}" max="${todayIso()}" data-pc="${j}" data-pc-field="date" aria-label="Date d’effet">
-      ${num(j, 'buy', c.buy, 'Prix de souscription')}
-      ${num(j, 'price', c.price, 'Prix de retrait')}
-      <button type="button" class="icon-btn" data-pc-del="${j}" aria-label="Retirer ce changement" title="Retirer">✕</button>
+      <input type="date" value="${esc(c.date || '')}" max="${todayIso()}" data-pc="${j}" data-pc-field="date" aria-label="${esc(tr('Effective date', 'Date d’effet'))}">
+      ${num(j, 'buy', c.buy, tr('Subscription price', 'Prix de souscription'))}
+      ${num(j, 'price', c.price, tr('Redemption price', 'Prix de retrait'))}
+      <button type="button" class="icon-btn" data-pc-del="${j}" aria-label="${esc(tr('Remove this change', 'Retirer ce changement'))}" title="${esc(tr('Remove', 'Retirer'))}">✕</button>
     </div>`).join('');
-  return `<h3>Prix de part</h3>
-    ${rows ? '<div class="pc-row pc-head small muted"><span>Date d’effet</span><span>Souscription</span><span>Retrait</span><span></span></div>' : ''}
-    <div class="pc-list">${rows || `<p class="muted small">Aucun changement saisi : la performance part du prix de vos mouvements${numOrNull(p.price) > 0 ? ` et du prix actuel (${esc(euro(p.price, 2))})` : ''}.</p>`}</div>
-    <button type="button" class="btn-secondary pc-add" data-pc-add>+ Ajouter un changement de prix</button>
-    <p class="muted small d-note" data-pc-state>Une ligne par date d’effet (achat au départ, puis chaque hausse ou baisse). Vos parts sont valorisées au prix de retrait, vos achats comptent au prix payé : juste après un achat, la performance est négative des frais de souscription. Le prix de souscription pré-remplit les achats et loyers réinvestis.</p>`;
+  return `<h3>${tr('Unit price', 'Prix de part')}</h3>
+    ${rows ? `<div class="pc-row pc-head small muted"><span>${tr('Effective date', 'Date d’effet')}</span><span>${tr('Subscription', 'Souscription')}</span><span>${tr('Redemption', 'Retrait')}</span><span></span></div>` : ''}
+    <div class="pc-list">${rows || `<p class="muted small">${tr('No change entered: performance starts from your transaction prices', 'Aucun changement saisi : la performance part du prix de vos mouvements')}${numOrNull(p.price) > 0 ? ` ${tr('and the current price', 'et du prix actuel')} (${esc(euro(p.price, 2))})` : ''}.</p>`}</div>
+    <button type="button" class="btn-secondary pc-add" data-pc-add>${tr('+ Add a price change', '+ Ajouter un changement de prix')}</button>
+    <p class="muted small d-note" data-pc-state>${esc(tr('One line per effective date (purchase first, then each rise or fall). Your units are valued at the redemption price and your purchases count at the price paid: right after a purchase, performance is negative by the subscription fees. The subscription price pre-fills purchases and reinvested rents.', 'Une ligne par date d’effet (achat au départ, puis chaque hausse ou baisse). Vos parts sont valorisées au prix de retrait, vos achats comptent au prix payé : juste après un achat, la performance est négative des frais de souscription. Le prix de souscription pré-remplit les achats et loyers réinvestis.'))}</p>`;
 }
 
 let pcTimer = null;
@@ -1665,7 +1665,7 @@ function savePriceChanges(delay = 600) {
     const changes = draft.list.filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.date || '') && Number(c.price) > 0).map((c) => ({ date: c.date, price: Number(c.price), buy: Number(c.buy) > 0 ? Number(c.buy) : null }));
     const note = $('#pos-drawer [data-pc-state]');
     if (new Set(changes.map((c) => c.date)).size !== changes.length) {
-      if (note) note.innerHTML = '<span class="warn-text">Deux changements à la même date : gardez-en un seul.</span>';
+      if (note) note.innerHTML = `<span class="warn-text">${esc(tr('Two changes on the same date: keep only one.', 'Deux changements à la même date : gardez-en un seul.'))}</span>`;
       return;
     }
     try {
@@ -1682,12 +1682,18 @@ function savePriceChanges(delay = 600) {
         renderPositions();
         refreshPosDrawerNumbers();
         const shown = $('#pos-drawer .d-stats div:nth-child(2) b');
-        if (shown) shown.textContent = priceShown(p.price).toLocaleString('fr-FR', { maximumFractionDigits: 4 });
+        if (shown) shown.textContent = priceShown(p.price).toLocaleString(locale(), { maximumFractionDigits: 4 });
       }
       const missing = draft.list.length - r.changes.length;
-      if (note) note.textContent = `Enregistré : ${r.changes.length} date${r.changes.length > 1 ? 's' : ''} d’effet.${missing > 0 ? ` ${missing} ligne${missing > 1 ? 's' : ''} sans date ou sans prix de retrait, pas encore prise${missing > 1 ? 's' : ''} en compte.` : ''}`;
+      const pl = (n) => (n > 1 ? 's' : '');
+      if (note) {
+        note.textContent = tr(
+          `Saved: ${r.changes.length} effective date${pl(r.changes.length)}.${missing > 0 ? ` ${missing} line${pl(missing)} without a date or redemption price, not taken into account yet.` : ''}`,
+          `Enregistré : ${r.changes.length} date${pl(r.changes.length)} d’effet.${missing > 0 ? ` ${missing} ligne${pl(missing)} sans date ou sans prix de retrait, pas encore prise${pl(missing)} en compte.` : ''}`,
+        );
+      }
     } catch (e) {
-      if (note) note.innerHTML = `<span class="warn-text">${esc(`Échec de l’enregistrement : ${e.message}`)}</span>`;
+      if (note) note.innerHTML = `<span class="warn-text">${esc(`${tr('Save failed:', 'Échec de l’enregistrement :')} ${e.message}`)}</span>`;
     }
   }, delay);
 }
@@ -1727,15 +1733,15 @@ document.addEventListener('input', (e) => {
 /** Compte courant (compte pro…) qu'on veut compter comme épargne dans la répartition de la Synthèse. */
 function savingsBlock(p, i) {
   if (!looksLikeCurrentAccount(p) && !p.asSavings) return '';
-  return `<label class="d-check"><input type="checkbox" data-pos="${i}" data-field="asSavings" ${p.asSavings ? 'checked' : ''}> Compté comme épargne <small class="muted">(et non comme compte courant dans la répartition)</small></label>`;
+  return `<label class="d-check"><input type="checkbox" data-pos="${i}" data-field="asSavings" ${p.asSavings ? 'checked' : ''}> ${tr('Counted as savings', 'Compté comme épargne')} <small class="muted">${tr('(not as a checking account in the breakdown)', '(et non comme compte courant dans la répartition)')}</small></label>`;
 }
 
 function pendingBlock(p, i) {
-  const box = `<label class="d-check"><input type="checkbox" data-pos="${i}" data-field="pending" ${p.pending ? 'checked' : ''}> En attente de règlement <small class="muted">(produit d’une vente pas encore versé)</small></label>`;
+  const box = `<label class="d-check"><input type="checkbox" data-pos="${i}" data-field="pending" ${p.pending ? 'checked' : ''}> ${tr('Pending settlement', 'En attente de règlement')} <small class="muted">${tr('(sale proceeds not paid yet)', '(produit d’une vente pas encore versé)')}</small></label>`;
   if (!p.pending) return box;
   return `<div class="d-pending">${box}
-    <p class="muted small">Compté dans le patrimoine en attendant. Les achats et ventes n’y touchent pas : videz-le quand l’argent est arrivé sur un compte suivi ou a été réinvesti.</p>
-    <button type="button" class="btn-secondary d-move" data-pending-clear="${i}">Vider (${esc(euro(positionValue(p), 2))})</button></div>`;
+    <p class="muted small">${esc(tr('Counted in net worth meanwhile. Buys and sales don’t touch it: clear it once the money has reached a tracked account or been reinvested.', 'Compté dans le patrimoine en attendant. Les achats et ventes n’y touchent pas : videz-le quand l’argent est arrivé sur un compte suivi ou a été réinvesti.'))}</p>
+    <button type="button" class="btn-secondary d-move" data-pending-clear="${i}">${tr('Clear', 'Vider')} (${esc(euro(positionValue(p), 2))})</button></div>`;
 }
 
 function refreshPosDrawerNumbers() {
@@ -1750,9 +1756,9 @@ function refreshPosDrawerNumbers() {
   if (!chips) return;
   const g = perf.positionGain(p, state.book);
   const list = [];
-  if (t.total) list.push(`<span class="chip">${esc(pct((positionValue(p) / t.total) * 100))} du patrimoine</span>`);
-  if (g && g.gain !== null) list.push(`<span class="chip ${g.gain >= 0 ? 'pos' : 'neg'}">${esc(signedEuro(g.gain))}${g.cost ? ` (${esc(signedPct((g.gain / g.cost) * 100))})` : ''} latents</span>`);
-  if (p.assetClass) list.push(`<span class="chip">${esc(p.assetClass)}${p.pocket ? ` · ${esc(p.pocket)}` : ''}</span>`);
+  if (t.total) list.push(`<span class="chip">${esc(pct((positionValue(p) / t.total) * 100))} ${tr('of net worth', 'du patrimoine')}</span>`);
+  if (g && g.gain !== null) list.push(`<span class="chip ${g.gain >= 0 ? 'pos' : 'neg'}">${esc(signedEuro(g.gain))}${g.cost ? ` (${esc(signedPct((g.gain / g.cost) * 100))})` : ''} ${tr('unrealized', 'latents')}</span>`);
+  if (p.assetClass) list.push(`<span class="chip">${esc(labelClass(p.assetClass))}${p.pocket ? ` · ${esc(p.pocket)}` : ''}</span>`);
   chips.innerHTML = list.join('');
 }
 
@@ -1764,8 +1770,8 @@ document.addEventListener('click', (e) => {
     const [kind, ...rest] = row.dataset.allocOpen.split('|');
     return openAllocDrawer(kind, rest.join('|'));
   }
-  const tr = e.target.closest('tr[data-pos-open]');
-  if (tr) openPosDrawer(Number(tr.dataset.posOpen));
+  const posRow = e.target.closest('tr[data-pos-open]');
+  if (posRow) openPosDrawer(Number(posRow.dataset.posOpen));
 });
 document.addEventListener('keydown', (e) => {
   // Échap dans la modale de confirmation ne ferme qu'elle, pas le panneau dessous.
@@ -1971,15 +1977,15 @@ function renderContribution() {
   const amount = Number(amountEl.value);
   const envelopes = [...new Set(state.data.positions.filter((p) => isLongTerm(p) && p.envelope).map((p) => p.envelope))].sort((a, b) => a.localeCompare(b, 'fr'));
   if (c.envelope && !envelopes.includes(c.envelope)) envelopes.push(c.envelope);
-  $('#contrib-envelope').innerHTML = `<option value="">Toutes</option>${envelopes.map((e) => `<option${e === c.envelope ? ' selected' : ''}>${esc(e)}</option>`).join('')}`;
+  $('#contrib-envelope').innerHTML = `<option value="">${tr('All', 'Toutes')}</option>${envelopes.map((e) => `<option${e === c.envelope ? ' selected' : ''}>${esc(e)}</option>`).join('')}`;
   for (const r of document.querySelectorAll('input[name="contrib-mode"]')) r.checked = r.value === (c.mode === 'single' ? 'single' : 'split');
   const opts = { amount, level, envelope: c.envelope, mode: c.mode };
   const split = level === 'support' ? contributionBySupport(state.data.positions, state.data.targets, opts) : contributionPlan(state.data.positions, state.data.targets, opts);
   $('#contrib-result').innerHTML = split.length
     ? split
-        .map((s) => `<li class="order"><span class="order-badge buy">Acheter</span><span class="order-main"><span class="order-label">${esc(s.name)}${s.assetClass && s.assetClass !== s.name ? ` <span class="tag">${esc(s.assetClass)}</span>` : ''}</span><span class="order-sub">${s.lines.length ? `${esc(s.lines.join(', '))}${c.envelope ? ` · ${esc(c.envelope)}` : ''} · ` : ''}${pct((s.amount / amount) * 100)} du versement</span></span><span></span><span class="order-amount buy">${euro(s.amount)}</span></li>`)
+        .map((s) => `<li class="order"><span class="order-badge buy">${tr('Buy', 'Acheter')}</span><span class="order-main"><span class="order-label">${esc(s.name)}${s.assetClass && s.assetClass !== s.name ? ` <span class="tag">${esc(labelClass(s.assetClass))}</span>` : ''}</span><span class="order-sub">${s.lines.length ? `${esc(s.lines.join(', '))}${c.envelope ? ` · ${esc(c.envelope)}` : ''} · ` : ''}${pct((s.amount / amount) * 100)} ${tr('of the contribution', 'du versement')}</span></span><span></span><span class="order-amount buy">${euro(s.amount)}</span></li>`)
         .join('')
-    : `<li class="order-empty muted">${c.envelope ? `Aucune ligne de la cible dans « ${esc(c.envelope)} ».` : 'Saisissez un montant et une cible.'}</li>`;
+    : `<li class="order-empty muted">${c.envelope ? esc(tr(`No target line in “${c.envelope}”.`, `Aucune ligne de la cible dans « ${c.envelope} ».`)) : esc(tr('Enter an amount and a target.', 'Saisissez un montant et une cible.'))}</li>`;
 }
 
 // ------------------------------------------------------------------ tâches
@@ -1987,16 +1993,18 @@ function renderContribution() {
 // ------------------------------------------------------------------ objectifs
 
 const GOAL_FIELDS = [
-  ['target', 'Montant cible (€)', 'number'],
-  ['due', 'Échéance', 'month'],
-  ['initial', 'Capital de départ (€)', 'number'],
-  ['monthly', 'Apport mensuel (€)', 'number'],
-  ['start', 'Début', 'month'],
+  ['target', tr('Target amount (€)', 'Montant cible (€)'), 'number'],
+  ['due', tr('Due date', 'Échéance'), 'month'],
+  ['initial', tr('Starting capital (€)', 'Capital de départ (€)'), 'number'],
+  ['monthly', tr('Monthly contribution (€)', 'Apport mensuel (€)'), 'number'],
+  ['start', tr('Start', 'Début'), 'month'],
 ];
 const goalReturns = () => state.data.settings.projection.returns || {};
 const newGoalKey = () => `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const months = (n) => (n >= 24 ? `${Math.floor(n / 12)} ans${n % 12 ? ` ${n % 12} mois` : ''}` : `${n} mois`);
-const rateText = (r) => (r === null ? '—' : r === Infinity ? 'Inatteignable' : r === -Infinity || r <= 0 ? 'Aucun' : `${pct(r)} / an`);
+const months = (n) => (n >= 24
+  ? tr(`${Math.floor(n / 12)} years${n % 12 ? ` ${n % 12} mo` : ''}`, `${Math.floor(n / 12)} ans${n % 12 ? ` ${n % 12} mois` : ''}`)
+  : tr(`${n} months`, `${n} mois`));
+const rateText = (r) => (r === null ? '—' : r === Infinity ? tr('Out of reach', 'Inatteignable') : r === -Infinity || r <= 0 ? tr('None', 'Aucun') : `${pct(r)} ${tr('/ yr', '/ an')}`);
 const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
 /**
@@ -2007,22 +2015,22 @@ const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
  */
 function goalPickerHtml(checked, ownKey, attrs) {
   const goals = state.data.goals || [];
-  const nameOf = (k) => goals.find((g) => g.key === k)?.name || 'un autre objectif';
+  const nameOf = (k) => goals.find((g) => g.key === k)?.name || tr('another goal', 'un autre objectif');
   const groups = new Map();
   state.data.positions.forEach((p, i) => {
     if (!p.label?.trim()) return;
-    const env = p.envelope || 'Sans enveloppe';
+    const env = p.envelope || tr('No account', 'Sans enveloppe');
     if (!groups.has(env)) groups.set(env, []);
     groups.get(env).push([p, i]);
   });
-  if (!groups.size) return '<p class="muted small">Aucune position saisie pour l’instant.</p>';
+  if (!groups.size) return `<p class="muted small">${tr('No position entered yet.', 'Aucune position saisie pour l’instant.')}</p>`;
   return [...groups]
     .map(([env, rows]) => `<fieldset class="goal-pick-group"><legend>${esc(env)}</legend>${rows
       .map(([p, i]) => {
         const other = p.goal && p.goal !== ownKey && goals.some((g) => g.key === p.goal);
         return `<label class="goal-pick-row"><input type="checkbox" ${attrs(i)} ${checked(p) ? 'checked' : ''}>
-          <span class="goal-pick-label">${esc(p.label)}${other ? `<span class="muted small"> · déjà sur « ${esc(nameOf(p.goal))} »</span>` : ''}</span>
-          <span class="muted small goal-pick-class">${esc(p.assetClass || '')}</span><span class="num">${euro(positionValue(p))}</span></label>`;
+          <span class="goal-pick-label">${esc(p.label)}${other ? `<span class="muted small"> · ${esc(tr(`already on “${nameOf(p.goal)}”`, `déjà sur « ${nameOf(p.goal)} »`))}</span>` : ''}</span>
+          <span class="muted small goal-pick-class">${esc(p.assetClass ? labelClass(p.assetClass) : '')}</span><span class="num">${euro(positionValue(p))}</span></label>`;
       })
       .join('')}</fieldset>`)
     .join('');
@@ -2040,7 +2048,7 @@ function renderGoalFormPicker() {
 function updateGoalFormPickSummary() {
   const picked = newGoalPicked();
   const value = picked.reduce((s, p) => s + positionValue(p), 0);
-  $('#goal-pick-summary').textContent = picked.length ? `(${plural(picked.length, 'position')} · ${euro(value)})` : '(aucune)';
+  $('#goal-pick-summary').textContent = picked.length ? `(${plural(picked.length, 'position')} · ${euro(value)})` : tr('(none)', '(aucune)');
 }
 
 function goalStatuses() {
@@ -2050,7 +2058,7 @@ function goalStatuses() {
 function renderGoalsCount() {
   const late = state.data.goals?.length ? goalStatuses().filter((g) => g.level === 'bad').length : 0;
   $('#goals-count').textContent = late ? String(late) : '';
-  $('#goals-count').title = late ? `${late} objectif${late > 1 ? 's' : ''} en retard` : '';
+  $('#goals-count').title = late ? tr(`${late} goal${late > 1 ? 's' : ''} behind`, `${late} objectif${late > 1 ? 's' : ''} en retard`) : '';
 }
 
 function renderGoalPreview() {
@@ -2062,38 +2070,38 @@ function renderGoalPreview() {
   const cash = numOrNull($('#goal-initial').value) ?? 0;
   const req = requiredReturn(picked + cash, numOrNull($('#goal-monthly').value) ?? 0, target, n);
   const d = describeRequired(req, goalReturns(), n);
-  const base = picked ? ` Départ : ${euro(picked)} de positions${cash ? ` + ${euro(cash)} d’apport` : ''}.` : '';
+  const base = picked ? tr(` Start: ${euro(picked)} of positions${cash ? ` + ${euro(cash)} contribution` : ''}.`, ` Départ : ${euro(picked)} de positions${cash ? ` + ${euro(cash)} d’apport` : ''}.`) : '';
   $('#goal-preview').innerHTML = adviceCard({
     level: d.level,
-    title: n > 0 ? `Rendement nécessaire : ${rateText(req)} sur ${months(n)}` : 'Échéance passée',
-    text: n > 0 ? d.text + base : 'Choisissez une échéance après ce mois-ci.',
+    title: n > 0 ? tr(`Required return: ${rateText(req)} over ${months(n)}`, `Rendement nécessaire : ${rateText(req)} sur ${months(n)}`) : tr('Due date passed', 'Échéance passée'),
+    text: n > 0 ? d.text + base : tr('Pick a due date after this month.', 'Choisissez une échéance après ce mois-ci.'),
   });
 }
 
 function goalResultHtml(g) {
   const ret = goalReturns();
   const kpis = [
-    ['Valeur actuelle', euro(g.current), g.linked.length ? `${g.linked.length} position${g.linked.length > 1 ? 's' : ''} rattachée${g.linked.length > 1 ? 's' : ''}` : 'Aucune position rattachée'],
-    ['Rendement nécessaire', rateText(g.requiredNow), g.monthsLeft ? `d’ici ${monthLabel(g.due)} (${months(g.monthsLeft)}), avec ${euro(g.monthly)} / mois` : g.due ? 'Échéance atteinte' : 'Échéance à renseigner'],
-    ['Rendement attendu', g.expected === null ? '—' : `${pct(g.expected)} / an`, g.byClass.length ? g.byClass.map((c) => `${c.name} ${pct(c.share, 0)}`).join(' · ') : 'Selon les positions rattachées'],
-    [`Projection · ${g.due ? monthLabel(g.due) : '—'}`, g.projection === null ? '—' : euro(g.projection), g.projection === null ? '' : `${g.projection >= g.target ? 'cible dépassée de' : 'manque'} ${euro(Math.abs(g.projection - g.target))}`, g.projection === null ? '' : g.projection >= g.target ? 'pos' : 'neg'],
+    [tr('Current value', 'Valeur actuelle'), euro(g.current), g.linked.length ? tr(`${g.linked.length} linked position${g.linked.length > 1 ? 's' : ''}`, `${g.linked.length} position${g.linked.length > 1 ? 's' : ''} rattachée${g.linked.length > 1 ? 's' : ''}`) : tr('No linked position', 'Aucune position rattachée')],
+    [tr('Required return', 'Rendement nécessaire'), rateText(g.requiredNow), g.monthsLeft ? tr(`by ${monthLabel(g.due)} (${months(g.monthsLeft)}), with ${euro(g.monthly)} / month`, `d’ici ${monthLabel(g.due)} (${months(g.monthsLeft)}), avec ${euro(g.monthly)} / mois`) : g.due ? tr('Due date reached', 'Échéance atteinte') : tr('Due date to fill in', 'Échéance à renseigner')],
+    [tr('Expected return', 'Rendement attendu'), g.expected === null ? '—' : `${pct(g.expected)} ${tr('/ yr', '/ an')}`, g.byClass.length ? g.byClass.map((c) => `${labelClass(c.name)} ${pct(c.share, 0)}`).join(' · ') : tr('Based on linked positions', 'Selon les positions rattachées')],
+    [`Projection · ${g.due ? monthLabel(g.due) : '—'}`, g.projection === null ? '—' : euro(g.projection), g.projection === null ? '' : `${g.projection >= g.target ? tr('target exceeded by', 'cible dépassée de') : tr('short by', 'manque')} ${euro(Math.abs(g.projection - g.target))}`, g.projection === null ? '' : g.projection >= g.target ? 'pos' : 'neg'],
   ];
   const d = describeRequired(g.requiredNow, ret, g.monthsLeft);
   const startReq = g.requiredAtStart;
   const lines = g.linked.length
-    ? `<div class="table-wrap goal-lines"><table><thead><tr><th>Position</th><th>Enveloppe</th><th>Classe</th><th class="num">Valeur</th></tr></thead><tbody>${g.linked
-        .map((p) => `<tr><td>${esc(p.label)}</td><td>${esc(p.envelope || '')}</td><td>${esc(p.assetClass)}</td><td class="num">${euro(positionValue(p))}</td></tr>`)
+    ? `<div class="table-wrap goal-lines"><table><thead><tr><th>Position</th><th>${tr('Account', 'Enveloppe')}</th><th>${tr('Class', 'Classe')}</th><th class="num">${tr('Value', 'Valeur')}</th></tr></thead><tbody>${g.linked
+        .map((p) => `<tr><td>${esc(p.label)}</td><td>${esc(p.envelope || '')}</td><td>${esc(labelClass(p.assetClass))}</td><td class="num">${euro(positionValue(p))}</td></tr>`)
         .join('')}</tbody></table></div>`
-    : `<p class="muted small">Aucune position rattachée : choisissez ci-dessous les lignes qui financent cet objectif. En attendant, le calcul part de l’apport initial.</p>`;
+    : `<p class="muted small">${esc(tr('No linked position: pick below the lines that fund this goal. Meanwhile, the calculation starts from the initial contribution.', 'Aucune position rattachée : choisissez ci-dessous les lignes qui financent cet objectif. En attendant, le calcul part de l’apport initial.'))}</p>`;
   return `<div class="goal-progress"><div class="track"><div class="fill ${g.progress >= 100 ? 'ok' : ''}" style="width:${g.progress.toFixed(1)}%"></div></div>
-      <div class="legend"><span>${euro(g.current)} sur ${euro(g.target)}</span><span>${pct(g.progress, 0)}</span></div></div>
+      <div class="legend"><span>${euro(g.current)} ${tr('of', 'sur')} ${euro(g.target)}</span><span>${pct(g.progress, 0)}</span></div></div>
     <div class="kpis compact-kpis">${kpis
       .map(([label, value, sub, cls = '']) => `<div class="kpi"><div class="label">${esc(label)}</div><div class="value ${cls}">${esc(value)}</div><div class="sub" title="${esc(sub)}">${esc(sub)}</div></div>`)
       .join('')}</div>
-    ${g.requiredNow !== null && g.monthsLeft > 0 && g.current < g.target ? adviceCard({ level: d.level, title: `Il faut : ${rateText(g.requiredNow)}`, text: d.text }) : ''}
-    ${g.notes.map((t) => adviceCard({ level: g.level === 'bad' ? 'bad' : 'warn', title: 'À surveiller', text: t })).join('')}
+    ${g.requiredNow !== null && g.monthsLeft > 0 && g.current < g.target ? adviceCard({ level: d.level, title: `${tr('Needed:', 'Il faut :')} ${rateText(g.requiredNow)}`, text: d.text }) : ''}
+    ${g.notes.map((t) => adviceCard({ level: g.level === 'bad' ? 'bad' : 'warn', title: tr('To watch', 'À surveiller'), text: t })).join('')}
     ${goalAllocHtml(g)}
-    ${startReq !== null && startReq !== undefined && g.totalMonths > 0 ? `<p class="muted small">Au départ (${monthLabel(g.start)}), avec ${euro(g.initial)} puis ${euro(g.monthly)} par mois, rendement nécessaire : ${rateText(startReq)}.</p>` : ''}
+    ${startReq !== null && startReq !== undefined && g.totalMonths > 0 ? `<p class="muted small">${tr(`At the start (${monthLabel(g.start)}), with ${euro(g.initial)} then ${euro(g.monthly)} per month, required return: ${rateText(startReq)}.`, `Au départ (${monthLabel(g.start)}), avec ${euro(g.initial)} puis ${euro(g.monthly)} par mois, rendement nécessaire : ${rateText(startReq)}.`)}</p>` : ''}
     ${lines}`;
 }
 
@@ -2119,28 +2127,30 @@ function goalAllocHtml(st) {
       const tgt = r.targetPct;
       const near = tgt !== null && Math.abs(tgt - r.pct) < NEAR_PTS;
       return `<div class="galloc-row">
-        <div class="alloc-name">${logoHtml(classLogo(n), n)}<span class="alloc-label">${esc(n)}</span></div>
-        <div class="alloc-bar" title="Actuel ${pct(r.pct)}${tgt !== null ? ` · cible ${pct(tgt)}` : ''}"><div class="now ${near ? 'ok' : tgt !== null && r.pct > tgt ? 'over' : ''}" style="width:${scale(r.pct)}"></div>${tgt !== null ? `<div class="tgt" style="left:${scale(tgt)}"></div>` : ''}</div>
+        <div class="alloc-name">${logoHtml(classLogo(n), n)}<span class="alloc-label">${esc(labelClass(n))}</span></div>
+        <div class="alloc-bar" title="${tr('Current', 'Actuel')} ${pct(r.pct)}${tgt !== null ? ` · ${tr('target', 'cible')} ${pct(tgt)}` : ''}"><div class="now ${near ? 'ok' : tgt !== null && r.pct > tgt ? 'over' : ''}" style="width:${scale(r.pct)}"></div>${tgt !== null ? `<div class="tgt" style="left:${scale(tgt)}"></div>` : ''}</div>
         <div class="alloc-num">${pct(r.pct, 0)}<small>${euro(r.current)}</small></div>
-        <label class="alloc-num"><span class="pct-input"><input type="number" min="0" max="100" step="5" value="${tgt ?? ''}" placeholder="—" data-goal-alloc="${esc(st.key)}" data-gclass="${esc(n)}" aria-label="Cible ${esc(n)} (%)"><span>%</span></span></label>
+        <label class="alloc-num"><span class="pct-input"><input type="number" min="0" max="100" step="5" value="${tgt ?? ''}" placeholder="—" data-goal-alloc="${esc(st.key)}" data-gclass="${esc(n)}" aria-label="${tr('Target', 'Cible')} ${esc(labelClass(n))} (%)"><span>%</span></span></label>
         <div class="alloc-num muted">${advPct.has(n) ? pct(advPct.get(n), 0) : '—'}</div>
       </div>`;
     })
     .join('');
-  const monthlyTip = adv.monthlyNeeded !== null && adv.monthlyNeeded > st.monthly + 0.5 ? ` Avec ce dosage (${pct(adv.expected)} attendus), il faudrait verser environ ${euro(Math.ceil(adv.monthlyNeeded))} par mois.` : '';
+  const monthlyTip = adv.monthlyNeeded !== null && adv.monthlyNeeded > st.monthly + 0.5
+    ? tr(` With this mix (${pct(adv.expected)} expected), you would need to invest about ${euro(Math.ceil(adv.monthlyNeeded))} per month.`, ` Avec ce dosage (${pct(adv.expected)} attendus), il faudrait verser environ ${euro(Math.ceil(adv.monthlyNeeded))} par mois.`)
+    : '';
   const same = adv.mix.length && adv.mix.every((m) => Number(goal.alloc?.[m.name]) === m.pct) && Object.keys(goal.alloc || {}).every((k) => advPct.has(k) || !Number(goal.alloc[k]));
   return `<div class="goal-alloc">
-      <div class="card-head"><h3>Allocation de l’objectif</h3>${hasTarget ? `<span class="target-sum ${sumOk ? 'ok' : 'warn'}">${sumOk ? `Cible : 100 % · ${euro(a.base)}` : `Cible : ${pct(a.targetSum)} (à ramener à 100 %)`}</span>` : ''}</div>
-      <div class="galloc-row head"><span>Classe</span><span>Actuel / cible</span><span class="alloc-num">Actuel</span><span class="alloc-num">Cible</span><span class="alloc-num">Conseil</span></div>
+      <div class="card-head"><h3>${tr('Goal allocation', 'Allocation de l’objectif')}</h3>${hasTarget ? `<span class="target-sum ${sumOk ? 'ok' : 'warn'}">${sumOk ? `${tr('Target', 'Cible')} : 100 % · ${euro(a.base)}` : tr(`Target: ${pct(a.targetSum)} (bring back to 100%)`, `Cible : ${pct(a.targetSum)} (à ramener à 100 %)`)}</span>` : ''}</div>
+      <div class="galloc-row head"><span>${tr('Class', 'Classe')}</span><span>${tr('Current / target', 'Actuel / cible')}</span><span class="alloc-num">${tr('Current', 'Actuel')}</span><span class="alloc-num">${tr('Target', 'Cible')}</span><span class="alloc-num">${tr('Advice', 'Conseil')}</span></div>
       ${rows}
-      ${adviceCard({ level: adv.level, title: `Conseil : ${adv.mix.map((m) => `${m.name} ${pct(m.pct, 0)}`).join(' · ')}`, text: adv.text + monthlyTip })}
-      ${same ? '' : `<button type="button" class="btn-secondary" data-goal-apply="${esc(st.key)}">Prendre le conseil comme cible</button>`}
+      ${adviceCard({ level: adv.level, title: `${tr('Advice:', 'Conseil :')} ${adv.mix.map((m) => `${labelClass(m.name)} ${pct(m.pct, 0)}`).join(' · ')}`, text: adv.text + monthlyTip })}
+      ${same ? '' : `<button type="button" class="btn-secondary" data-goal-apply="${esc(st.key)}">${tr('Use the advice as target', 'Prendre le conseil comme cible')}</button>`}
     </div>`;
 }
 
 function pickSummary(key) {
   const linked = state.data.positions.filter((p) => p.goal === key);
-  return linked.length ? `${plural(linked.length, 'position')} · ${euro(linked.reduce((s, p) => s + positionValue(p), 0))}` : 'aucune';
+  return linked.length ? `${plural(linked.length, 'position')} · ${euro(linked.reduce((s, p) => s + positionValue(p), 0))}` : tr('none', 'aucune');
 }
 
 function renderGoals() {
@@ -2156,18 +2166,18 @@ function renderGoals() {
     order
       .map(([g, i]) => `<div class="card goal-card">
         <div class="goal-head">
-          <input class="goal-name" data-goal="${i}" data-gfield="name" value="${esc(g.name)}" aria-label="Nom de l’objectif">
+          <input class="goal-name" data-goal="${i}" data-gfield="name" value="${esc(g.name)}" aria-label="${esc(tr('Goal name', 'Nom de l’objectif'))}">
           <span class="goal-verdict ${byKey.get(g.key).level}" data-goal-verdict="${i}">${esc(byKey.get(g.key).verdict)}</span>
-          <button type="button" class="icon-btn" data-goal-del="${i}" aria-label="Supprimer l’objectif ${esc(g.name)}">✕</button>
+          <button type="button" class="icon-btn" data-goal-del="${i}" aria-label="${esc(tr(`Delete goal ${g.name}`, `Supprimer l’objectif ${g.name}`))}">✕</button>
         </div>
         <div class="param-grid">${GOAL_FIELDS.map(([k, label, type]) => `<label>${label} <input type="${type}" ${type === 'number' ? 'class="money" step="any" min="0"' : ''} data-goal="${i}" data-gfield="${k}" value="${esc(g[k] ?? '')}"></label>`).join('')}</div>
         <div data-goal-result="${i}">${goalResultHtml(byKey.get(g.key))}</div>
         <details class="goal-pick" data-goal-pick="${esc(g.key)}" ${openPicks.has(g.key) ? 'open' : ''}>
-          <summary>Choisir les positions rattachées <span class="muted">(${pickSummary(g.key)})</span></summary>
+          <summary>${tr('Choose linked positions', 'Choisir les positions rattachées')} <span class="muted">(${pickSummary(g.key)})</span></summary>
           <div class="goal-pick-list">${goalPickerHtml((p) => p.goal === g.key, g.key, (j) => `data-goal-link="${j}" data-goal-key="${esc(g.key)}"`)}</div>
         </details>
       </div>`)
-      .join('') || '<div class="card"><p class="muted">Aucun objectif pour l’instant.</p></div>';
+      .join('') || `<div class="card"><p class="muted">${tr('No goal yet.', 'Aucun objectif pour l’instant.')}</p></div>`;
 }
 
 function refreshGoalResult(i) {
@@ -2186,15 +2196,15 @@ function refreshGoalResult(i) {
 function todoItem(t, i, mini = false) {
   const late = t.due && !t.done && t.due < isoDay();
   return `<li class="todo ${t.done ? 'done' : ''}">
-    <input type="checkbox" ${t.done ? 'checked' : ''} data-todo-done="${i}" aria-label="Fait">
-    <input class="todo-text" value="${esc(t.text)}" data-todo-text="${i}" aria-label="Tâche" ${mini ? 'readonly' : ''}>
+    <input type="checkbox" ${t.done ? 'checked' : ''} data-todo-done="${i}" aria-label="${tr('Done', 'Fait')}">
+    <input class="todo-text" value="${esc(t.text)}" data-todo-text="${i}" aria-label="${tr('Task', 'Tâche')}" ${mini ? 'readonly' : ''}>
     ${mini ? `<span class="todo-amount">${t.amount ? euro(t.amount) : ''}</span>` : `
     <span class="todo-amount">${t.amount ? euro(t.amount) : ''}</span>
-    <span class="todo-due ${late ? 'late' : ''}">${t.due ? `${late ? 'En retard · ' : ''}${new Date(t.due).toLocaleDateString('fr-FR')}` : t.done && t.doneAt ? `Fait le ${new Date(t.doneAt).toLocaleDateString('fr-FR')}` : ''}</span>
+    <span class="todo-due ${late ? 'late' : ''}">${t.due ? `${late ? tr('Late · ', 'En retard · ') : ''}${new Date(t.due).toLocaleDateString(locale())}` : t.done && t.doneAt ? `${tr('Done on', 'Fait le')} ${new Date(t.doneAt).toLocaleDateString(locale())}` : ''}</span>
     <span class="todo-tools">
-      <button type="button" class="icon-btn" data-todo-move="${i}|-1" aria-label="Monter">↑</button>
-      <button type="button" class="icon-btn" data-todo-move="${i}|1" aria-label="Descendre">↓</button>
-      <button type="button" class="icon-btn" data-todo-del="${i}" aria-label="Supprimer">✕</button>
+      <button type="button" class="icon-btn" data-todo-move="${i}|-1" aria-label="${tr('Move up', 'Monter')}">↑</button>
+      <button type="button" class="icon-btn" data-todo-move="${i}|1" aria-label="${tr('Move down', 'Descendre')}">↓</button>
+      <button type="button" class="icon-btn" data-todo-del="${i}" aria-label="${tr('Delete', 'Supprimer')}">✕</button>
     </span>`}
   </li>`;
 }
@@ -2203,10 +2213,14 @@ function renderTodos() {
   const filter = document.querySelector('input[name="todo-filter"]:checked').value;
   const todos = state.data.todos;
   const items = todos.map((t, i) => [t, i]).filter(([t]) => filter === 'all' || (filter === 'done' ? t.done : !t.done));
-  $('#todo-list').innerHTML = items.length ? items.map(([t, i]) => todoItem(t, i)).join('') : `<li class="todo-empty">${filter === 'done' ? 'Aucune tâche terminée.' : 'Aucune tâche en cours.'}</li>`;
+  $('#todo-list').innerHTML = items.length ? items.map(([t, i]) => todoItem(t, i)).join('') : `<li class="todo-empty">${filter === 'done' ? tr('No completed task.', 'Aucune tâche terminée.') : tr('No open task.', 'Aucune tâche en cours.')}</li>`;
   const open = todos.filter((t) => !t.done);
   const amount = open.reduce((s, t) => s + (Number(t.amount) || 0), 0);
-  $('#todo-summary').textContent = `${open.length} en cours${amount ? ` · ${euro(amount)} de mouvements` : ''} · ${todos.length - open.length} terminée${todos.length - open.length > 1 ? 's' : ''}`;
+  const doneCount = todos.length - open.length;
+  $('#todo-summary').textContent = tr(
+    `${open.length} open${amount ? ` · ${euro(amount)} of transactions` : ''} · ${doneCount} completed`,
+    `${open.length} en cours${amount ? ` · ${euro(amount)} de mouvements` : ''} · ${doneCount} terminée${doneCount > 1 ? 's' : ''}`,
+  );
 }
 
 // ------------------------------------------------------------------ conseils
@@ -2216,15 +2230,15 @@ const adviceCard = (a) => `<div class="advice-card ${a.level}"><strong>${esc(mas
 function renderConseils() {
   alertsUi.renderCard();
   const advice = adviceFor({ ...state.data, today: TODAY });
-  $('#advice-auto').innerHTML = advice.length ? advice.map(adviceCard).join('') : adviceCard({ level: 'ok', title: 'Tout est aligné', text: 'Aucun écart notable à la cible.' });
+  $('#advice-auto').innerHTML = advice.length ? advice.map(adviceCard).join('') : adviceCard({ level: 'ok', title: tr('All aligned', 'Tout est aligné'), text: tr('No notable gap with the target.', 'Aucun écart notable à la cible.') });
   $('#notes').innerHTML = state.data.notes
     .map(
       (n, i) => `<div class="note">
-      <div class="note-head"><input value="${esc(n.title || '')}" placeholder="Titre" data-note="${i}" data-field="title" aria-label="Titre">
-        <button type="button" class="icon-btn" data-note-del="${i}" aria-label="Supprimer">✕</button></div>
-      <textarea rows="3" data-note="${i}" data-field="body" placeholder="Règle, rappel, conseil…" aria-label="Texte">${esc(n.body || '')}</textarea></div>`,
+      <div class="note-head"><input value="${esc(n.title || '')}" placeholder="${tr('Title', 'Titre')}" data-note="${i}" data-field="title" aria-label="${tr('Title', 'Titre')}">
+        <button type="button" class="icon-btn" data-note-del="${i}" aria-label="${tr('Delete', 'Supprimer')}">✕</button></div>
+      <textarea rows="3" data-note="${i}" data-field="body" placeholder="${tr('Rule, reminder, advice…', 'Règle, rappel, conseil…')}" aria-label="${tr('Text', 'Texte')}">${esc(n.body || '')}</textarea></div>`,
     )
-    .join('') || '<p class="muted">Aucun conseil enregistré.</p>';
+    .join('') || `<p class="muted">${tr('No saved note.', 'Aucun conseil enregistré.')}</p>`;
 }
 
 // ------------------------------------------------------------------ projection
@@ -2246,15 +2260,15 @@ function renderProjection() {
   $('#contrib-steps').innerHTML = steps
     .map(
       (s, i) => `<div class="step-row">
-      <label>Apport mensuel (€) <input type="number" step="any" value="${s.monthly ?? ''}" data-step="${i}" data-field="monthly"></label>
-      <label>${i === steps.length - 1 ? 'Jusqu’à (vide = sans fin)' : 'Jusqu’à'} <input type="month" value="${s.until || ''}" data-step="${i}" data-field="until"></label>
-      ${steps.length > 1 ? `<button type="button" class="icon-btn" data-step-del="${i}" aria-label="Supprimer le palier">✕</button>` : ''}</div>`,
+      <label>${tr('Monthly contribution (€)', 'Apport mensuel (€)')} <input type="number" step="any" value="${s.monthly ?? ''}" data-step="${i}" data-field="monthly"></label>
+      <label>${i === steps.length - 1 ? tr('Until (empty = no end)', 'Jusqu’à (vide = sans fin)') : tr('Until', 'Jusqu’à')} <input type="month" value="${s.until || ''}" data-step="${i}" data-field="until"></label>
+      ${steps.length > 1 ? `<button type="button" class="icon-btn" data-step-del="${i}" aria-label="${tr('Delete step', 'Supprimer le palier')}">✕</button>` : ''}</div>`,
     )
     .join('');
   const returns = d.settings.projection.returns || {};
   const used = new Set(d.targets.filter((t) => t.kind === 'class').map((t) => t.name));
   $('#returns-grid').innerHTML = ASSET_CLASSES.filter((c) => used.has(c) || c === 'Actions')
-    .map((c) => `<label>${c} (%/an) <input type="number" step="0.1" value="${returns[c] ?? ''}" data-setting="projection.returns.${c}"></label>`)
+    .map((c) => `<label>${esc(labelClass(c))} (${tr('%/yr', '%/an')}) <input type="number" step="0.1" value="${returns[c] ?? ''}" data-setting="projection.returns.${c}"></label>`)
     .join('');
   renderMonteCarloParams();
   renderProjectionNumbers();
@@ -2264,17 +2278,17 @@ function renderProjectionNumbers() {
   const d = state.data;
   const c = curve();
   const st = status(c, goalMonth());
-  $('#weighted-return').textContent = `· pondéré par la cible : ${pct(weightedReturn(d.settings, d.targets), 2)} par an`;
+  $('#weighted-return').textContent = tr(`· target-weighted: ${pct(weightedReturn(d.settings, d.targets), 2)} per year`, `· pondéré par la cible : ${pct(weightedReturn(d.settings, d.targets), 2)} par an`);
   const goalLbl = d.settings.projection.goalLabel || monthLabel(goalMonth());
   const kpis = [
-    ['Rendement attendu', pct(c.annualReturn, 2), 'Pondéré par la cible par classe'],
-    ['Courbe au dernier relevé', st ? euro(st.theoretical) : '—', st ? `Réel ${monthLabel(st.lastMonth)} : ${euro(st.lastReal)}` : ''],
-    [`Courbe · ${goalLbl}`, st ? euro(st.goalTheoretical) : '—', `Objectif ${monthLabel(goalMonth())}`],
-    [`Projection · ${goalLbl}`, st?.goalProjection ? euro(st.goalProjection) : '—', 'Depuis le dernier relevé'],
+    [tr('Expected return', 'Rendement attendu'), pct(c.annualReturn, 2), tr('Weighted by the class target', 'Pondéré par la cible par classe')],
+    [tr('Curve at last snapshot', 'Courbe au dernier relevé'), st ? euro(st.theoretical) : '—', st ? `${tr('Actual', 'Réel')} ${monthLabel(st.lastMonth)} : ${euro(st.lastReal)}` : ''],
+    [`${tr('Curve', 'Courbe')} · ${goalLbl}`, st ? euro(st.goalTheoretical) : '—', `${tr('Goal', 'Objectif')} ${monthLabel(goalMonth())}`],
+    [`Projection · ${goalLbl}`, st?.goalProjection ? euro(st.goalProjection) : '—', tr('From the last snapshot', 'Depuis le dernier relevé')],
   ];
   $('#projection-kpis').innerHTML = kpis.map(([l, v, s]) => `<div class="kpi"><div class="label">${esc(l)}</div><div class="value">${esc(v)}</div><div class="sub">${esc(s)}</div></div>`).join('');
   const review = yearlyReview(c);
-  $('#yearly-table').innerHTML = `<thead><tr><th>Année</th><th class="num">Début</th><th class="num">Fin</th><th class="num">Progression réelle</th><th class="num">Attendue</th><th class="num">Écart</th><th>Verdict</th></tr></thead><tbody>${
+  $('#yearly-table').innerHTML = `<thead><tr><th>${tr('Year', 'Année')}</th><th class="num">${tr('Start', 'Début')}</th><th class="num">${tr('End', 'Fin')}</th><th class="num">${tr('Actual progress', 'Progression réelle')}</th><th class="num">${tr('Expected', 'Attendue')}</th><th class="num">${tr('Gap', 'Écart')}</th><th>Verdict</th></tr></thead><tbody>${
     review
       .map(
         (r) => `<tr><td>${esc(r.label)}</td><td class="num">${euro(r.start)}</td><td class="num">${euro(r.end)} <span class="tag">${monthLabel(r.endMonth)}</span></td>
@@ -2282,7 +2296,7 @@ function renderProjectionNumbers() {
         <td class="num ${r.gap >= 0 ? 'pos' : 'neg'}">${signedEuro(r.gap)} <span class="tag">${signedPct(r.gapPct)}</span></td>
         <td><span class="status ${r.gap >= 0 ? 'ok' : 'ko'}">${esc(r.verdict)}</span></td></tr>`,
       )
-      .join('') || '<tr><td colspan="7" class="muted">Il faut au moins un relevé de fin d’année après le départ de la courbe.</td></tr>'
+      .join('') || `<tr><td colspan="7" class="muted">${esc(tr('At least one year-end snapshot after the curve start is needed.', 'Il faut au moins un relevé de fin d’année après le départ de la courbe.'))}</td></tr>`
   }</tbody>`;
   scheduleMonteCarlo();
 }
@@ -2341,17 +2355,20 @@ function renderMonteCarloParams() {
   $('#mc-period').closest('label').hidden = theory;
   $('#mc-params').open = theory || $('#mc-params').open;
   $('#mc-params-help').textContent = theory
-    ? 'Volatilité annuelle de chaque classe (écart type des rendements, en %) et corrélation avec les actions, modifiables ici. Le rendement de chaque classe est celui des paramètres de la courbe, plus bas. Ces réglages ne sont pas enregistrés : à la prochaine ouverture, la page repart des valeurs calculées pour votre cible.'
-    : 'Les actions suivent l’historique réel, avec sa propre volatilité. Les autres classes (SCPI, crypto…) gardent les volatilités ci-dessous. Ces réglages ne sont pas enregistrés.';
+    ? tr('Annual volatility of each class (standard deviation of returns, in %) and correlation with equities, editable here. Each class’s return comes from the curve parameters below. These settings are not saved: next time, the page starts again from the values computed for your target.', 'Volatilité annuelle de chaque classe (écart type des rendements, en %) et corrélation avec les actions, modifiables ici. Le rendement de chaque classe est celui des paramètres de la courbe, plus bas. Ces réglages ne sont pas enregistrés : à la prochaine ouverture, la page repart des valeurs calculées pour votre cible.')
+    : tr('Equities follow the actual history, with its own volatility. Other classes (REITs, crypto…) keep the volatilities below. These settings are not saved.', 'Les actions suivent l’historique réel, avec sa propre volatilité. Les autres classes (SCPI, crypto…) gardent les volatilités ci-dessous. Ces réglages ne sont pas enregistrés.');
   const used = new Set(state.data.targets.filter((t) => t.kind === 'class' && Number(t.pct) > 0).map((t) => t.name));
   const shown = MC_CLASSES.filter((c) => (used.has(c) || c === 'Actions') && !(c === 'Actions' && !theory));
   $('#mc-grid').innerHTML = `${shown
-    .map((c) => `<label>${c} : volatilité (%/an) <input type="number" step="0.5" min="0" value="${mc.volatility?.[c] ?? ''}" data-mc="volatility.${c}"></label>`)
-    .join('')}<label>Corrélation avec les actions <input type="number" step="0.05" min="-0.5" max="1" value="${mc.correlation ?? 0.4}" data-mc="correlation"></label>
-    ${theory ? '' : `<label>Taille des blocs tirés (mois) <input type="number" step="1" min="1" max="60" value="${mc.blockMonths ?? 12}" data-mc="blockMonths"></label>`}`;
+    .map((c) => `<label>${esc(labelClass(c))} : ${tr('volatility (%/yr)', 'volatilité (%/an)')} <input type="number" step="0.5" min="0" value="${mc.volatility?.[c] ?? ''}" data-mc="volatility.${c}"></label>`)
+    .join('')}<label>${tr('Correlation with equities', 'Corrélation avec les actions')} <input type="number" step="0.05" min="-0.5" max="1" value="${mc.correlation ?? 0.4}" data-mc="correlation"></label>
+    ${theory ? '' : `<label>${tr('Size of drawn blocks (months)', 'Taille des blocs tirés (mois)')} <input type="number" step="1" min="1" max="60" value="${mc.blockMonths ?? 12}" data-mc="blockMonths"></label>`}`;
   const def = defaultMonteCarlo(state.data.targets);
   $('#mc-pockets').textContent = theory && def.pockets.length
-    ? `Actions ${pct(def.volatility.Actions, 1)} par défaut : ${def.pockets.map((p) => `${p.name} ${pct(p.pct, 0)} (${pct(p.vol, 0)})`).join(', ')}, corrélées à 0,85 entre elles. Pour comparaison, le MSCI World seul : environ 15 %. Crypto ${pct(def.volatility.Crypto, 0)}, SCPI ${pct(def.volatility.SCPI, 0)}.`
+    ? tr(
+      `Equities ${pct(def.volatility.Actions, 1)} by default: ${def.pockets.map((p) => `${p.name} ${pct(p.pct, 0)} (${pct(p.vol, 0)})`).join(', ')}, correlated at 0.85 with each other. For comparison, MSCI World alone: about 15%. Crypto ${pct(def.volatility.Crypto, 0)}, REITs/SCPI ${pct(def.volatility.SCPI, 0)}.`,
+      `Actions ${pct(def.volatility.Actions, 1)} par défaut : ${def.pockets.map((p) => `${p.name} ${pct(p.pct, 0)} (${pct(p.vol, 0)})`).join(', ')}, corrélées à 0,85 entre elles. Pour comparaison, le MSCI World seul : environ 15 %. Crypto ${pct(def.volatility.Crypto, 0)}, SCPI ${pct(def.volatility.SCPI, 0)}.`,
+    )
     : '';
 }
 
@@ -2369,7 +2386,7 @@ function renderMonteCarlo() {
   const goal = goalMonth();
   if (monthIndex(goal) <= monthIndex(TODAY)) {
     $('#mc-kpis').innerHTML = '';
-    $('#mc-sub').textContent = '· objectif à renseigner dans le futur';
+    $('#mc-sub').textContent = tr('· set a goal in the future', '· objectif à renseigner dans le futur');
     mcRun++;
     return destroy('mc');
   }
@@ -2380,7 +2397,7 @@ function renderMonteCarlo() {
   const token = ++mcRun;
   // Calcul dans un Worker : la page reste fluide ; le graphique précédent reste affiché d'ici là.
   const busy = setTimeout(() => {
-    if (token === mcRun) $('#mc-sub').textContent = '· calcul en cours…';
+    if (token === mcRun) $('#mc-sub').textContent = tr('· computing…', '· calcul en cours…');
   }, 150);
   runMonteCarlo({
     settings: { ...d.settings, monteCarlo: mc }, targets: d.targets, startMonth: TODAY, startCapital: start, endMonth: goal,
@@ -2390,7 +2407,7 @@ function renderMonteCarlo() {
     if (raw && token === mcRun) paintMonteCarlo(raw, { d, goal, needs, mc, equityHistory });
   }).catch((err) => {
     clearTimeout(busy);
-    if (token === mcRun) $('#mc-sub').textContent = `· simulation impossible : ${err.message}`;
+    if (token === mcRun) $('#mc-sub').textContent = `· ${tr('simulation failed:', 'simulation impossible :')} ${err.message}`;
   });
 }
 
@@ -2399,15 +2416,21 @@ function paintMonteCarlo(raw, { d, goal, needs, mc, equityHistory }) {
   const today = state.mcUnit === 'aujourdhui';
   const r = today ? toTodayEuros(raw, TODAY) : raw;
   const conv = (month, v) => (today ? r.deflate(month, v) : v);
-  const range = equityHistory ? `${monthLabel(equityHistory.start)} à ${monthLabel(equityHistory.end)}` : '';
+  const range = equityHistory ? `${monthLabel(equityHistory.start)} ${tr('to', 'à')} ${monthLabel(equityHistory.end)}` : '';
   $('#mc-explain').textContent = r.method === 'historique'
-    ? `Les actions rejouent l'histoire réelle des marchés en euros, dividendes réinvestis (${range}, ${equityHistory.returns.length} mois${equityHistory.long ? ' : S&P 500 converti en euros jusqu’à fin 2000, faute de MSCI World mensuel public avant, puis MSCI World' : ' : MSCI World'}) : chaque trajectoire enchaîne des blocs de ${r.blockMonths} mois consécutifs tirés au hasard. Les krachs (${equityHistory.long ? '1973-1974, 1987, ' : ''}2001-2002, 2008, 2020, 2022), les rebonds et les liens d'un mois sur l'autre sont donc conservés. La série est recentrée sur votre rendement attendu des actions (${pct(Number(d.settings.projection.returns?.Actions) || 0, 1)} par an au lieu de ${pct(r.historicalReturn, 1)} sur la période), sans changer sa forme : la trajectoire médiane suit donc à peu près la courbe sans aléa. Les SCPI et la crypto suivent une loi log-normale (volatilité et corrélation ci-dessous), sans historique. Apports mensuels et annuels inclus. La zone foncée contient la moitié des trajectoires, la zone claire 80 %.`
-    : `Vos hypothèses : rendement de chaque classe (paramètres de la courbe) et volatilité adaptée à votre allocation (actions ${pct(Number(mc.volatility.Actions) || 0, 1)} avec Nasdaq et levier, contre environ 15 % pour un MSCI World seul), réglables dans « Hypothèses de la simulation ». Rendements mensuels log-normaux, indépendants d’un mois sur l’autre : cette méthode sous-estime les krachs extrêmes et les longues baisses. Apports mensuels et annuels inclus. La zone foncée contient la moitié des trajectoires, la zone claire 80 %.`;
+    ? tr(
+      `Equities replay the actual market history in euros, dividends reinvested (${range}, ${equityHistory.returns.length} months${equityHistory.long ? ': S&P 500 converted to euros until end 2000, as no public monthly MSCI World exists before, then MSCI World' : ': MSCI World'}): each path chains blocks of ${r.blockMonths} consecutive months drawn at random. Crashes (${equityHistory.long ? '1973-1974, 1987, ' : ''}2001-2002, 2008, 2020, 2022), rebounds, and month-to-month links are therefore kept. The series is re-centred on your expected equity return (${pct(Number(d.settings.projection.returns?.Actions) || 0, 1)} per year instead of ${pct(r.historicalReturn, 1)} over the period) without changing its shape: the median path roughly follows the no-randomness curve. REITs/SCPI and crypto follow a log-normal law (volatility and correlation below), without history. Monthly and annual contributions included. The dark band holds half of the paths, the light band 80%.`,
+      `Les actions rejouent l'histoire réelle des marchés en euros, dividendes réinvestis (${range}, ${equityHistory.returns.length} mois${equityHistory.long ? ' : S&P 500 converti en euros jusqu’à fin 2000, faute de MSCI World mensuel public avant, puis MSCI World' : ' : MSCI World'}) : chaque trajectoire enchaîne des blocs de ${r.blockMonths} mois consécutifs tirés au hasard. Les krachs (${equityHistory.long ? '1973-1974, 1987, ' : ''}2001-2002, 2008, 2020, 2022), les rebonds et les liens d'un mois sur l'autre sont donc conservés. La série est recentrée sur votre rendement attendu des actions (${pct(Number(d.settings.projection.returns?.Actions) || 0, 1)} par an au lieu de ${pct(r.historicalReturn, 1)} sur la période), sans changer sa forme : la trajectoire médiane suit donc à peu près la courbe sans aléa. Les SCPI et la crypto suivent une loi log-normale (volatilité et corrélation ci-dessous), sans historique. Apports mensuels et annuels inclus. La zone foncée contient la moitié des trajectoires, la zone claire 80 %.`,
+    )
+    : tr(
+      `Your assumptions: each class’s return (curve parameters) and a volatility matched to your allocation (equities ${pct(Number(mc.volatility.Actions) || 0, 1)} with Nasdaq and leverage, versus about 15% for MSCI World alone), adjustable in “Simulation assumptions”. Log-normal monthly returns, independent from one month to the next: this method underestimates extreme crashes and long downturns. Monthly and annual contributions included. The dark band holds half of the paths, the light band 80%.`,
+      `Vos hypothèses : rendement de chaque classe (paramètres de la courbe) et volatilité adaptée à votre allocation (actions ${pct(Number(mc.volatility.Actions) || 0, 1)} avec Nasdaq et levier, contre environ 15 % pour un MSCI World seul), réglables dans « Hypothèses de la simulation ». Rendements mensuels log-normaux, indépendants d’un mois sur l’autre : cette méthode sous-estime les krachs extrêmes et les longues baisses. Apports mensuels et annuels inclus. La zone foncée contient la moitié des trajectoires, la zone claire 80 %.`,
+    );
   const goalLbl = d.settings.projection.goalLabel || monthLabel(goal);
-  $('#mc-sub').textContent = `· ${r.paths.toLocaleString('fr-FR')} trajectoires, volatilité ${pct(r.volatility, 1)}${r.method === 'historique' ? ' (historique)' : ''} · ${today ? 'euros d’aujourd’hui' : 'euros courants'}`;
+  $('#mc-sub').textContent = `· ${r.paths.toLocaleString(locale())} ${tr('paths, volatility', 'trajectoires, volatilité')} ${pct(r.volatility, 1)}${r.method === 'historique' ? ` (${tr('historical', 'historique')})` : ''} · ${today ? tr('today’s euros', 'euros d’aujourd’hui') : tr('nominal euros', 'euros courants')}`;
   $('#mc-explain').textContent += today
-    ? ` Montants en euros d’aujourd’hui : chaque montant est divisé par l’inflation cumulée (${pct(raw.inflation, 1)} par an, réglage de la rente), y compris le total versé et le capital nécessaire.`
-    : ` Montants en euros courants (ceux de l’époque, inflation non déduite), comme la courbe et le total versé : le capital nécessaire pour la rente est donc indexé sur l’inflation (${pct(raw.inflation, 1)} par an).`;
+    ? tr(` Amounts in today’s euros: each amount is divided by cumulative inflation (${pct(raw.inflation, 1)} per year, retirement setting), including the total contributed and the capital needed.`, ` Montants en euros d’aujourd’hui : chaque montant est divisé par l’inflation cumulée (${pct(raw.inflation, 1)} par an, réglage de la rente), y compris le total versé et le capital nécessaire.`)
+    : tr(` Amounts in nominal euros (those of the time, inflation not deducted), like the curve and the total contributed: the capital needed for retirement is therefore indexed on inflation (${pct(raw.inflation, 1)} per year).`, ` Montants en euros courants (ceux de l’époque, inflation non déduite), comme la courbe et le total versé : le capital nécessaire pour la rente est donc indexé sur l’inflation (${pct(raw.inflation, 1)} par an).`);
   for (const el of $$('input[name="mc-unit"]')) el.checked = el.value === state.mcUnit;
   $('#mc-kpis').innerHTML = mcKpis(r, raw, needs, goalLbl, goal).map(([l, v, s]) => `<div class="kpi"><div class="label">${esc(l)}</div><div class="value">${esc(v)}</div><div class="sub">${esc(s)}</div></div>`).join('');
   const accent = css('--series-1');
@@ -2420,14 +2443,14 @@ function paintMonteCarlo(raw, { d, goal, needs, mc, equityHistory }) {
     data: {
       datasets: [
         // name : libellé dans l'encart ; short : libellé court de la bande mobile (absent = pas affiché sur mobile).
-        { label: '10 % des cas', name: 'Prudent (P10)', short: 'Prudent', data: pts('p10'), borderWidth: 0, pointRadius: 0, fill: false, ...hoverPoint(accent), swatch: `${accent}80` },
-        { label: '80 % des cas', name: 'Favorable (P90)', short: 'Favorable', data: pts('p90'), borderWidth: 0, pointRadius: 0, backgroundColor: `${accent}1f`, fill: 0, ...hoverPoint(accent), swatch: `${accent}80` },
-        { label: '25 % des cas', name: 'P25', data: pts('p25'), borderWidth: 0, pointRadius: 0, fill: false, ...hoverPoint(accent), swatch: `${accent}b0` },
-        { label: '50 % des cas', name: 'P75', data: pts('p75'), borderWidth: 0, pointRadius: 0, backgroundColor: `${accent}40`, fill: 2, ...hoverPoint(accent), swatch: `${accent}b0` },
-        { label: 'Médiane', name: 'Médiane', short: 'Médiane', data: pts('p50'), borderColor: accent, borderWidth: 2.2, pointRadius: 0, ...hoverPoint(accent) },
-        { label: 'Projection sans aléa', name: 'Projection sans aléa', data: proj, borderColor: css('--series-3'), borderWidth: 1.5, borderDash: [6, 4], pointRadius: 0, ...hoverPoint(css('--series-3')) },
-        { label: 'Total versé', name: 'Total versé', short: 'Versé', data: pts('contributed'), borderColor: css('--text-3'), borderWidth: 1.2, borderDash: [2, 3], pointRadius: 0, ...hoverPoint(css('--text-3')) },
-        ...(r.goal === null ? [] : [{ label: 'Capital nécessaire (rente)', name: 'Capital nécessaire (rente)', short: 'Rente', data: pts('needed'), borderColor: css('--warn-border'), borderWidth: 1.4, borderDash: [8, 4], pointRadius: 0, ...hoverPoint(css('--warn-border')) }]),
+        { label: MC_P10_LABEL(), name: tr('Cautious (P10)', 'Prudent (P10)'), short: tr('Cautious', 'Prudent'), data: pts('p10'), borderWidth: 0, pointRadius: 0, fill: false, ...hoverPoint(accent), swatch: `${accent}80` },
+        { label: tr('80% of cases', '80 % des cas'), name: tr('Favourable (P90)', 'Favorable (P90)'), short: tr('Favourable', 'Favorable'), data: pts('p90'), borderWidth: 0, pointRadius: 0, backgroundColor: `${accent}1f`, fill: 0, ...hoverPoint(accent), swatch: `${accent}80` },
+        { label: MC_P25_LABEL(), name: 'P25', data: pts('p25'), borderWidth: 0, pointRadius: 0, fill: false, ...hoverPoint(accent), swatch: `${accent}b0` },
+        { label: tr('50% of cases', '50 % des cas'), name: 'P75', data: pts('p75'), borderWidth: 0, pointRadius: 0, backgroundColor: `${accent}40`, fill: 2, ...hoverPoint(accent), swatch: `${accent}b0` },
+        { label: tr('Median', 'Médiane'), name: tr('Median', 'Médiane'), short: tr('Median', 'Médiane'), data: pts('p50'), borderColor: accent, borderWidth: 2.2, pointRadius: 0, ...hoverPoint(accent) },
+        { label: tr('Projection without randomness', 'Projection sans aléa'), name: tr('Projection without randomness', 'Projection sans aléa'), data: proj, borderColor: css('--series-3'), borderWidth: 1.5, borderDash: [6, 4], pointRadius: 0, ...hoverPoint(css('--series-3')) },
+        { label: tr('Total contributed', 'Total versé'), name: tr('Total contributed', 'Total versé'), short: tr('Contributed', 'Versé'), data: pts('contributed'), borderColor: css('--text-3'), borderWidth: 1.2, borderDash: [2, 3], pointRadius: 0, ...hoverPoint(css('--text-3')) },
+        ...(r.goal === null ? [] : [{ label: tr('Capital needed (retirement)', 'Capital nécessaire (rente)'), name: tr('Capital needed (retirement)', 'Capital nécessaire (rente)'), short: tr('Retirement', 'Rente'), data: pts('needed'), borderColor: css('--warn-border'), borderWidth: 1.4, borderDash: [8, 4], pointRadius: 0, ...hoverPoint(css('--warn-border')) }]),
       ],
     },
     plugins: [hoverGuidePlugin, mcReadoutPlugin],
@@ -2438,7 +2461,7 @@ function paintMonteCarlo(raw, { d, goal, needs, mc, equityHistory }) {
       layout: { padding: { top: evoNarrow() ? MC_STRIP : 0 } },
       interaction: { mode: 'sameX', intersect: false },
       plugins: {
-        legend: { position: 'bottom', labels: { boxWidth: 12, boxHeight: 8, filter: (item) => !['10 % des cas', '25 % des cas'].includes(item.text) } },
+        legend: { position: 'bottom', labels: { boxWidth: 12, boxHeight: 8, filter: (item) => ![MC_P10_LABEL(), MC_P25_LABEL()].includes(item.text) } },
         // Les valeurs survolées s'affichent dans l'encart fixe (mcReadoutPlugin), pas dans une infobulle qui masque les courbes.
         tooltip: { enabled: false },
       },
@@ -2451,19 +2474,21 @@ function paintMonteCarlo(raw, { d, goal, needs, mc, equityHistory }) {
 }
 
 const MC_STRIP = 68;
+const MC_P10_LABEL = () => tr('10% of cases', '10 % des cas');
+const MC_P25_LABEL = () => tr('25% of cases', '25 % des cas');
 
 /** Tuiles du Monte-Carlo : [libellé, valeur, détail], toutes dans l'unité de r (raw : résultat en euros courants). */
 function mcKpis(r, raw, needs, goalLbl, goal) {
   const today = r.unit === 'aujourdhui';
   return [
-    [`Médiane · ${goalLbl}`, compact(r.final.p50), 'Une trajectoire sur deux fait mieux'],
-    ['Chances d’atteindre la rente', r.probability === null ? '—' : pct(r.probability * 100, 0), r.goal === null ? 'Rente à paramétrer' : `Trajectoires à ${compact(r.goal)} ou plus`],
-    ['Scénario bas (P25)', compact(r.final.p25), '3 trajectoires sur 4 font mieux'],
-    ['Scénario haut (P75)', compact(r.final.p75), '1 trajectoire sur 4 fait mieux'],
-    ['Scénario prudent (P10)', compact(r.final.p10), '9 trajectoires sur 10 font mieux'],
-    ['Scénario favorable (P90)', compact(r.final.p90), '1 trajectoire sur 10 fait mieux'],
-    ['Capital nécessaire (rente)', r.goal === null ? '—' : compact(r.goal), r.goal === null ? '' : today ? `Soit ${compact(raw.goal)} en euros de ${goal.slice(0, 4)}` : `${compact(needs.needed)} d’aujourd’hui + inflation`],
-    ['Sous le total versé', pct(r.belowContributed * 100, 0), `Trajectoires sous ${compact(r.final.contributed)} versés`],
+    [`${tr('Median', 'Médiane')} · ${goalLbl}`, compact(r.final.p50), tr('One path in two does better', 'Une trajectoire sur deux fait mieux')],
+    [tr('Odds of reaching retirement income', 'Chances d’atteindre la rente'), r.probability === null ? '—' : pct(r.probability * 100, 0), r.goal === null ? tr('Retirement to set up', 'Rente à paramétrer') : tr(`Paths at ${compact(r.goal)} or more`, `Trajectoires à ${compact(r.goal)} ou plus`)],
+    [tr('Low scenario (P25)', 'Scénario bas (P25)'), compact(r.final.p25), tr('3 paths in 4 do better', '3 trajectoires sur 4 font mieux')],
+    [tr('High scenario (P75)', 'Scénario haut (P75)'), compact(r.final.p75), tr('1 path in 4 does better', '1 trajectoire sur 4 fait mieux')],
+    [tr('Cautious scenario (P10)', 'Scénario prudent (P10)'), compact(r.final.p10), tr('9 paths in 10 do better', '9 trajectoires sur 10 font mieux')],
+    [tr('Favourable scenario (P90)', 'Scénario favorable (P90)'), compact(r.final.p90), tr('1 path in 10 does better', '1 trajectoire sur 10 fait mieux')],
+    [tr('Capital needed (retirement)', 'Capital nécessaire (rente)'), r.goal === null ? '—' : compact(r.goal), r.goal === null ? '' : today ? tr(`i.e. ${compact(raw.goal)} in ${goal.slice(0, 4)} euros`, `Soit ${compact(raw.goal)} en euros de ${goal.slice(0, 4)}`) : tr(`${compact(needs.needed)} today + inflation`, `${compact(needs.needed)} d’aujourd’hui + inflation`)],
+    [tr('Below total contributed', 'Sous le total versé'), pct(r.belowContributed * 100, 0), tr(`Paths below ${compact(r.final.contributed)} contributed`, `Trajectoires sous ${compact(r.final.contributed)} versés`)],
   ];
 }
 
@@ -2487,7 +2512,7 @@ const mcReadoutPlugin = {
       .filter((it) => it.y !== null)
       .sort((u, v) => v.y - u.y);
     const swatch = (ds) => `<span class="ro-swatch${ds.borderDash ? ' dashed' : ''}${ds.swatch ? ' band' : ''}" style="--c:${ds.swatch || ds.borderColor}"></span>`;
-    const date = `${hovering ? '' : 'À l’objectif · '}${dateLabel(x)}`;
+    const date = `${hovering ? '' : tr('At goal · ', 'À l’objectif · ')}${dateLabel(x)}`;
     const narrow = evoNarrow();
     box.classList.toggle('strip', narrow);
     box.classList.toggle('mc-strip', narrow);
@@ -2540,28 +2565,32 @@ function renderTax(tax) {
   const card = $('#tax-card');
   card.hidden = tax.mode !== 'auto';
   if (tax.mode !== 'auto') return;
-  $('#tax-sub').textContent = `· taux moyen ${pct(tax.rate, 1)}`;
+  $('#tax-sub').textContent = `· ${tr('average rate', 'taux moyen')} ${pct(tax.rate, 1)}`;
   const lines = [...tax.lines].sort((a, b) => b.gross - a.gross);
-  $('#tax-table').innerHTML = `<thead><tr><th>Enveloppe</th><th class="num">Part</th><th class="num">Retrait brut / an</th><th class="num">Impôt / an</th><th class="num">Taux</th></tr></thead><tbody>${lines
+  $('#tax-table').innerHTML = `<thead><tr><th>${tr('Account', 'Enveloppe')}</th><th class="num">${tr('Share', 'Part')}</th><th class="num">${tr('Gross withdrawal / yr', 'Retrait brut / an')}</th><th class="num">${tr('Tax / yr', 'Impôt / an')}</th><th class="num">${tr('Rate', 'Taux')}</th></tr></thead><tbody>${lines
     .map((l) => `<tr><td>${esc(TAX_RULES[l.group]?.label || l.group)}<small>${esc(TAX_RULES[l.group]?.rule || '')}</small></td><td class="num">${pct(l.weight * 100, 0)}</td><td class="num">${euro(l.gross)}</td><td class="num">${euro(l.tax)}</td><td class="num">${pct(l.rate, 1)}</td></tr>`)
     .join('')}</tbody><tfoot><tr><td>Total</td><td></td><td class="num">${euro(tax.gross)}</td><td class="num">${euro(tax.tax)}</td><td class="num">${pct(tax.rate, 1)}</td></tr></tfoot>`;
-  $('#tax-note').textContent = `Part de gains dans chaque retrait : ${pct(tax.gainShare * 100, 0)}${numOrNull(state.data.settings.rente.gainShare) === null ? ' (estimée : 1 − capital de départ et apports ÷ capital projeté)' : ' (saisie)'}. Retraits répartis comme le portefeuille actuel. Assurance-vie de plus de 8 ans, versements sous 150 000 €. PEA de plus de 5 ans.`;
+  const manualShare = numOrNull(state.data.settings.rente.gainShare) !== null;
+  $('#tax-note').textContent = tr(
+    `Gain share in each withdrawal: ${pct(tax.gainShare * 100, 0)}${manualShare ? ' (entered)' : ' (estimated: 1 − starting capital and contributions ÷ projected capital)'}. Withdrawals split like the current portfolio. Life insurance older than 8 years, deposits under €150,000. PEA older than 5 years.`,
+    `Part de gains dans chaque retrait : ${pct(tax.gainShare * 100, 0)}${manualShare ? ' (saisie)' : ' (estimée : 1 − capital de départ et apports ÷ capital projeté)'}. Retraits répartis comme le portefeuille actuel. Assurance-vie de plus de 8 ans, versements sous 150 000 €. PEA de plus de 5 ans.`,
+  );
 }
 
 
-const TAX_SLIDER = ['tax', 'Taux d’impôt sur les retraits', 0, 45, 1, (v) => pct(v, 0), 'Appliqué à tout le montant retiré.'];
+const TAX_SLIDER = ['tax', tr('Tax rate on withdrawals', 'Taux d’impôt sur les retraits'), 0, 45, 1, (v) => pct(v, 0), tr('Applied to the whole amount withdrawn.', 'Appliqué à tout le montant retiré.')];
 const sliderHtml = (r) => ([k, label, min, max, step, fmt, help]) => `<div class="slider">
       <div class="slider-top"><span>${label}</span><output data-out="${k}">${fmt(Number(r[k]))}</output></div>
       <input type="range" min="${min}" max="${max}" step="${step}" value="${r[k]}" data-rente="${k}" aria-label="${label}">
       ${help ? `<small>${help}</small>` : ''}</div>`;
 const RENTE_SLIDERS = [
-  ['incomeMonthly', 'Revenu net mensuel visé', 500, 8000, 50, (v) => euro(v), 'En euros d’aujourd’hui.'],
-  ['withdrawalRate', 'Taux de retrait', 2, 6, 0.1, (v) => pct(v), 'La règle des 4 % vaut pour 30 ans ; 3,5 % est plus prudent pour une rente longue.'],
-  ['inflation', 'Inflation annuelle', 0, 5, 0.1, (v) => pct(v), ''],
-  ['returnNominal', 'Rendement pendant la rente', 0, 10, 0.1, (v) => pct(v), 'Placements hors réserve, avant inflation.'],
-  ['endAge', 'Âge de fin de simulation', 70, 105, 1, (v) => `${v} ans`, ''],
-  ['reserveYears', 'Réserve de sécurité', 0, 5, 0.5, (v) => `${String(v).replace('.', ',')} an${v > 1 ? 's' : ''}`, 'Années de dépenses placées en fonds euros ou obligataire court terme, reconstituées chaque année.'],
-  ['reserveReturn', 'Rendement de la réserve', 0, 6, 0.1, (v) => pct(v), 'Avant inflation.'],
+  ['incomeMonthly', tr('Target monthly net income', 'Revenu net mensuel visé'), 500, 8000, 50, (v) => euro(v), tr('In today’s euros.', 'En euros d’aujourd’hui.')],
+  ['withdrawalRate', tr('Withdrawal rate', 'Taux de retrait'), 2, 6, 0.1, (v) => pct(v), tr('The 4% rule holds for 30 years; 3.5% is safer for a long retirement.', 'La règle des 4 % vaut pour 30 ans ; 3,5 % est plus prudent pour une rente longue.')],
+  ['inflation', tr('Annual inflation', 'Inflation annuelle'), 0, 5, 0.1, (v) => pct(v), ''],
+  ['returnNominal', tr('Return during retirement', 'Rendement pendant la rente'), 0, 10, 0.1, (v) => pct(v), tr('Investments outside the reserve, before inflation.', 'Placements hors réserve, avant inflation.')],
+  ['endAge', tr('Simulation end age', 'Âge de fin de simulation'), 70, 105, 1, (v) => tr(`${v} yrs`, `${v} ans`), ''],
+  ['reserveYears', tr('Safety reserve', 'Réserve de sécurité'), 0, 5, 0.5, (v) => tr(`${v} yr${v > 1 ? 's' : ''}`, `${String(v).replace('.', ',')} an${v > 1 ? 's' : ''}`), tr('Years of spending kept in euro funds or short-term bonds, topped up every year.', 'Années de dépenses placées en fonds euros ou obligataire court terme, reconstituées chaque année.')],
+  ['reserveReturn', tr('Reserve return', 'Rendement de la réserve'), 0, 6, 0.1, (v) => pct(v), tr('Before inflation.', 'Avant inflation.')],
 ];
 
 function renderRenteSliders() {
@@ -2583,28 +2612,32 @@ function renderRente() {
   const atFi = c.rows.find((r) => r.month === fi);
   const scenarioKey = document.querySelector('input[name="rente-scenario"]:checked').value;
   const scenarios = [
-    { key: 'theoretical', label: 'Courbe attendue', capital: atFi?.theoretical },
-    { key: 'projection', label: 'Projection depuis le dernier relevé', capital: atFi?.projection },
+    { key: 'theoretical', label: tr('Expected curve', 'Courbe attendue'), capital: atFi?.theoretical },
+    { key: 'projection', label: tr('Projection from the last snapshot', 'Projection depuis le dernier relevé'), capital: atFi?.projection },
   ].filter((s) => Number.isFinite(s.capital));
   const tax = renteTax();
   renderTax(tax);
   if (tax.mode === 'auto') $('#gain-share').placeholder = `Auto : ${Math.round(tax.autoShare * 100)}`;
   const sim = simulateRente(d.settings.rente, { fiMonth: fi, today: TODAY, scenarios, mainKey: scenarioKey, projectionRows: c.rows, taxRate: tax.rate });
-  const ageTxt = sim.startAge !== null ? ` · ${sim.startAge} ans` : '';
+  const ageTxt = sim.startAge !== null ? ` · ${tr(`${sim.startAge} yrs`, `${sim.startAge} ans`)}` : '';
   const kpis = [
-    ['Capital nécessaire', euro(sim.needed), `En euros d’aujourd’hui (${euro(sim.grossYearly)} bruts/an, impôt ${pct(tax.rate, 1)})`],
-    [`Même capital en ${fi.slice(0, 4)}`, euro(sim.neededNominal), `Rente le ${monthLabel(fi)}${ageTxt}`],
-    ['Objectif atteint', sim.reached ? monthLabel(sim.reached.month) : 'Pas avant la rente', sim.reached?.age ? `À ${sim.reached.age.toFixed(1).replace('.', ',')} ans` : 'Avec la projection depuis le réel'],
-    ['Capital en fin de simulation', sim.depletedAge !== null ? 'Épuisé' : euro(sim.endCapital), sim.depletedAge !== null ? `À ${sim.depletedAge} ans` : `${Math.round((sim.endRatio ?? 0) * 100)} % du départ, à ${d.settings.rente.endAge} ans (euros d’aujourd’hui)`],
+    [tr('Capital needed', 'Capital nécessaire'), euro(sim.needed), tr(`In today’s euros (${euro(sim.grossYearly)} gross/yr, tax ${pct(tax.rate, 1)})`, `En euros d’aujourd’hui (${euro(sim.grossYearly)} bruts/an, impôt ${pct(tax.rate, 1)})`)],
+    [tr(`Same capital in ${fi.slice(0, 4)}`, `Même capital en ${fi.slice(0, 4)}`), euro(sim.neededNominal), `${tr('Retirement on', 'Rente le')} ${monthLabel(fi)}${ageTxt}`],
+    [tr('Goal reached', 'Objectif atteint'), sim.reached ? monthLabel(sim.reached.month) : tr('Not before retirement', 'Pas avant la rente'), sim.reached?.age ? tr(`At ${sim.reached.age.toFixed(1)} yrs`, `À ${sim.reached.age.toFixed(1).replace('.', ',')} ans`) : tr('With the projection from actual', 'Avec la projection depuis le réel')],
+    [tr('Capital at end of simulation', 'Capital en fin de simulation'), sim.depletedAge !== null ? tr('Depleted', 'Épuisé') : euro(sim.endCapital), sim.depletedAge !== null ? tr(`At ${sim.depletedAge} yrs`, `À ${sim.depletedAge} ans`) : tr(`${Math.round((sim.endRatio ?? 0) * 100)}% of the start, at ${d.settings.rente.endAge} (today’s euros)`, `${Math.round((sim.endRatio ?? 0) * 100)} % du départ, à ${d.settings.rente.endAge} ans (euros d’aujourd’hui)`)],
   ];
   $('#rente-kpis').innerHTML = kpis.map(([l, v, s]) => `<div class="kpi"><div class="label">${esc(l)}</div><div class="value">${esc(v)}</div><div class="sub" title="${esc(s)}">${esc(s)}</div></div>`).join('');
-  $('#rente-scenarios').innerHTML = `<thead><tr><th>Scénario</th><th class="num">Patrimoine à la rente</th><th class="num">En euros d’aujourd’hui</th><th class="num" title="Retrait net mensuel qui tient jusqu’à ${esc(String(d.settings.rente.endAge))} ans, mêmes hypothèses que la courbe">Revenu net possible</th><th class="num">Objectif couvert</th></tr></thead><tbody>${
+  $('#rente-scenarios').innerHTML = `<thead><tr><th>${tr('Scenario', 'Scénario')}</th><th class="num">${tr('Net worth at retirement', 'Patrimoine à la rente')}</th><th class="num">${tr('In today’s euros', 'En euros d’aujourd’hui')}</th><th class="num" title="${esc(tr(`Monthly net withdrawal that lasts until age ${d.settings.rente.endAge}, same assumptions as the curve`, `Retrait net mensuel qui tient jusqu’à ${d.settings.rente.endAge} ans, mêmes hypothèses que la courbe`))}">${tr('Possible net income', 'Revenu net possible')}</th><th class="num">${tr('Goal covered', 'Objectif couvert')}</th></tr></thead><tbody>${
     sim.scenarios
-      .map((s) => `<tr${s.key === sim.main ? ' class="current"' : ''}><td>${esc(s.label)}${s.key === sim.main ? ' <small>courbe ci-dessous</small>' : ''}</td><td class="num">${euro(s.capital)}</td><td class="num">${euro(s.capitalToday)}</td><td class="num">${euro(s.income)} / mois</td><td class="num"><span class="coverage ${s.coverage >= 1 ? 'ok' : 'ko'}">${pct(s.coverage * 100, 0)}</span></td></tr>`)
-      .join('') || '<tr><td colspan="5" class="muted">Renseignez la projection (onglet Projection).</td></tr>'
+      .map((s) => `<tr${s.key === sim.main ? ' class="current"' : ''}><td>${esc(s.label)}${s.key === sim.main ? ` <small>${tr('curve below', 'courbe ci-dessous')}</small>` : ''}</td><td class="num">${euro(s.capital)}</td><td class="num">${euro(s.capitalToday)}</td><td class="num">${euro(s.income)} ${tr('/ month', '/ mois')}</td><td class="num"><span class="coverage ${s.coverage >= 1 ? 'ok' : 'ko'}">${pct(s.coverage * 100, 0)}</span></td></tr>`)
+      .join('') || `<tr><td colspan="5" class="muted">${tr('Fill in the projection (Projection tab).', 'Renseignez la projection (onglet Projection).')}</td></tr>`
   }</tbody>`;
   const r = d.settings.rente;
-  $('#rente-reached').textContent = `Réserve de sécurité incluse dans le capital : ${euro(sim.reserve)} (${String(Number(r.reserveYears) || 0).replace('.', ',')} an${Number(r.reserveYears) > 1 ? 's' : ''} de retraits, placée à ${pct(r.reserveReturn ?? 3, 1)}). Rendement réel : ${pct(sim.realReturn, 2)} hors réserve, ${pct(sim.reserveRealReturn, 2)} pour la réserve, ${pct(sim.blendedRealReturn, 2)} en moyenne. Retrait fixe en début d’année, égal au besoin brut : le capital reste stable avec un retrait de ${pct(sim.stableRate, 2)} au plus. Revenu net possible : ce que le capital permet de retirer chaque année jusqu’à ${r.endAge} ans avec ces hypothèses. Le taux de retrait de ${pct(Number(r.withdrawalRate) || 0, 1)} fixe le capital nécessaire (${euro(sim.needed)})${sim.lastingCapital ? ` ; pour tenir jusqu’à ${r.endAge} ans il faut ${euro(sim.lastingCapital)}, soit un retrait de ${pct(sim.lastingRate, 2)}` : ''}.`;
+  const ry = Number(r.reserveYears) || 0;
+  $('#rente-reached').textContent = tr(
+    `Safety reserve included in the capital: ${euro(sim.reserve)} (${ry} year${ry > 1 ? 's' : ''} of withdrawals, invested at ${pct(r.reserveReturn ?? 3, 1)}). Real return: ${pct(sim.realReturn, 2)} outside the reserve, ${pct(sim.reserveRealReturn, 2)} for the reserve, ${pct(sim.blendedRealReturn, 2)} on average. Fixed withdrawal at the start of each year, equal to the gross need: the capital stays stable with a withdrawal of at most ${pct(sim.stableRate, 2)}. Possible net income: what the capital lets you withdraw each year until age ${r.endAge} with these assumptions. The ${pct(Number(r.withdrawalRate) || 0, 1)} withdrawal rate sets the capital needed (${euro(sim.needed)})${sim.lastingCapital ? `; to last until age ${r.endAge} you need ${euro(sim.lastingCapital)}, i.e. a ${pct(sim.lastingRate, 2)} withdrawal` : ''}.`,
+    `Réserve de sécurité incluse dans le capital : ${euro(sim.reserve)} (${String(ry).replace('.', ',')} an${ry > 1 ? 's' : ''} de retraits, placée à ${pct(r.reserveReturn ?? 3, 1)}). Rendement réel : ${pct(sim.realReturn, 2)} hors réserve, ${pct(sim.reserveRealReturn, 2)} pour la réserve, ${pct(sim.blendedRealReturn, 2)} en moyenne. Retrait fixe en début d’année, égal au besoin brut : le capital reste stable avec un retrait de ${pct(sim.stableRate, 2)} au plus. Revenu net possible : ce que le capital permet de retirer chaque année jusqu’à ${r.endAge} ans avec ces hypothèses. Le taux de retrait de ${pct(Number(r.withdrawalRate) || 0, 1)} fixe le capital nécessaire (${euro(sim.needed)})${sim.lastingCapital ? ` ; pour tenir jusqu’à ${r.endAge} ans il faut ${euro(sim.lastingCapital)}, soit un retrait de ${pct(sim.lastingRate, 2)}` : ''}.`,
+  );
   const verdict = renteVerdict(sim);
   const vEl = $('#rente-verdict');
   vEl.className = `rente-verdict ${verdict?.level || ''}`;
@@ -2614,10 +2647,10 @@ function renderRente() {
   state.charts.rente = new Chart($('#chart-rente'), {
     type: 'line',
     data: {
-      labels: sim.points.map((p) => `${p.age} ans`),
+      labels: sim.points.map((p) => tr(`${p.age} yrs`, `${p.age} ans`)),
       datasets: [
-        { label: 'Capital en début d’année (euros d’aujourd’hui)', data: sim.points.map((p) => p.capital), borderColor: lineColor, backgroundColor: `${lineColor}22`, fill: 'origin', pointRadius: 0, pointHoverRadius: 4, borderWidth: 2, tension: 0.2 },
-        { label: 'Capital nécessaire', data: sim.points.map(() => sim.needed), borderColor: css('--text-3'), borderDash: [3, 3], borderWidth: 1.5, pointRadius: 0 },
+        { label: tr('Capital at start of year (today’s euros)', 'Capital en début d’année (euros d’aujourd’hui)'), data: sim.points.map((p) => p.capital), borderColor: lineColor, backgroundColor: `${lineColor}22`, fill: 'origin', pointRadius: 0, pointHoverRadius: 4, borderWidth: 2, tension: 0.2 },
+        { label: tr('Capital needed', 'Capital nécessaire'), data: sim.points.map(() => sim.needed), borderColor: css('--text-3'), borderDash: [3, 3], borderWidth: 1.5, pointRadius: 0 },
       ],
     },
     options: {
@@ -2627,7 +2660,7 @@ function renderRente() {
       scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 12, maxRotation: 0 } }, y: { beginAtZero: true, ticks: { callback: (v) => compact(v) } } },
     },
   });
-  $('#rente-table').innerHTML = `<thead><tr><th>Âge</th><th class="num">Capital début</th><th class="num">Retrait brut</th><th class="num">Dont réserve</th><th class="num">Rendement réel</th><th class="num">Capital fin</th></tr></thead><tbody>${sim.table
+  $('#rente-table').innerHTML = `<thead><tr><th>${tr('Age', 'Âge')}</th><th class="num">${tr('Starting capital', 'Capital début')}</th><th class="num">${tr('Gross withdrawal', 'Retrait brut')}</th><th class="num">${tr('Of which reserve', 'Dont réserve')}</th><th class="num">${tr('Real return', 'Rendement réel')}</th><th class="num">${tr('Ending capital', 'Capital fin')}</th></tr></thead><tbody>${sim.table
     .map((t) => `<tr><td>${t.age}</td><td class="num">${euro(t.begin)}</td><td class="num">${euro(t.draw)}</td><td class="num">${euro(t.reserve)}</td><td class="num">${euro(t.gain)}</td><td class="num">${euro(t.end)}</td></tr>`)
     .join('')}</tbody>`;
 }
@@ -3766,6 +3799,7 @@ window.addEventListener('themechange', () => {
       api('/api/catalog').catch(() => ({ indices: [] })),
       authUi.load(true).catch(() => null),
     ]);
+    if (adoptServerLang(meta.lang)) return;
     state.people = meta.people || [];
     state.defaultPerson = meta.defaultPerson || null;
     state.androidPackage = meta.androidPackage || '';
