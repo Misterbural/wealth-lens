@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS close_summaries (person TEXT NOT NULL, date TEXT NOT 
 `;
 
 const STALE_DAYS = 5;
+const norm = (v) => String(v || '').trim().toUpperCase();
 const days = (a, b) => (Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000;
 
 /** Ligne cotée en continu (pas un fonds à valeur liquidative quotidienne ni un prix saisi). */
@@ -55,7 +56,8 @@ const groupName = (p) => (p.assetClass === 'Crypto' ? p.label : p.pocket || p.la
  * contenir des prix d'achat ou manquer la veille).
  * Renvoie { date, total, lines: [{ name, change, crypto, date }] } (variations en %), sans montant.
  * amounts (appli, derrière Cloudflare Access ; jamais pour le widget) : ajoute le gain du jour en
- * euros (gain, par ligne et au total) et la valeur des lignes suivies (value).
+ * euros (gain, par ligne et au total), la valeur des lignes suivies (value) et le cours actuel en
+ * euros (price, par ligne ; null si la poche regroupe plusieurs supports).
  */
 export function dayMoves(positions, quotes, today = new Date().toISOString().slice(0, 10), { amounts = false } = {}) {
   const byKey = new Map((quotes || []).map((q) => [q.key, q]));
@@ -67,8 +69,12 @@ export function dayMoves(positions, quotes, today = new Date().toISOString().sli
     const value = positionValue(p);
     if (!(value > 0)) continue;
     const name = groupName(p);
-    if (!groups.has(name)) groups.set(name, { name, crypto: p.assetClass === 'Crypto', value: 0, start: 0, gain: 0, date: q.date });
+    if (!groups.has(name)) groups.set(name, { name, crypto: p.assetClass === 'Crypto', value: 0, start: 0, gain: 0, date: q.date, ids: new Set(), price: null });
     const g = groups.get(name);
+    // Cours affiché : seulement si la poche ne contient qu'un support (même ETF dans plusieurs
+    // enveloppes compris) ; une poche de plusieurs supports n'a pas de cours unique.
+    g.ids.add(norm(p.isin || p.quoteSymbol || p.label));
+    g.price = Number(p.price);
     g.value += value;
     // Valeur de la veille (mêmes parts au cours de référence) : base du pourcentage.
     g.start += value * (q.prev / q.price);
@@ -84,7 +90,7 @@ export function dayMoves(positions, quotes, today = new Date().toISOString().sli
   return {
     date: list.reduce((d, g) => (g.date > d ? g.date : d), ''),
     total: start > 0 ? round(list.reduce((s, g) => s + g.gain, 0) / start) : null,
-    lines: list.map((g) => ({ name: g.name, change: round(g.gain / g.start), crypto: g.crypto, date: g.date, ...(amounts && { gain: Math.round(g.gain * 100) / 100, value: Math.round(g.value * 100) / 100 }) })),
+    lines: list.map((g) => ({ name: g.name, change: round(g.gain / g.start), crypto: g.crypto, date: g.date, ...(amounts && { gain: Math.round(g.gain * 100) / 100, value: Math.round(g.value * 100) / 100, price: g.ids.size === 1 ? g.price : null }) })),
     ...(amounts && { gain: Math.round(list.reduce((s, g) => s + g.gain, 0) * 100) / 100, value: Math.round(all * 100) / 100 }),
   };
 }

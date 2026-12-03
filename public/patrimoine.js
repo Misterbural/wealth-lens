@@ -447,7 +447,7 @@ function openTodayDrawer() {
     <div class="table-wrap"><table class="compact-table">
       <thead><tr><th>${esc(tr('Pocket / asset', 'Poche / support'))}</th><th class="num">${esc(tr('Gain', 'Gain'))}</th><th class="num">${esc(tr('Change', 'Var.'))}</th></tr></thead>
       <tbody>${lines.map((l) => `<tr>
-        <td><strong>${esc(l.name)}</strong><div class="muted small">${esc(l.crypto ? '24h' : l.date === isoDay() ? euro(l.value) : `${tr('Close', 'Clôture')} ${shortDay(l.date)}`)}</div></td>
+        <td><strong>${esc(l.name)}</strong><div class="muted small">${esc(l.crypto ? '24h' : l.date === isoDay() ? euro(l.value) : `${tr('Close', 'Clôture')} ${shortDay(l.date)}`)}${l.price > 0 ? ` · ${esc(tr('price', 'cours'))} ${esc(`${l.price.toLocaleString(locale(), { minimumFractionDigits: l.price >= 1000 ? 0 : l.price >= 1 ? 2 : 4, maximumFractionDigits: l.price >= 1000 ? 0 : l.price >= 1 ? 2 : 4 })} €`)}` : ''}</div></td>
         <td class="num ${cls(l.gain)}">${esc(signedEuro(l.gain))}</td>
         <td class="num ${cls(l.change)}"><strong>${esc(signedPct(l.change, 2))}</strong></td>
       </tr>`).join('')}</tbody>
