@@ -410,6 +410,10 @@ function todayChip() {
   return `<button type="button" id="today-chip" class="chip tap ${m.total > 0 ? 'pos' : m.total < 0 ? 'neg' : ''}" data-today>${esc(todayLabel(m))} ${signedPct(m.total, 2)} · ${signedEuro(m.gain)} ›</button>`;
 }
 
+// Cours unitaire d'un support (public, donc affiché même en mode masqué) : centimes sous 1 000 €,
+// plus de décimales pour les cryptos à moins de 1 €.
+const quotePrice = (v) => `${nf(v, v >= 1000 ? 0 : v >= 1 ? 2 : 4)} €`;
+
 function todaySheet() {
   return () => {
     const m = state.today;
@@ -420,7 +424,7 @@ function todaySheet() {
     return `<h3>${esc(todayLabel(m))}</h3><div class="sub">${esc(tr('Continuously quoted lines', 'Lignes cotées en continu'))}${m.pricesAt ? ` · ${esc(tr('quotes', 'cours du'))} ${dateTime(m.pricesAt)}` : ''}</div>
       <div class="td-big"><span class="v ${cls(m.gain)}">${signedEuro(m.gain)}</span><span class="p ${cls(m.total)}">${signedPct(m.total, 2)}</span></div>
       <div class="ln head td"><span>${esc(tr('Sleeve', 'Poche'))}</span><span>${esc(tr('Gain', 'Gain'))}</span><b>${esc(tr('Change', 'Variation'))}</b></div>
-      ${lines.map((l) => `<div class="ln td"><span>${esc(l.name)}<small>${l.crypto ? esc(tr('over 24h', 'sur 24 h')) : l.date === today() ? euro(l.value) : `${esc(tr('close', 'clôture du'))} ${shortDay(l.date)}`}</small></span><span class="${cls(l.gain)}">${signedEuro(l.gain)}</span><b class="${cls(l.change)}">${signedPct(l.change, 2)}</b></div>`).join('')}
+      ${lines.map((l) => `<div class="ln td"><span>${esc(l.name)}<small>${l.crypto || l.date === today() ? euro(l.value) : `${esc(tr('close', 'clôture du'))} ${shortDay(l.date)}`}${l.price > 0 ? ` · ${esc(tr('price', 'cours'))} ${quotePrice(l.price)}` : ''}</small></span><span class="${cls(l.gain)}">${signedEuro(l.gain)}</span><b class="${cls(l.change)}">${signedPct(l.change, 2)}</b></div>`).join('')}
       <p class="note flush">${esc(tr(
         `${euro(m.value)} tracked (${pct(total > 0 ? (m.value / total) * 100 : 0, 0)} of net worth). Change vs previous close (crypto: 24h). Daily-NAV funds, REITs/SCPI, euro funds, and cash are excluded.`,
         `${euro(m.value)} suivis, soit ${pct(total > 0 ? (m.value / total) * 100 : 0, 0)} du patrimoine. Variation depuis la clôture de la veille (cryptos : sur 24 h). Sans cotation en continu, donc absents : fonds à valeur quotidienne (PEE, fonds actifs), SCPI, fonds euros et liquidités.`,
