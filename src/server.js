@@ -739,6 +739,8 @@ const AUTH_PUBLIC_GET = new Set([
   '/theme.js',
   '/i18n.js',
   '/i18n-client.js',
+  // Imported by /i18n.js (country labels), so the sign-in page needs it too.
+  '/countries.js',
   '/favicon.svg',
   '/favicon.ico',
   '/icon-192.png',

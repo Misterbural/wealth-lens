@@ -22,7 +22,7 @@ const ALIASES = {
   NO: ['norway', 'norvège', 'norvege'],
   FI: ['finland', 'finlande'],
   PL: ['poland', 'pologne'],
-  CZ: ['czech republic', 'czechia', 'république tchèque'],
+  CZ: ['czech republic', 'czechia', 'république tchèque', 'tchéquie'],
   HU: ['hungary', 'hongrie'],
   GR: ['greece', 'grèce', 'grece'],
   TR: ['turkey', 'turkiye', 'türkiye', 'turquie'],
@@ -30,7 +30,7 @@ const ALIASES = {
   JP: ['japan', 'japon'],
   AU: ['australia', 'australie'],
   NZ: ['new zealand', 'nouvelle-zélande'],
-  HK: ['hong kong', 'hong kong sar', 'hong kong sar china'],
+  HK: ['hong kong', 'hong kong sar', 'hong kong sar china', 'hong kong sar, china', 'r.a.s. chinoise de hong kong'],
   SG: ['singapore', 'singapour'],
   CN: ['china', 'chine', "people's republic of china"],
   TW: ['taiwan', 'taïwan', 'taiwan, province of china'],
@@ -40,7 +40,7 @@ const ALIASES = {
   MY: ['malaysia', 'malaisie'],
   TH: ['thailand', 'thaïlande'],
   PH: ['philippines'],
-  VN: ['vietnam', 'viet nam'],
+  VN: ['vietnam', 'viet nam', 'viêt nam'],
   BR: ['brazil', 'brésil', 'bresil'],
   MX: ['mexico', 'mexique'],
   CL: ['chile', 'chili'],
@@ -56,7 +56,7 @@ const ALIASES = {
   BM: ['bermuda', 'bermudes'],
   KY: ['cayman islands', 'îles caïmans'],
   JE: ['jersey'],
-  MO: ['macau', 'macao'],
+  MO: ['macau', 'macao', 'r.a.s. chinoise de macao'],
   UY: ['uruguay'],
   PA: ['panama'],
   PR: ['puerto rico', 'porto rico'],
@@ -118,6 +118,11 @@ export function currencyOfCountry(value) {
 }
 
 const displayNames = new Intl.DisplayNames(['fr'], { type: 'region' });
+const displayNamesEn = new Intl.DisplayNames(['en'], { type: 'region' });
+
+// Libellés usuels là où celui d'Intl est administratif (« R.A.S. chinoise de Hong Kong »).
+const LABEL_FR = { HK: 'Hong Kong', MO: 'Macao', CZ: 'République tchèque', VN: 'Vietnam' };
+const LABEL_EN = { HK: 'Hong Kong', MO: 'Macao', CZ: 'Czech Republic', KR: 'South Korea' };
 
 /** Libellé français harmonisé ; les pays inconnus sont renvoyés tels quels. */
 export function normalizeCountry(value) {
@@ -125,10 +130,23 @@ export function normalizeCountry(value) {
   const text = String(value).trim();
   const code = countryCode(text);
   if (!code) return text;
+  if (LABEL_FR[code]) return LABEL_FR[code];
   try {
     return displayNames.of(code);
   } catch {
     return text;
+  }
+}
+
+/** Libellé anglais d'un pays (libellé français, anglais ou code ISO), null si inconnu. */
+export function countryLabelEn(value) {
+  const code = countryCode(value);
+  if (!code) return null;
+  if (LABEL_EN[code]) return LABEL_EN[code];
+  try {
+    return displayNamesEn.of(code);
+  } catch {
+    return null;
   }
 }
 
