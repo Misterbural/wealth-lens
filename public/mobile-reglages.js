@@ -115,7 +115,7 @@ export function render() {
     <h2>${esc(tr('Wealth & Portfolio', 'Patrimoine'))}</h2>
     <div class="menu card flush">
       ${row('profiles', esc(tr('Profiles', 'Profils')), profilesSub, ICON('<circle cx="8.5" cy="7.5" r="3"/><path d="M3 18a5.5 5.5 0 0 1 11 0"/><circle cx="15.5" cy="8.5" r="2.5"/><path d="M14 18a4.5 4.5 0 0 1 5-4.4"/>'))}
-      ${row('profile', esc(tr('Personal & tax profile', 'Profil personnel &amp; fiscal')), esc(profSub), ICON('<circle cx="11" cy="7" r="4"/><path d="M4 19a7 7 0 0 1 14 0"/>'))}
+      ${row('profile', esc(tr('Personal & tax profile', 'Profil personnel & fiscal')), esc(profSub), ICON('<circle cx="11" cy="7" r="4"/><path d="M4 19a7 7 0 0 1 14 0"/>'))}
       ${row('accounts', esc(tr('Accounts & Brokers', 'Enveloppes & Courtiers')), `${plural(accounts.length, tr('account', 'enveloppe'), tr('accounts', 'enveloppes'))} · ${esc(tr('broker, logo, fees, tax', 'courtier, logo, frais, ouverture'))}`, ICON('<path d="M3 7h16v11H3z"/><path d="M3 7l2-3h12l2 3"/><path d="M9 11h4"/>'))}
       ${row('projection', esc(tr('Projection & contributions', 'Projection et apports')), `${esc(tr('Contribution', 'Apport'))} ${euro(d.settings.projection.contributions?.[0]?.monthly ?? 0)}/${esc(tr('mo', 'mois'))} · ${esc(tr('goal', 'objectif'))} ${esc(d.settings.projection.goalLabel || d.settings.projection.goalMonth || '—')}`, ICON('<path d="M3 18l5-6 4 3 7-9"/><path d="M15 6h4v4"/>'))}
     </div>
