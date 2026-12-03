@@ -1,6 +1,8 @@
 // Shared internationalization (EN default, FR toggle) for Wealth Lens.
 // Zero-dependency pure module: used by both the Node server and desktop/mobile browsers.
 
+import { countryLabelEn } from './countries.js';
+
 export const SUPPORTED_LANGS = ['en', 'fr'];
 export const DEFAULT_LANG = 'en';
 
@@ -347,7 +349,7 @@ export const COUNTRY_EN = {
 
 export function countryLabel(c, lang = DEFAULT_LANG) {
   if (normalizeLang(lang) === 'fr') return c || 'Non renseigné';
-  return COUNTRY_EN[c] || c || 'Unclassified';
+  return COUNTRY_EN[c] || countryLabelEn(c) || c || 'Unclassified';
 }
 
 export const RISK_PROFILE_I18N = {
