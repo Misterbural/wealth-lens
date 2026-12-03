@@ -34,3 +34,9 @@ test('anciennes adresses des logos : chacune mène à un fichier existant', asyn
   assert.equal(LOGO_ALIASES.earth, 'pictos/terre');
   for (const n of Object.values(LOGO_ALIASES)) assert.ok(fs.existsSync(`public/logos/${n}.png`), n);
 });
+
+test('Anthropic : logo de la marque (pas un monogramme)', () => {
+  const logo = companyLogo('Anthropic PBC');
+  assert.ok(logo?.svg, 'tracé SVG');
+  assert.equal(logo.bg, '#191919');
+});
