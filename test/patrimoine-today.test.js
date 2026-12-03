@@ -71,6 +71,9 @@ test('variation du jour : par poche, rapportée à la veille, fonds non cotés e
   // Appli (derrière Access) : gain du jour en euros en plus.
   const withAmounts = dayMoves(positions, quotes, '2026-11-06', { amounts: true });
   assert.deepEqual(withAmounts.lines.map((l) => [l.name, l.gain, l.value]), [['Nasdaq', 40, 2040], ['World x2', -20, 980], ['Hyperliquid', 15, 165]]);
+  // Cours actuel : seulement pour une poche d'un seul support (Nasdaq en regroupe deux).
+  assert.deepEqual(withAmounts.lines.map((l) => [l.name, l.price]), [['Nasdaq', null], ['World x2', 98], ['Hyperliquid', 33]]);
+  assert.ok(m.lines.every((l) => !('price' in l))); // widget : pas de cours
   assert.equal(withAmounts.gain, 35);
   assert.equal(withAmounts.value, 3185);
   const p = closePayload(m, '2026-11-06');
