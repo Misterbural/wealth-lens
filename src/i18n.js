@@ -548,7 +548,7 @@ export const UI = {
     rebalancesTop10: 'Top 10 holdings, before & after',
     rebalancesKept: '{n} kept',
     rebalancesKindRebal: 'rebalance',
-    rebalancesKindMinor: 'ad-hoc change',
+    rebalancesKindMinor: 'composition change',
     // Backtest
     btTitle: 'Strategy Backtest',
     btSub: 'Compare two daily-replayed strategies from 1999 (EUR net total return, leveraged ETFs with €STR financing, DCA, rebalancing bands, and brokerage fees).',
@@ -975,7 +975,7 @@ export const UI = {
     rebalancesTop10: 'Dix premières sociétés, avant et après',
     rebalancesKept: '{n} conservées',
     rebalancesKindRebal: 'rebalancement',
-    rebalancesKindMinor: 'changement ponctuel',
+    rebalancesKindMinor: 'changement de composition',
     btTitle: 'Backtest de stratégies',
     btSub: 'Comparez deux stratégies rejouées jour par jour depuis 1999 (dividendes nets réinvestis en euros, levier quotidien avec coût €STR, versements, fourchettes et frais).',
     btFromTargetTag: 'Calquée sur votre cible actions',

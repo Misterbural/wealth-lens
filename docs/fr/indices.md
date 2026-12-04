@@ -107,6 +107,16 @@ Les fournisseurs sont appelés une fois par jour et par indice, pas à chaque af
   aux cours ne sont pas un rebalancement : entre deux téléchargements consécutifs, la rotation doit dépasser 5 %
   pour compter, et une ou deux toutes petites lignes (moins de 0,08 % au total) qui apparaissent ou disparaissent
   d'un fichier d'ETF sont ignorées comme bruit d'échantillonnage.
+  Les deux relevés sont comparés société par société, avec le même regroupement que la page de détail
+  (classes d'actions, alias, noms abrégés) : une société dont l'émetteur réécrit le libellé n'est ni une
+  entrée ni une sortie. Les lignes à poids quasi nul (moins de 0,001 %, reliquat d'une radiation) sont
+  ignorées, et hors revue d'indice une sortie suivie d'une entrée au même poids (à 1,5 % près) est un
+  changement de nom ou d'identifiant.
+  Un changement n'est appelé **rebalancement** que si une revue de l'indice a pris effet entre les deux
+  relevés (MSCI : clôture du dernier jour ouvré de février, mai, août et novembre ; S&P 500, Nasdaq-100,
+  STOXX et autres : clôture du troisième vendredi de mars, juin, septembre et décembre, `reviewBetween`),
+  ou si la rotation dépasse 5 % d'un relevé au suivant. Sinon, c'est un **changement de composition**
+  (fusion, rachat, scission, radiation…).
 - **Fonds actifs** (Indépendance AM) : juste avant le téléchargement quotidien, le serveur cherche un nouveau
   rapport mensuel sur le site du gérant et l'enregistre, pour que le téléchargement du jour l'utilise. Leurs
   changements sont les mouvements du gérant, comparés d'un rapport à l'autre sur la fiche du fonds, pas des
