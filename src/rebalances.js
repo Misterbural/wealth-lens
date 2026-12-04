@@ -19,11 +19,21 @@
 // cache par GitHub Actions) pour servir de « before » le jour où l'indice change.
 // Sans ce relevé, l'avant est le dernier fichier enregistré (poids plus anciens).
 //
+// Les deux relevés sont comparés société par société, avec le même regroupement
+// que la page de détail (classes d'actions, alias, noms abrégés différemment :
+// voir companyDiff) : une même société sous un autre libellé n'est ni une entrée
+// ni une sortie. Les lignes à poids quasi nul (reliquat d'une radiation, droits…)
+// sont ignorées, et une sortie suivie d'une entrée au même poids, hors revue
+// d'indice, est un changement de nom ou d'identifiant (pas un mouvement).
+//
 // Un changement = au moins une société entrée ou sortie, ou des poids qui
 // bougent nettement d'un jour à l'autre (rotation ≥ 5 %, alors que la simple
-// évolution des cours fait moins de 1 % par jour). Il est qualifié de
-// « rebalancement » à partir de 4 entrées / sorties ou 5 % de rotation, sinon de
-// « changement ponctuel » (fusion, rachat, scission…).
+// évolution des cours fait moins de 1 % par jour). Il n'est qualifié de
+// « rebalancement » que si une revue de l'indice a pris effet entre les deux
+// relevés (calendrier MSCI ou troisième vendredi trimestriel, voir
+// reviewBetween), ou si les poids ont été revus en profondeur (rotation ≥ 5 %
+// d'un relevé au suivant). Sinon, c'est un « changement de composition » :
+// opération sur titre (fusion, rachat, scission, radiation…).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,6 +41,8 @@ import path from 'node:path';
 import { compareIndices } from './analyze.js';
 import { companyName } from './company-name.js';
 import { loadCatalog } from './catalog.js';
+import { buildReference, computeBreakdown } from './portfolio.js';
+import { loadSnapshot } from './reference.js';
 import { cleanHoldings } from './normalize.js';
 import { describeSource, fetchRaw, PROJECT_ROOT } from './sources.js';
 import { recordSourceStatus } from './index-source-status.js';
@@ -38,7 +50,9 @@ import { recordSourceStatus } from './index-source-status.js';
 export const HISTORY_DIR = process.env.PORTFOLIO_INDEX_HISTORY || path.join(PROJECT_ROOT, 'data', 'index-history');
 
 const DAILY_TURNOVER_THRESHOLD = 5; // % : au-delà, les poids ont été revus (pas seulement les cours)
-const REBALANCE_MIN_MOVES = 4; // entrées + sorties à partir desquelles on parle de rebalancement
+const NEGLIGIBLE_PCT = 0.001; // % : ligne ignorée en dessous (reliquat d'une radiation, droits, arrondis)
+const RENAME_TOLERANCE = 0.015; // écart relatif de poids d'une sortie et d'une entrée appariées (changement de nom)
+const REVIEW_LAG_DAYS = 2; // jours de décalage possibles entre la clôture d'une revue et le fichier de l'ETF
 const RECENT_DAYS = 18; // âge maximal pour considérer deux relevés consécutifs (quotidien ou bimensuel 1er/15)
 const CACHE_MAX_DAYS = 35; // fenêtre maximale pour promouvoir le relevé précédent en « before »
 const ETF_DUST_MAX_MOVES = 2; // micro-bruit d'échantillonnage ETF physique ignoré (≤ 2 lignes)
@@ -196,25 +210,156 @@ export function loadSnapshotOf(key, date, dir = HISTORY_DIR) {
 
 // ------------------------------------------------------------------ comparaison
 
-/** Comparaison rapide, nom par nom (supporte les tuples [nom, poids] et [nom, poids, pays, secteur]). */
-export function quickDiff(before, after) {
-  const b = new Map(before.constituents.map(([n, w]) => [n, w]));
-  const a = new Map(after.constituents.map(([n, w]) => [n, w]));
-  const entries = [...a.keys()].filter((n) => !b.has(n));
-  const exits = [...b.keys()].filter((n) => !a.has(n));
-  let moved = 0;
-  for (const n of new Set([...a.keys(), ...b.keys()])) moved += Math.abs((a.get(n) || 0) - (b.get(n) || 0));
-  const turnoverPct = moved / 2;
+// ------------------------------------------------------------------ calendrier des revues
+//
+// MSCI : revues trimestrielles effectives à la clôture du dernier jour ouvré de
+// février, mai, août et novembre. S&P 500, Nasdaq-100, STOXX, FTSE, CAC 40… :
+// à la clôture du troisième vendredi de mars, juin, septembre et décembre.
+
+const isoDay = (y, m, d) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+
+function lastBusinessDay(y, m) {
+  const d = new Date(Date.UTC(y, m + 1, 0));
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function thirdFriday(y, m) {
+  const first = new Date(Date.UTC(y, m, 1)).getUTCDay();
+  return isoDay(y, m, 1 + ((5 - first + 7) % 7) + 14);
+}
+
+/** Famille de calendrier d'un indice : « msci » ou « quarterly » (troisième vendredi). */
+export function reviewFamily(snapshot = {}) {
+  const text = `${snapshot.index || ''} ${snapshot.label || ''}`;
+  return /msci/i.test(text) || String(snapshot.index_code || '').trim() ? 'msci' : 'quarterly';
+}
+
+/** Dates de prise d'effet des revues trimestrielles d'une année (clôture du jour indiqué). */
+export function reviewDates(year, family = 'msci') {
+  if (family === 'msci') return [1, 4, 7, 10].map((m) => lastBusinessDay(year, m));
+  return [2, 5, 8, 11].map((m) => thirdFriday(year, m));
+}
+
+const shiftDay = (iso, days) => day(new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000));
+
+/**
+ * Revue d'indice ayant pris effet entre deux relevés, ou null. Le relevé du jour J
+ * reflète la clôture de J − 1 (parfois J − 2 avec la publication de l'ETF) : la revue
+ * effective à la clôture E apparaît dans un relevé après E et pas dans un relevé
+ * antérieur à E + 1 (à REVIEW_LAG_DAYS jours près).
+ */
+export function reviewBetween(beforeDate, afterDate, family = 'msci') {
+  if (!DATE_RE.test(String(beforeDate)) || !DATE_RE.test(String(afterDate))) return null;
+  const from = shiftDay(beforeDate, -REVIEW_LAG_DAYS);
+  const to = shiftDay(afterDate, -1);
+  const years = new Set([from.slice(0, 4), to.slice(0, 4)].map(Number));
+  const dates = [...years].flatMap((y) => reviewDates(y, family)).sort();
+  return dates.find((d) => d >= from && d <= to) || null;
+}
+
+// ------------------------------------------------------------------ comparaison
+
+let sharedReferenceCache;
+/** Copie de référence intégrée (la même que celle de la page de détail), chargée une fois. */
+function sharedReference() {
+  if (sharedReferenceCache === undefined) {
+    try {
+      const snap = loadSnapshot();
+      sharedReferenceCache = snap?.rows?.length ? buildReference(snap.rows) : null;
+    } catch {
+      sharedReferenceCache = null;
+    }
+  }
+  return sharedReferenceCache;
+}
+
+/** Lignes significatives d'un relevé (poids quasi nuls retirés). */
+const significant = (snapshot) => (snapshot?.constituents || []).filter(([, w]) => Number(w) >= NEGLIGIBLE_PCT);
+
+/**
+ * Sépare les sociétés en entrées, sorties et maintenues. Avec `pairRenames`, une
+ * sortie et une entrée de poids quasi identique sont une même société sous un autre
+ * libellé ou identifiant (changement de nom, nouvelle ligne d'ISIN) : elles sont
+ * appariées et ne comptent pas comme mouvements. rows : [{ company, beforePct, afterPct }].
+ */
+export function splitMoves(rows, { pairRenames = false } = {}) {
+  let entries = rows.filter((r) => r.afterPct > 0 && !(r.beforePct > 0)).sort((x, y) => y.afterPct - x.afterPct);
+  let exits = rows.filter((r) => r.beforePct > 0 && !(r.afterPct > 0)).sort((x, y) => y.beforePct - x.beforePct);
+  const renamed = [];
+  if (pairRenames && entries.length && exits.length) {
+    const used = new Set();
+    for (const out of exits) {
+      let best = null;
+      for (const inn of entries) {
+        if (used.has(inn)) continue;
+        const gap = Math.abs(inn.afterPct - out.beforePct) / Math.max(inn.afterPct, out.beforePct);
+        if (gap <= RENAME_TOLERANCE && (!best || gap < best.gap)) best = { inn, gap };
+      }
+      if (best) {
+        used.add(best.inn);
+        renamed.push({ from: out, to: best.inn });
+      }
+    }
+    const paired = new Set(renamed.flatMap((p) => [p.from, p.to]));
+    entries = entries.filter((r) => !paired.has(r));
+    exits = exits.filter((r) => !paired.has(r));
+  }
+  const kept = rows.filter((r) => r.beforePct > 0 && r.afterPct > 0);
+  return { entries, exits, kept, renamed };
+}
+
+/**
+ * Qualifie un changement : « rebalancement » si une revue a pris effet entre les deux
+ * relevés, ou si les poids ont été revus en profondeur d'un relevé au suivant ;
+ * « changement ponctuel » sinon (opération sur titre).
+ */
+export function classifyChange(before, after, { moves, turnoverPct }) {
+  const review = reviewBetween(before.date, after.date, reviewFamily(after));
+  const consecutive = daysBetween(before.date, after.date) <= RECENT_DAYS;
+  const deep = consecutive && turnoverPct >= DAILY_TURNOVER_THRESHOLD;
+  const kind = (review && (moves > 0 || deep)) || deep ? 'rebalancement' : 'changement ponctuel';
+  return { kind, review };
+}
+
+/**
+ * Comparaison société par société de deux relevés, avec le regroupement de la page
+ * de détail (computeBreakdown : nom normalisé, classes d'actions, alias, noms abrégés,
+ * copie de référence) et les poids ramenés à 100 % hors lignes quasi nulles.
+ * Renvoie les lignes { company, beforePct, afterPct } (poids en % de l'indice).
+ */
+export function companyRows(before, after, { reference = sharedReference() } = {}) {
+  const toHoldings = (s) => {
+    const rows = significant(s);
+    const total = rows.reduce((t, [, w]) => t + Number(w), 0) || 1;
+    return rows.map(([name, w, country, sector]) => ({ name, weight: Number(w) / total, country: country || null, sector: sector || null }));
+  };
+  const positions = [
+    { key: 'before', label: 'before', amount: 1 },
+    { key: 'after', label: 'after', amount: 1 },
+  ];
+  const { rows } = computeBreakdown(positions, { before: toHoldings(before), after: toHoldings(after) }, reference);
+  return rows.map((r) => ({ company: r.company, beforePct: (r.byPosition.before || 0) * 100, afterPct: (r.byPosition.after || 0) * 100 }));
+}
+
+/** Comparaison de deux relevés (mêmes chiffres que la page de détail). */
+export function quickDiff(before, after, options = {}) {
+  const rows = companyRows(before, after, options);
+  const review = reviewBetween(before.date, after.date, reviewFamily(after));
+  const consecutive = daysBetween(before.date, after.date) <= RECENT_DAYS;
+  const { entries, exits, renamed } = splitMoves(rows, { pairRenames: consecutive && !review });
+  const turnoverPct = rows.reduce((s, r) => s + Math.abs(r.afterPct - r.beforePct), 0) / 2;
   const moves = entries.length + exits.length;
   return {
     entries: entries.length,
     exits: exits.length,
-    entriesPct: entries.reduce((s, n) => s + a.get(n), 0),
-    exitsPct: exits.reduce((s, n) => s + b.get(n), 0),
+    renamed: renamed.length,
+    entriesPct: entries.reduce((s, r) => s + r.afterPct, 0),
+    exitsPct: exits.reduce((s, r) => s + r.beforePct, 0),
     turnoverPct,
-    countBefore: b.size,
-    countAfter: a.size,
-    kind: moves >= REBALANCE_MIN_MOVES || turnoverPct >= DAILY_TURNOVER_THRESHOLD ? 'rebalancement' : 'changement ponctuel',
+    countBefore: rows.filter((r) => r.beforePct > 0).length,
+    countAfter: rows.filter((r) => r.afterPct > 0).length,
+    ...classifyChange(before, after, { moves, turnoverPct }),
   };
 }
 
@@ -242,16 +387,44 @@ export function sourceChanged(previous, current) {
   return Boolean(a && b && a !== b);
 }
 
-/** Changements enregistrés : chaque relevé « after » et celui qui le précède. */
-export function listEvents(key, dir = HISTORY_DIR) {
-  const snaps = listSnapshots(key, dir);
+/** Le relevé vient-il d'un ETF physique (échantillonnage, micro-lignes) plutôt que de MSCI ? */
+const isEtfSnapshot = (s) => (s?.source_kind ? s.source_kind !== 'msci' : !/^MSCI\b/i.test(String(s?.source_label || '')));
+
+/**
+ * Changements enregistrés : chaque relevé « after » et celui qui le précède. Un
+ * changement enregistré avant que la comparaison regroupe les sociétés (même société
+ * sous un autre libellé, poids nul) et qui n'en est plus un est écarté.
+ */
+const diffMemo = new Map();
+const checksum = (snap) => {
+  let h = 0;
+  for (const [n, w] of snap.constituents || []) h = (h * 31 + String(n).length * 7 + Math.round(Number(w) * 1e6)) % 2_147_483_647;
+  return `${snap.constituents?.length || 0}:${h}`;
+};
+function memoDiff(before, after) {
+  const key = [after.index, after.label, before.date, after.date, checksum(before), checksum(after)].join('|');
+  if (!diffMemo.has(key)) {
+    if (diffMemo.size > 500) diffMemo.clear();
+    diffMemo.set(key, quickDiff(before, after));
+  }
+  return diffMemo.get(key);
+}
+
+export function eventsFromSnapshots(snaps) {
   const events = [];
   snaps.forEach((s, i) => {
     if (s.role !== 'after' || i === 0) return;
     const before = snaps[i - 1];
-    events.push({ before: before.date, after: s.date, beforeRole: before.role, ...quickDiff(before, s) });
+    const diff = memoDiff(before, s);
+    const consecutive = daysBetween(before.date, s.date) <= RECENT_DAYS;
+    if (!hasChanged(diff, consecutive, { isEtf: isEtfSnapshot(s) })) return;
+    events.push({ before: before.date, after: s.date, beforeRole: before.role, ...diff });
   });
   return events.reverse();
+}
+
+export function listEvents(key, dir = HISTORY_DIR) {
+  return eventsFromSnapshots(listSnapshots(key, dir));
 }
 
 const asEntry = (key, label, snapshot) => ({
@@ -264,7 +437,7 @@ const asEntry = (key, label, snapshot) => ({
       label: snapshot.source_label || `Relevé du ${snapshot.date}`,
       data: Buffer.from(
         JSON.stringify({
-          constituents: snapshot.constituents.map(([name, weight, country, sector]) => ({
+          constituents: significant(snapshot).map(([name, weight, country, sector]) => ({
             security_name: name,
             security_weight: weight,
             ...(country ? { country } : {}),
@@ -294,9 +467,11 @@ export async function rebalanceDetail(before, after, references = []) {
     diffPct: c.diffPct,
   }));
   const sum = (list, f) => list.reduce((s, x) => s + x[f], 0);
-  const entries = rows.filter((r) => r.afterPct > 0 && !(r.beforePct > 0)).sort((x, y) => y.afterPct - x.afterPct);
-  const exits = rows.filter((r) => r.beforePct > 0 && !(r.afterPct > 0)).sort((x, y) => y.beforePct - x.beforePct);
-  const kept = rows.filter((r) => r.beforePct > 0 && r.afterPct > 0);
+  const review = reviewBetween(before.date, after.date, reviewFamily(after));
+  const consecutive = daysBetween(before.date, after.date) <= RECENT_DAYS;
+  const { entries, exits, kept, renamed } = splitMoves(rows, { pairRenames: consecutive && !review });
+  const turnoverPct = sum(rows.map((r) => ({ v: Math.abs(r.diffPct) })), 'v') / 2;
+  const { kind } = classifyChange(before, after, { moves: entries.length + exits.length, turnoverPct });
   const top = (f) => [...rows].filter((r) => r[f] > 0).sort((x, y) => y[f] - x[f]).slice(0, 10);
   const groups = (list) => list.map((g) => ({ label: g.label, beforePct: g.bPct, afterPct: g.aPct, diffPct: g.diffPct }));
   return {
@@ -306,12 +481,15 @@ export async function rebalanceDetail(before, after, references = []) {
     before: { date: before.date, role: before.role, count: cmp.b.count },
     after: { date: after.date, role: after.role, count: cmp.a.count },
     // Rotation : part de l'indice qui a changé de main (½ Σ |écarts|).
-    turnoverPct: sum(rows.map((r) => ({ v: Math.abs(r.diffPct) })), 'v') / 2,
+    turnoverPct,
+    kind,
+    review,
     entries,
     exits,
+    renamed: renamed.map((p) => ({ from: p.from.company, to: p.to.company, beforePct: p.from.beforePct, afterPct: p.to.afterPct })),
     entriesPct: sum(entries, 'afterPct'),
     exitsPct: sum(exits, 'beforePct'),
-    kept: kept.length,
+    kept: kept.length + renamed.length,
     changes: [...kept].sort((x, y) => Math.abs(y.diffPct) - Math.abs(x.diffPct)),
     topBefore: top('beforePct'),
     topAfter: top('afterPct'),
@@ -556,6 +734,7 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
   ensureColumn(db, 'rebalance_watches', 'source_url', 'TEXT');
   ensureColumn(db, 'rebalance_watches', 'source_label', 'TEXT');
   ensureColumn(db, 'rebalance_snapshots', 'source_label', 'TEXT');
+  ensureColumn(db, 'rebalance_snapshots', 'source_kind', 'TEXT');
   db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)');
 
   if (!db.prepare('SELECT 1 FROM meta WHERE key = ?').get('rebalances:seeded')) {
@@ -629,7 +808,7 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
 
   const loadSnaps = (key) =>
     db
-      .prepare('SELECT index_key, date, role, label, index_code, source_label, fetched_at, count, constituents FROM rebalance_snapshots WHERE index_key = ? ORDER BY date ASC')
+      .prepare('SELECT index_key, date, role, label, index_code, source_label, source_kind, fetched_at, count, constituents FROM rebalance_snapshots WHERE index_key = ? ORDER BY date ASC')
       .all(key)
       .sort((a, b) => a.date.localeCompare(b.date) || (ROLE_ORDER[a.role] ?? 9) - (ROLE_ORDER[b.role] ?? 9))
       .map((r) => ({
@@ -639,27 +818,20 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
         label: r.label,
         index_code: r.index_code || '',
         source_label: r.source_label || null,
+        source_kind: r.source_kind || null,
         fetched_at: r.fetched_at,
         count: r.count,
         constituents: JSON.parse(r.constituents || '[]'),
       }));
 
-  const eventsFromSnaps = (snaps) => {
-    const events = [];
-    snaps.forEach((s, i) => {
-      if (s.role !== 'after' || i === 0) return;
-      const before = snaps[i - 1];
-      events.push({ before: before.date, after: s.date, beforeRole: before.role, ...quickDiff(before, s) });
-    });
-    return events.reverse();
-  };
+  const eventsFromSnaps = eventsFromSnapshots;
 
   const getWatches = () =>
     db.prepare('SELECT key, label, index_code, etfs, source_url, source_label, sort, created_at FROM rebalance_watches ORDER BY sort ASC, created_at ASC').all();
 
   const saveSnap = (snap) => {
     db.prepare(
-      'INSERT OR REPLACE INTO rebalance_snapshots (index_key, date, role, label, index_code, source_label, fetched_at, count, constituents) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT OR REPLACE INTO rebalance_snapshots (index_key, date, role, label, index_code, source_label, source_kind, fetched_at, count, constituents) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ).run(
       snap.index,
       snap.date,
@@ -667,6 +839,7 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
       snap.label,
       snap.index_code || '',
       snap.source_label || null,
+      snap.source_kind || null,
       snap.fetched_at,
       snap.count,
       JSON.stringify(snap.constituents),

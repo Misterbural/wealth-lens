@@ -23,6 +23,8 @@ const {
   rebalanceDetail,
   rebalanceSlotKey,
   resolveRebalanceCadence,
+  reviewBetween,
+  reviewDates,
   serializeSnapshot,
   watchedIndices,
 } = await import('../src/rebalances.js');
@@ -520,3 +522,96 @@ test('Node scheduler runPeriodicJobs: bimonthly rebalances (1st & 15th) + notify
 });
 
 
+
+test('calendrier des revues : MSCI fin fév./mai/août/nov., autres indices troisième vendredi de mars/juin/sept./déc.', () => {
+  assert.deepEqual(reviewDates(2026, 'msci'), ['2026-02-27', '2026-05-29', '2026-08-31', '2026-11-30']);
+  assert.deepEqual(reviewDates(2026, 'quarterly'), ['2026-03-20', '2026-06-19', '2026-09-18', '2026-12-18']);
+  // Revue MSCI de novembre (clôture du 30) : visible dans le relevé du 1er décembre…
+  assert.equal(reviewBetween('2026-11-30', '2026-12-01', 'msci'), '2026-11-30');
+  // … mais pas dans un écart entre le 3 et le 4 décembre.
+  assert.equal(reviewBetween('2026-12-03', '2026-12-04', 'msci'), null);
+  assert.equal(reviewBetween('2026-12-03', '2026-12-04', 'quarterly'), null);
+  assert.equal(reviewBetween('2026-12-18', '2026-12-21', 'quarterly'), '2026-12-18');
+  assert.equal(reviewBetween('2026-12-30', '2027-01-02', 'quarterly'), null);
+});
+
+test('écart entre deux jours hors revue : changement de libellé, ligne à 0 % et dérive des cours ne sont pas un rebalancement', async () => {
+  const store = await openStore(':memory:');
+  const base = [
+    { name: 'NVIDIA CORP', weight: 30, country: 'United States', sector: 'Information Technology' },
+    { name: 'APPLE INC', weight: 25, country: 'United States', sector: 'Information Technology' },
+    { name: 'ALPHABET INC CLASS A', weight: 10, country: 'United States', sector: 'Communication' },
+    { name: 'ALPHABET INC CLASS C', weight: 8, country: 'United States', sector: 'Communication' },
+    { name: 'NOVO NORDISK CLASS B', weight: 12, country: 'Denmark', sector: 'Health Care' },
+    { name: 'SKF B', weight: 0.05, country: 'Sweden', sector: 'Industrials' },
+    { name: 'SKF VERTEVO', weight: 0.0004, country: 'Sweden', sector: 'Industrials' },
+    { name: 'ASML HOLDING NV', weight: 14.9496, country: 'Netherlands', sector: 'Information Technology' },
+  ];
+  let holdings = base;
+  const fetchRawFn = async () => holdings;
+  try {
+    const reb = openRebalances(store, { fetchRawFn });
+    const check = async (d) => (await reb.checkAll({ onlyKey: 'msci_world', now: at(d) })).results[0];
+    assert.equal((await check('2026-12-02')).status, 'baseline');
+    holdings = base.map((h) => ({ ...h, weight: h.weight * (h.name.startsWith('NVIDIA') ? 1.01 : 0.995) }));
+    assert.equal((await check('2026-12-03')).status, 'unchanged');
+    // 4 décembre : libellés réécrits par l'émetteur, ligne résiduelle à 0 % retirée,
+    // SKF B réapparaît sous un nouvel identifiant au même poids.
+    holdings = [
+      { name: 'NVIDIA', weight: 30.5, country: 'United States', sector: 'Information Technology' },
+      { name: 'APPLE INC', weight: 24.8, country: 'United States', sector: 'Information Technology' },
+      { name: 'ALPHABET INC-CL A', weight: 10.1, country: 'United States', sector: 'Communication' },
+      { name: 'ALPHABET INC-CL C', weight: 8.0, country: 'United States', sector: 'Communication' },
+      { name: 'NOVO NORDISK A/S-B', weight: 11.9, country: 'Denmark', sector: 'Health Care' },
+      { name: 'AB SKF SER B NEW', weight: 0.0501, country: 'Sweden', sector: 'Industrials' },
+      { name: 'ASML HOLDING NV', weight: 14.65, country: 'Netherlands', sector: 'Information Technology' },
+    ];
+    const r = await check('2026-12-04');
+    assert.equal(r.status, 'unchanged', JSON.stringify(r));
+    assert.equal(reb.listWatches().indices.find((w) => w.key === 'msci_world').events.length, 0);
+
+    // Un événement enregistré par l'ancienne comparaison nom par nom (faux mouvements)
+    // n'est plus affiché.
+    store.db.prepare("UPDATE rebalance_snapshots SET role = 'after' WHERE index_key = 'msci_world' AND role = 'baseline'").run();
+    store.db.prepare(
+      "INSERT INTO rebalance_snapshots (index_key, date, role, label, index_code, source_label, fetched_at, count, constituents) VALUES ('msci_world', '2026-12-01', 'baseline', 'MSCI World', '990100', ?, ?, 7, ?)",
+    ).run(r.sourceLabel, at('2026-12-01').toISOString(), JSON.stringify(holdings.map((h) => [h.name, h.weight])));
+    assert.equal(reb.listWatches().indices.find((w) => w.key === 'msci_world').events.length, 0);
+  } finally {
+    store.close();
+  }
+});
+
+test('opération sur titre hors revue = changement de composition ; résumé et détail donnent les mêmes chiffres', async () => {
+  const store = await openStore(':memory:');
+  let holdings = [
+    { name: 'NVIDIA', weight: 40, country: 'United States', sector: 'Information Technology' },
+    { name: 'APPLE', weight: 30, country: 'United States', sector: 'Information Technology' },
+    { name: 'ALPHABET A', weight: 10, country: 'United States', sector: 'Communication' },
+    { name: 'ALPHABET C', weight: 9, country: 'United States', sector: 'Communication' },
+    { name: 'TARGET HOLDINGS', weight: 0.5, country: 'United States', sector: 'Industrials' },
+    { name: 'ACQUIRER GROUP', weight: 10.5, country: 'United States', sector: 'Industrials' },
+  ];
+  const fetchRawFn = async () => holdings;
+  try {
+    const reb = openRebalances(store, { fetchRawFn });
+    const check = async (d) => (await reb.checkAll({ onlyKey: 'msci_world', now: at(d) })).results[0];
+    await check('2026-12-07');
+    // Rachat : la cible sort, l'acquéreur grossit.
+    holdings = holdings.filter((h) => h.name !== 'TARGET HOLDINGS').map((h) => (h.name === 'ACQUIRER GROUP' ? { ...h, weight: 11 } : h));
+    const r = await check('2026-12-09');
+    assert.equal(r.status, 'changed');
+    assert.equal(r.kind, 'changement ponctuel');
+    assert.equal(r.review, null);
+    const [ev] = reb.listWatches().indices.find((w) => w.key === 'msci_world').events;
+    const det = await reb.detail('msci_world', ev.after);
+    assert.deepEqual([ev.entries, ev.exits], [det.entries.length, det.exits.length]);
+    assert.deepEqual([ev.entries, ev.exits], [0, 1]);
+    assert.equal(ev.countBefore, det.before.count);
+    assert.equal(ev.countAfter, det.after.count);
+    assert.ok(Math.abs(ev.turnoverPct - det.turnoverPct) < 1e-6);
+    assert.equal(det.kind, 'changement ponctuel');
+  } finally {
+    store.close();
+  }
+});

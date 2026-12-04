@@ -374,7 +374,7 @@ export async function runPeriodicJobs(
     if (!defId) return;
     const alertList = changes.map((c) => ({
       level: 'warn',
-      title: `${c.label}: ${c.kind === 'rebalancement' ? 'rebalance' : 'constituent change'}`,
+      title: `${c.label}: ${c.kind === 'rebalancement' ? 'rebalance' : 'composition change'}`,
       text: `${c.entries} added, ${c.exits} removed (turnover ${c.turnoverPct.toFixed(1)}%).`,
     }));
     await notify(defId, alertList, store.read(defId)).catch(() => {});

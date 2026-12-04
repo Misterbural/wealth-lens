@@ -95,6 +95,15 @@ Providers are called once a day per index, not on every view:
   A change is recorded when companies enter or leave the index. Weight moves caused by market prices are
   not a rebalance: between two consecutive downloads, turnover must exceed 5 % to count, and one or two
   tiny lines (< 0.08 % in total) appearing or disappearing in an ETF file are ignored as sampling noise.
+  Both snapshots are compared company by company, with the same grouping as the detail page (share
+  classes, aliases, abbreviated names): a company whose label the issuer rewrites is neither an entry nor
+  an exit. Near-zero lines (< 0.001 %, leftovers of a delisting) are ignored, and outside an index review
+  an exit matched by an entry at the same weight (within 1.5 %) is a rename or identifier change.
+  A change is only called a **rebalance** when an index review took effect between the two snapshots
+  (MSCI: close of the last business day of February, May, August and November; S&P 500, Nasdaq-100,
+  STOXX and others: close of the third Friday of March, June, September and December, `reviewBetween`),
+  or when turnover exceeds 5 % from one snapshot to the next. Otherwise it is a **composition change**
+  (merger, takeover, spin-off, delisting…).
 - **Active funds** (Indépendance AM): right before the daily download, the server looks for a new monthly
   report on the manager's site and stores it, so the same day's download uses it. Their changes are the
   manager's moves, compared report to report on the fund page, not index rebalances.
