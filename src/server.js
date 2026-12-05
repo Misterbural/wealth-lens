@@ -28,7 +28,7 @@ import { openPush } from './patrimoine-push.js';
 import { missingDayQuotes, openToday } from './patrimoine-today.js';
 import { isMobileAgent, mailConfigFromEnv, OPEN_PARAM, openReports } from './patrimoine-report.js';
 import { bankConfigFromEnv, openBank, psuHeaders } from './patrimoine-bank.js';
-import { backfillPrices, parisNow, refreshPrices, startScheduler } from './patrimoine-sync.js';
+import { backfillPrices, cryptoPricesAt, parisNow, refreshPrices, startScheduler } from './patrimoine-sync.js';
 import { PROJECT_ROOT } from './sources.js';
 import { LOGO_FILES } from './brand-logos.js';
 import { COMPANY_LOGO_FILES } from './company-logos.js';
@@ -896,7 +896,9 @@ export function createAppServer({
     refresh: (id) => {
       const d = store.read(id);
       const crypto = d.positions.some((p) => p.assetClass === 'Crypto' && Number(p.quantity) > 0);
-      const old = !d.pricesAt || Date.now() - Date.parse(d.pricesAt) > 10 * 60_000;
+      // Cryptos mises à jour à part par le planificateur : heure la plus récente des deux.
+      const at = Math.max(Date.parse(d.pricesAt) || 0, Date.parse(cryptoPricesAt(store, id)) || 0);
+      const old = Date.now() - at > 10 * 60_000;
       const refs = store.dayQuotes(id);
       const missing = missingDayQuotes(d.positions, refs) && (!refs.length || old);
       return refreshPrices(store, id, { ...(fetchQuotes && { fetchQuotes }), ifStale: !((crypto && old) || missing) });
