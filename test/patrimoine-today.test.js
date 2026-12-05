@@ -75,6 +75,10 @@ test('variation du jour : par poche, rapportée à la veille, fonds non cotés e
   assert.deepEqual(withAmounts.lines.map((l) => [l.name, l.price]), [['Nasdaq', null], ['World x2', 98], ['Hyperliquid', 33]]);
   assert.ok(m.lines.every((l) => !('price' in l))); // widget : pas de cours
   assert.equal(withAmounts.gain, 35);
+  // En-tête : sans heure enregistrée, seulement la date de séance.
+  assert.deepEqual(withAmounts.market, { date: '2026-11-06', at: null });
+  assert.deepEqual(withAmounts.crypto, { at: null });
+  assert.ok(!('market' in m) && !('crypto' in m)); // widget : pas d'horodatage
   assert.equal(withAmounts.value, 3185);
   const p = closePayload(m, '2026-11-06');
   assert.match(p.title, /^Séance du 6 nov\. : \+1,11 %$/);
@@ -161,4 +165,22 @@ test('API du widget : clé obligatoire, créée et révoquée depuis l’appli, 
   } finally {
     await new Promise((r) => server.close(r));
   }
+});
+
+test('variation du jour : horodatages distincts pour la bourse (séance) et les cryptos (continu)', () => {
+  const positions = [
+    pos('Monde', { price: 100, priceDate: '2026-12-04' }),
+    pos('USA x2', { isin: 'FR2', price: 32, priceDate: '2026-12-04' }),
+    { label: 'Bitcoin', assetClass: 'Crypto', pocket: 'Crypto', envelope: 'Ledger', quantity: 1, price: 40000, priceDate: '2026-12-05' },
+  ];
+  const quotes = [
+    { key: key(positions[0]), date: '2026-12-04', price: 100, prev: 101, at: '2026-12-04T16:35:00.000Z' },
+    { key: key(positions[1]), date: '2026-12-04', price: 32, prev: 33, at: '2026-12-05T10:00:00.000Z' }, // relu le samedi
+    { key: 'ledger|bitcoin', date: '2026-12-05', price: 40000, prev: 44000, at: '2026-12-05T15:37:00.000Z' },
+  ];
+  const m = dayMoves(positions, quotes, '2026-12-05', { amounts: true });
+  assert.deepEqual(m.market, { date: '2026-12-04', at: '2026-12-05T10:00:00.000Z' });
+  assert.deepEqual(m.crypto, { at: '2026-12-05T15:37:00.000Z' });
+  assert.equal(dayMoves(positions.slice(2), quotes, '2026-12-05', { amounts: true }).market, null);
+  assert.equal(dayMoves(positions.slice(0, 2), quotes, '2026-12-05', { amounts: true }).crypto, null);
 });

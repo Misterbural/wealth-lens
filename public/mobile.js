@@ -414,6 +414,28 @@ function todayChip() {
 // plus de décimales pour les cryptos à moins de 1 €.
 const quotePrice = (v) => `${nf(v, v >= 1000 ? 0 : v >= 1 ? 2 : 4)} €`;
 
+const clock = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * En-tête de « Dernière séance » : une ligne par type de cotation présent. Bourse (ETF, actions) :
+ * clôture de la dernière séance, ou heure du dernier cours si la séance est celle du jour.
+ * Cryptos : cotées en continu, date et heure du dernier cours.
+ */
+function todayStamps(m) {
+  const out = [];
+  const mk = m.market;
+  if (mk?.date) {
+    out.push(mk.date === today()
+      ? (mk.at ? tr(`Stock market (ETFs, stocks): price at ${clock(mk.at)}`, `Bourse (ETF, actions) : cours de ${clock(mk.at)}`) : tr('Stock market (ETFs, stocks): today’s session', 'Bourse (ETF, actions) : séance du jour'))
+      : tr(`Stock market (ETFs, stocks): close of ${shortDay(mk.date)}`, `Bourse (ETF, actions) : clôture du ${shortDay(mk.date)}`));
+  }
+  const at = m.crypto ? m.crypto.at || m.pricesAt : null;
+  if (m.crypto) out.push(at ? tr(`Crypto (quoted 24/7): price as of ${dateTime(at)}`, `Cryptos (cotées 24 h/24) : cours du ${dateTime(at)}`) : tr('Crypto (quoted 24/7)', 'Cryptos (cotées 24 h/24)'));
+  // Réponse d'un serveur plus ancien (sans market / crypto) : heure des derniers cours.
+  if (!out.length && m.pricesAt) out.push(`${tr('Quotes', 'Cours du')} ${dateTime(m.pricesAt)}`);
+  return out;
+}
+
 function todaySheet() {
   return () => {
     const m = state.today;
@@ -421,10 +443,10 @@ function todaySheet() {
     const lines = [...m.lines].sort((a, b) => b.change - a.change);
     const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
     const total = totals(state.data.positions).total;
-    return `<h3>${esc(todayLabel(m))}</h3><div class="sub">${esc(tr('Continuously quoted lines', 'Lignes cotées en continu'))}${m.pricesAt ? ` · ${esc(tr('quotes', 'cours du'))} ${dateTime(m.pricesAt)}` : ''}</div>
+    return `<h3>${esc(todayLabel(m))}</h3>${todayStamps(m).map((s) => `<div class="sub">${esc(s)}</div>`).join('')}
       <div class="td-big"><span class="v ${cls(m.gain)}">${signedEuro(m.gain)}</span><span class="p ${cls(m.total)}">${signedPct(m.total, 2)}</span></div>
       <div class="ln head td"><span>${esc(tr('Sleeve', 'Poche'))}</span><span>${esc(tr('Gain', 'Gain'))}</span><b>${esc(tr('Change', 'Variation'))}</b></div>
-      ${lines.map((l) => `<div class="ln td"><span>${esc(l.name)}<small>${l.crypto || l.date === today() ? euro(l.value) : `${esc(tr('close', 'clôture du'))} ${shortDay(l.date)}`}${l.price > 0 ? ` · ${esc(tr('price', 'cours'))} ${quotePrice(l.price)}` : ''}</small></span><span class="${cls(l.gain)}">${signedEuro(l.gain)}</span><b class="${cls(l.change)}">${signedPct(l.change, 2)}</b></div>`).join('')}
+      ${lines.map((l) => `<div class="ln td"><span>${esc(l.name)}<small>${euro(l.value)}${l.price > 0 ? ` · ${esc(tr('price', 'cours'))} ${quotePrice(l.price)}` : ''}</small></span><span class="${cls(l.gain)}">${signedEuro(l.gain)}</span><b class="${cls(l.change)}">${signedPct(l.change, 2)}</b></div>`).join('')}
       <p class="note flush">${esc(tr(
         `${euro(m.value)} tracked (${pct(total > 0 ? (m.value / total) * 100 : 0, 0)} of net worth). Change vs previous close (crypto: 24h). Daily-NAV funds, REITs/SCPI, euro funds, and cash are excluded.`,
         `${euro(m.value)} suivis, soit ${pct(total > 0 ? (m.value / total) * 100 : 0, 0)} du patrimoine. Variation depuis la clôture de la veille (cryptos : sur 24 h). Sans cotation en continu, donc absents : fonds à valeur quotidienne (PEE, fonds actifs), SCPI, fonds euros et liquidités.`,

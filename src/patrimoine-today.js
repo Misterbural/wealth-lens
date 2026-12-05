@@ -57,7 +57,8 @@ const groupName = (p) => (p.assetClass === 'Crypto' ? p.label : p.pocket || p.la
  * Renvoie { date, total, lines: [{ name, change, crypto, date }] } (variations en %), sans montant.
  * amounts (appli, derrière Cloudflare Access ; jamais pour le widget) : ajoute le gain du jour en
  * euros (gain, par ligne et au total), la valeur des lignes suivies (value) et le cours actuel en
- * euros (price, par ligne ; null si la poche regroupe plusieurs supports).
+ * euros (price, par ligne ; null si la poche regroupe plusieurs supports), et pour l'en-tête la date
+ * et l'heure des cours de bourse (market : { date, at }) et des cours crypto (crypto : { at }).
  */
 export function dayMoves(positions, quotes, today = new Date().toISOString().slice(0, 10), { amounts = false } = {}) {
   const byKey = new Map((quotes || []).map((q) => [q.key, q]));
@@ -69,7 +70,7 @@ export function dayMoves(positions, quotes, today = new Date().toISOString().sli
     const value = positionValue(p);
     if (!(value > 0)) continue;
     const name = groupName(p);
-    if (!groups.has(name)) groups.set(name, { name, crypto: p.assetClass === 'Crypto', value: 0, start: 0, gain: 0, date: q.date, ids: new Set(), price: null });
+    if (!groups.has(name)) groups.set(name, { name, crypto: p.assetClass === 'Crypto', value: 0, start: 0, gain: 0, date: q.date, at: q.at || null, ids: new Set(), price: null });
     const g = groups.get(name);
     // Cours affiché : seulement si la poche ne contient qu'un support (même ETF dans plusieurs
     // enveloppes compris) ; une poche de plusieurs supports n'a pas de cours unique.
@@ -81,17 +82,29 @@ export function dayMoves(positions, quotes, today = new Date().toISOString().sli
     // Gain en euros : valeur d'aujourd'hui moins la même quantité au cours de référence.
     g.gain += value * (1 - q.prev / q.price);
     if (q.date > g.date) g.date = q.date;
+    if (q.at && (!g.at || q.at > g.at)) g.at = q.at;
   }
   const list = [...groups.values()].sort((a, b) => b.value - a.value);
   const all = list.reduce((s, g) => s + g.value, 0);
   const start = list.reduce((s, g) => s + g.start, 0);
   const round = (v) => Math.round(v * 10000) / 100;
+  // Horodatages de l'en-tête (appli) : la bourse a des séances (date du dernier cours, heure de la
+  // dernière mise à jour ce jour-là), les cryptos cotent en continu (heure du dernier cours).
+  const latest = (gs) => gs.reduce((a, g) => (g.at && (!a || g.at > a) ? g.at : a), null);
+  const markets = list.filter((g) => !g.crypto);
+  const marketDate = markets.reduce((d, g) => (g.date > d ? g.date : d), '');
+  const cryptos = list.filter((g) => g.crypto);
   // Pourcentage = gain du jour / valeur de la veille (et non pondéré par la valeur d'aujourd'hui).
   return {
     date: list.reduce((d, g) => (g.date > d ? g.date : d), ''),
     total: start > 0 ? round(list.reduce((s, g) => s + g.gain, 0) / start) : null,
     lines: list.map((g) => ({ name: g.name, change: round(g.gain / g.start), crypto: g.crypto, date: g.date, ...(amounts && { gain: Math.round(g.gain * 100) / 100, value: Math.round(g.value * 100) / 100, price: g.ids.size === 1 ? g.price : null }) })),
-    ...(amounts && { gain: Math.round(list.reduce((s, g) => s + g.gain, 0) * 100) / 100, value: Math.round(all * 100) / 100 }),
+    ...(amounts && {
+      gain: Math.round(list.reduce((s, g) => s + g.gain, 0) * 100) / 100,
+      value: Math.round(all * 100) / 100,
+      market: markets.length ? { date: marketDate, at: latest(markets.filter((g) => g.date === marketDate)) } : null,
+      crypto: cryptos.length ? { at: latest(cryptos) } : null,
+    }),
   };
 }
 

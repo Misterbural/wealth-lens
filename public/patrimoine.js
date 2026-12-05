@@ -438,7 +438,21 @@ function openTodayDrawer() {
   const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
   const total = totals(state.data.positions).total;
   const shortDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-  $('#pos-drawer-title').innerHTML = `<span>${esc(todayLabel(m))}<small>${esc(tr('Live-quoted holdings', 'Lignes cotées en continu'))}</small></span>`;
+  const clock = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+  const stamp = (iso) => new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  // En-tête : bourse (clôture de la dernière séance, ou heure du dernier cours si elle est du jour)
+  // et cryptos (cotées en continu : date et heure du dernier cours).
+  const stamps = [];
+  const mk = m.market;
+  if (mk?.date) {
+    stamps.push(mk.date === isoDay()
+      ? (mk.at ? tr(`Stock market (ETFs, stocks): price at ${clock(mk.at)}`, `Bourse (ETF, actions) : cours de ${clock(mk.at)}`) : tr('Stock market (ETFs, stocks): today’s session', 'Bourse (ETF, actions) : séance du jour'))
+      : tr(`Stock market (ETFs, stocks): close of ${shortDay(mk.date)}`, `Bourse (ETF, actions) : clôture du ${shortDay(mk.date)}`));
+  }
+  const cryptoAt = m.crypto ? m.crypto.at || m.pricesAt : null;
+  if (m.crypto) stamps.push(cryptoAt ? tr(`Crypto (quoted 24/7): price as of ${stamp(cryptoAt)}`, `Cryptos (cotées 24 h/24) : cours du ${stamp(cryptoAt)}`) : tr('Crypto (quoted 24/7)', 'Cryptos (cotées 24 h/24)'));
+  if (!stamps.length) stamps.push(tr('Live-quoted holdings', 'Lignes cotées en continu'));
+  $('#pos-drawer-title').innerHTML = `<span>${esc(todayLabel(m))}${stamps.map((x) => `<small>${esc(x)}</small>`).join('')}</span>`;
   $('#pos-drawer-body').innerHTML = `
     <div class="d-hero">
       <div class="d-big ${cls(m.gain)}">${esc(signedEuro(m.gain))}</div>
@@ -447,7 +461,7 @@ function openTodayDrawer() {
     <div class="table-wrap"><table class="compact-table">
       <thead><tr><th>${esc(tr('Pocket / asset', 'Poche / support'))}</th><th class="num">${esc(tr('Gain', 'Gain'))}</th><th class="num">${esc(tr('Change', 'Var.'))}</th></tr></thead>
       <tbody>${lines.map((l) => `<tr>
-        <td><strong>${esc(l.name)}</strong><div class="muted small">${esc(l.crypto || l.date === isoDay() ? euro(l.value) : `${tr('Close', 'Clôture')} ${shortDay(l.date)}`)}${l.price > 0 ? ` · ${esc(tr('price', 'cours'))} ${esc(`${l.price.toLocaleString(locale(), { minimumFractionDigits: l.price >= 1000 ? 0 : l.price >= 1 ? 2 : 4, maximumFractionDigits: l.price >= 1000 ? 0 : l.price >= 1 ? 2 : 4 })} €`)}` : ''}</div></td>
+        <td><strong>${esc(l.name)}</strong><div class="muted small">${esc(euro(l.value))}${l.price > 0 ? ` · ${esc(tr('price', 'cours'))} ${esc(`${l.price.toLocaleString(locale(), { minimumFractionDigits: l.price >= 1000 ? 0 : l.price >= 1 ? 2 : 4, maximumFractionDigits: l.price >= 1000 ? 0 : l.price >= 1 ? 2 : 4 })} €`)}` : ''}</div></td>
         <td class="num ${cls(l.gain)}">${esc(signedEuro(l.gain))}</td>
         <td class="num ${cls(l.change)}"><strong>${esc(signedPct(l.change, 2))}</strong></td>
       </tr>`).join('')}</tbody>
