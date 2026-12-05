@@ -26,14 +26,14 @@ async function xlsx(rows) {
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
-test('catalogue : seulement les 8 indices + fonds Indépendance AM par défaut, ETF physique non iShares en premier', () => {
+test('catalogue : seulement les 10 indices + fonds Indépendance AM par défaut, ETF physique non iShares en premier', () => {
   const { indices } = loadCatalog();
   const shown = Object.keys(indices);
   assert.deepEqual(shown, [
     'msci_world', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'msci_usa', 'sp500', 'nasdaq100',
-    'euro_stoxx_50', 'stoxx_europe_600', 'independance_europe_small', 'independance_europe_mid',
+    'euro_stoxx_50', 'stoxx_europe_600', 'ftse_global_all_cap', 'independance_europe_small', 'independance_europe_mid',
   ]);
-  for (const key of ['msci_world', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'msci_usa', 'sp500', 'nasdaq100', 'euro_stoxx_50', 'stoxx_europe_600']) {
+  for (const key of ['msci_world', 'msci_acwi', 'msci_em', 'msci_world_momentum', 'msci_usa', 'sp500', 'nasdaq100', 'euro_stoxx_50', 'stoxx_europe_600', 'ftse_global_all_cap']) {
     const [first] = indices[key].sources;
     assert.equal(first.type, 'http', `${key}: physical ETF first`);
     assert.doesNotMatch(first.url, /ishares\.com/, `${key}: iShares refuses servers, it must not come first`);
@@ -44,6 +44,7 @@ test('catalogue : seulement les 8 indices + fonds Indépendance AM par défaut, 
     assert.ok(indices[key].sources.filter((s) => s.type === 'http').every((s) => s.classification === 'msci'), key);
   }
   assert.ok(!indices.sp500.sources.some((s) => s.classification === 'msci'));
+  assert.ok(!indices.ftse_global_all_cap.sources.some((s) => s.classification === 'msci'));
   // Aucune source iShares (catalogue ni référence) : iShares bloque les serveurs.
   const { reference } = loadCatalog();
   for (const spec of [...Object.values(indices).flatMap((e) => e.sources), ...reference]) {
