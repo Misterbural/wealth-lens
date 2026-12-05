@@ -109,6 +109,53 @@ async function fetchNasdaq(symbol, now = new Date()) {
   throw new SourceError(`Pas de pondérations Nasdaq ${symbol} sur les 7 derniers jours (${errors.at(-1) || 'réponse vide'})`);
 }
 
+// ------------------------------------------------------------------ JSON API (POST)
+
+const MAX_PAGES = 20;
+
+/** Première valeur non vide trouvée sous la clé `key`, à n'importe quelle profondeur du JSON. */
+function findKey(node, key) {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const v = findKey(item, key);
+      if (v) return v;
+    }
+  } else if (node && typeof node === 'object') {
+    if (node[key]) return node[key];
+    for (const value of Object.values(node)) {
+      const v = findKey(value, key);
+      if (v) return v;
+    }
+  }
+  return null;
+}
+
+/**
+ * Source `http` avec `body` : POST JSON. Avec `paginate: <variable>` (API GraphQL paginée,
+ * Vanguard : 1 500 lignes au plus par page), la valeur de cette clé dans la réponse est
+ * renvoyée dans `body.variables` pour demander la page suivante, jusqu'à ce qu'elle soit vide.
+ */
+async function fetchJsonBody(spec) {
+  const headers = { 'Content-Type': 'application/json', Accept: 'application/json', ...spec.headers };
+  const post = (body) => httpFetch(spec.method || 'POST', spec.url, headers, JSON.stringify(body));
+  if (!spec.paginate) return parseResponse(await post(spec.body));
+  const rows = [];
+  let body = spec.body;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const response = await post(body);
+    rows.push(...(await parseResponse(response)));
+    let next = null;
+    try {
+      next = findKey(JSON.parse(response.buffer.toString('utf8')), spec.paginate);
+    } catch {
+      // parseResponse a déjà lu la page : pas de clé de pagination exploitable, dernière page.
+    }
+    if (!next) return rows;
+    body = { ...body, variables: { ...body.variables, [spec.paginate]: next } };
+  }
+  throw new SourceError(`Plus de ${MAX_PAGES} pages sur ${spec.url}`);
+}
+
 // ------------------------------------------------------------------ dispatch
 
 export function describeSource(spec, opts = {}) {
@@ -129,10 +176,8 @@ export async function fetchRaw(spec, opts = {}) {
     case 'nasdaq':
       return fetchNasdaq(spec.symbol);
     case 'http':
-      // `body` (an object) is sent as JSON with POST: API sources such as Amundi's.
-      if (spec.body) {
-        return parseResponse(await httpFetch(spec.method || 'POST', spec.url, { 'Content-Type': 'application/json', Accept: 'application/json', ...spec.headers }, JSON.stringify(spec.body)));
-      }
+      // `body` (an object) is sent as JSON with POST: API sources such as Amundi's or Vanguard's.
+      if (spec.body) return fetchJsonBody(spec);
       return parseResponse(await httpFetch(spec.method || 'GET', spec.url, spec.headers));
     case 'file':
       try {
