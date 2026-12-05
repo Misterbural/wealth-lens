@@ -217,3 +217,32 @@ test('Amundi : source http avec body envoyé en POST JSON, positions imbriquées
   ]);
   assert.equal(fund.stats.rowsDropped, 2);
 });
+
+test('Vanguard FTSE Global All Cap : API GraphQL paginée (lastItemKey), champs renommés, hors actions retirés', async (t) => {
+  clearCache();
+  const item = (name, assetClass, weight, sector, country) => ({ name, isin: null, ticker: null, sector, country, assetClass, weight });
+  const pages = [
+    { items: [item('Apple Inc', 'EQ.STOCK', 4.2, 'Information Technology', 'US'), item('Welltower Inc', 'EQ.REIT', 0.13, 'Real Estate', 'US')], lastItemKey: '{"skey":0.1}' },
+    { items: [item('Samsung Electronics Co Ltd', 'EQ.PREF', 0.09, 'Information Technology', 'KR'), item('PTT PCL', 'EQ.FSH', 0.02, 'Energy', 'TH'), item('PDD Holdings Inc', 'EQ.DRCPT', 0.05, 'Consumer Discretionary', 'IE')], lastItemKey: '{"skey":0.01}' },
+    { items: [item('USD', 'CRNY', 1.3, null, null), item('CME E-Mini S&P 500 Future', 'DE.IND', 1.05, null, null), item('Vidrala SA', 'EQ.RIGHT', 0.00001, null, 'ES')], lastItemKey: null },
+  ];
+  const calls = mockFetch(t, {
+    'www.fr.vanguard/gpx/graphql': (url, init) => {
+      const page = calls.length - 1;
+      return { body: JSON.stringify({ data: { borHoldings: [{ holdings: { ...pages[page], totalHoldings: 8 } }] } }), type: 'application/json' };
+    },
+  });
+  const spec = loadCatalog().indices.ftse_global_all_cap.sources[0];
+  const fund = await fetchHoldings([spec]);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers['x-consumer-id'], 'fr0');
+  const bodies = calls.map((c) => JSON.parse(c.init.body));
+  assert.deepEqual(bodies.map((b) => b.variables.lastItemKey ?? null), [null, '{"skey":0.1}', '{"skey":0.01}']);
+  assert.deepEqual(bodies[0].variables.portIds, ['E161']);
+  assert.deepEqual(fund.holdings.map((h) => h.name).sort(), ['Apple Inc', 'PDD Holdings Inc', 'PTT PCL', 'Samsung Electronics Co Ltd', 'Welltower Inc']);
+  assert.equal(fund.holdings.find((h) => h.name === 'Apple Inc').sector, 'Information Technology');
+  assert.ok(fund.holdings.every((h) => h.country), 'ISO country codes are kept');
+  assert.equal(fund.stats.rowsDropped, 3);
+  assert.equal(fund.exact, false);
+});

@@ -57,7 +57,9 @@ const NON_EQUITY_NAME = new RegExp(
   'i',
 );
 // Actions, y compris certificats de dépôt (ADR / GDR) et foncières cotées (REIT).
-const EQUITY_ASSET_CLASS = /equit|stock|action|share|\b(adr|gdr|ads)\b|deposit[ao]ry|reit/i;
+// Vanguard : EQ.STOCK, EQ.REIT, EQ.PREF (actions de préférence), EQ.DRCPT (certificats de dépôt),
+// EQ.FSH (actions « foreign shares », Thaïlande) ; ses droits (EQ.RIGHT) restent exclus.
+const EQUITY_ASSET_CLASS = /equit|stock|action|share|\b(adr|gdr|ads)\b|deposit[ao]ry|reit|^eq\.(pref|drcpt|fsh)$/i;
 
 const asciiUpper = (text) => text.normalize('NFKD').replace(/[̀-ͯ]/g, '').toUpperCase();
 

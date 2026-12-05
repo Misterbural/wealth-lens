@@ -7,7 +7,8 @@ Ces règles sont appliquées dans le code (chemins entre crochets) et vérifiée
 ## Liste par défaut
 
 Réglages > Données des indices affiche par défaut : MSCI World, MSCI ACWI, MSCI Emerging Markets,
-MSCI World Momentum, MSCI USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600 et les fonds Indépendance AM.
+MSCI World Momentum, MSCI USA, S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600, FTSE Global All Cap et les fonds
+Indépendance AM.
 
 [`catalog.yaml`](../../catalog.yaml) ne contient que ceux-là. Tout autre indice est ajouté par l'utilisateur (ci-dessous).
 
@@ -38,6 +39,10 @@ Pour chaque indice, les sources sont essayées dans l'ordre et la première qui 
    l'indice, le second sert de secours. L'API produit d'Amundi (EURO STOXX 50, STOXX Europe 600) est appelée en
    POST avec un corps JSON (`body` dans catalog.yaml) ; seuls ses fonds physiques conviennent, ses ETF
    Nasdaq-100 sont synthétiques.
+   Le FTSE Global All Cap vient du Vanguard FTSE Global All-Cap UCITS ETF (VGLA), via l'API GraphQL de la page
+   produit Vanguard (POST, en-tête `x-consumer-id`). Elle répond depuis un serveur mais ne publie que les positions
+   de fin de mois (environ 7 000 lignes), par pages de 1 500 lignes : `paginate: lastItemKey` récupère toutes les
+   pages. Secteurs GICS, pays en code ISO ; liquidités, futures, change et swaps sont retirés. Pas de secours.
 2. **L'outil public des constituants MSCI**, en dernier : nom et poids seulement, avec parfois plusieurs mois de
    retard sur les rebalancements.
 

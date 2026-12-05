@@ -23,7 +23,8 @@
 #    A default index can be hidden from the list and added back.
 #
 #   type: http    Public file: physical ETF daily holdings (CSV / XLSX / JSON) or official PDF (Euronext).
-#                 With `body`, the body is sent as JSON with POST (Amundi product API).
+#                 With `body`, the body is sent as JSON with POST (Amundi product API, Vanguard GraphQL);
+#                 `paginate: <key>` re-sends that key of the answer in `body.variables` for the next page.
 #   type: msci    Public MSCI constituents tool (last-resort fallback; may lag live rebalances).
 #   type: nasdaq  Official weights published by Nasdaq Global Indexes.
 #   type: report  Active fund reconstructed from monthly manager reports (YAML files in `dir`).
@@ -157,6 +158,24 @@ indices:
           productType: PRODUCT
           composition:
             compositionFields: [date, type, bbg, isin, name, weight, quantity, currency, sector, countryOfRisk]
+
+  ftse_global_all_cap:
+    label: FTSE Global All Cap
+    etfs: Vanguard FTSE Global All-Cap UCITS ETF (VGLA), Vanguard Total World Stock ETF (VT)
+    sources:
+      - type: http
+        exact: false
+        label: Vanguard FTSE Global All-Cap UCITS ETF USD Acc (VGLA, month-end holdings)
+        # Vanguard Europe GraphQL API used by its product page (POST JSON, header x-consumer-id).
+        # Holdings are published at month end (~7,400 lines, 1,500 per page at most: `paginate`
+        # sends back `lastItemKey` until the last page). Fields are aliased to standard names.
+        # The #portId only keeps each source's address distinct.
+        url: https://www.fr.vanguard/gpx/graphql#E161
+        headers: { x-consumer-id: fr0 }
+        paginate: lastItemKey
+        body:
+          query: "query FundsHoldingsQuery($portIds: [String!], $lastItemKey: String) { borHoldings(portIds: $portIds) { holdings(limit: 1500, lastItemKey: $lastItemKey) { items { name: issuerName isin ticker sector: gicsSectorDescription country: bloombergIsoCountry assetClass: securityType weight: marketValuePercentage } totalHoldings lastItemKey } } }"
+          variables: { portIds: [E161] }
 
   # ---------------------------------------------------------------- active funds
   independance_europe_small:

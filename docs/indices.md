@@ -7,7 +7,7 @@ These rules are enforced in code (paths in brackets) and covered by `test/index-
 ## Default list
 
 Settings > Index data shows by default: MSCI World, MSCI ACWI, MSCI Emerging Markets, MSCI World Momentum, MSCI USA,
-S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600 and the Indépendance AM funds.
+S&P 500, Nasdaq-100, EURO STOXX 50, STOXX Europe 600, FTSE Global All Cap and the Indépendance AM funds.
 
 [`catalog.yaml`](../catalog.yaml) holds only these. Any other index is added by the user (below).
 
@@ -35,6 +35,10 @@ For each index, sources are tried in order and the first one that answers is use
    servers and carry each company's country and sector. Where two providers replicate the index, the second one
    is the fallback. Amundi's product API (EURO STOXX 50, STOXX Europe 600) is called with POST and a JSON body
    (`body` in catalog.yaml); only its physical funds qualify, its Nasdaq-100 ETFs are synthetic.
+   FTSE Global All Cap comes from the Vanguard FTSE Global All-Cap UCITS ETF (VGLA) through the GraphQL API of
+   Vanguard's product page (POST, `x-consumer-id` header). It answers from servers but publishes month-end
+   holdings only (about 7,000 lines), 1,500 lines per page: `paginate: lastItemKey` fetches every page.
+   Sectors are GICS, countries ISO codes; cash, futures, FX and swaps are dropped. There is no fallback.
 2. **MSCI's public constituents tool**, last: name and weight only, and it can lag live rebalances by months.
 
 There is no iShares source: iShares blocks requests from servers / VPS (HTTP 403, datacenter IP ranges
