@@ -1,6 +1,6 @@
 {
   "name": "wealth-lens",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "Self-hosted personal wealth, portfolio look-through, budget, backtest, and AI (MCP) companion.",
   "type": "module",
   "license": "MIT",

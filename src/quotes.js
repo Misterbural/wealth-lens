@@ -14,8 +14,16 @@ const HYPERLIQUID = 'https://api.hyperliquid.xyz/info';
 // ISIN (les codes AMF « QS… » des fonds d'épargne salariale n'en sont pas).
 const ISIN_RE = /^(?!QS)[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
 
+// Clé gratuite CoinGecko « Demo » facultative (10 000 appels/mois, 100/min) ; sans clé : API publique,
+// environ 5 appels/minute par IP.
+const coingeckoHeaders = () => {
+  const key = String(process.env.WEALTH_LENS_COINGECKO_API_KEY || '').trim();
+  return key ? { 'x-cg-demo-api-key': key } : {};
+};
+
 async function getJson(url) {
-  const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(15000) });
+  const headers = url.startsWith(COINGECKO) ? { ...UA, ...coingeckoHeaders() } : UA;
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`HTTP ${res.status} sur ${new URL(url).host}`);
   return res.json();
 }

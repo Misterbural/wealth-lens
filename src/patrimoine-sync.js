@@ -3,6 +3,8 @@
 //   l'ouverture de la page (cache de 10 minutes pendant la bourse, jusqu'à la
 //   réouverture quand elle est fermée) et chaque jour de bourse à la clôture
 //   (17 h 35, heure de Paris) ;
+// - cours des cryptos seules, 7 j/7, toutes les 10 minutes par défaut
+//   (WEALTH_LENS_CRYPTO_REFRESH_MINUTES) ;
 // - juste après la mise à jour de clôture : point daté de la valeur du
 //   patrimoine chaque jour de bourse (du lundi au vendredi par défaut) et le
 //   dernier jour du mois, avec le relevé mensuel ce jour-là.
@@ -83,25 +85,76 @@ export function pricesStale(pricesAt, now = new Date()) {
 
 let requestNumber = 0;
 const lastAppliedByStore = new WeakMap();
+const cryptoAtByStore = new WeakMap();
+const isCrypto = (p) => p.assetClass === 'Crypto' || /^coingecko:/i.test(String(p.quoteSymbol || '').trim());
+
+/** Heure (ISO) de la dernière mise à jour des cours crypto d'une personne (en mémoire), ou null. */
+export function cryptoPricesAt(store, id) {
+  return cryptoAtByStore.get(store)?.[id] || null;
+}
+
+export const CRYPTO_REFRESH_MINUTES = 10;
+
+/**
+ * Intervalle de mise à jour des cours crypto, en minutes (WEALTH_LENS_CRYPTO_REFRESH_MINUTES,
+ * 10 par défaut ; 0 désactive ; au moins 2, pour rester loin de la limite d'environ
+ * 5 appels/minute de l'API CoinGecko sans clé).
+ */
+export function cryptoRefreshMinutes(env = process.env) {
+  const raw = String(env.WEALTH_LENS_CRYPTO_REFRESH_MINUTES ?? '').trim();
+  if (raw === '') return CRYPTO_REFRESH_MINUTES;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return CRYPTO_REFRESH_MINUTES;
+  if (n === 0) return 0;
+  return Math.max(2, n);
+}
+
+/**
+ * Cours crypto seuls (CoinGecko), en continu, 7 j/7 : marché ouvert jour et nuit. Pour chaque
+ * personne qui détient des cryptos, si la dernière mise à jour des cryptos (complète ou non)
+ * date de plus de « minutes ». Renvoie la liste des actions faites.
+ */
+export async function refreshCryptoPrices(store, { minutes = CRYPTO_REFRESH_MINUTES, now = new Date(), fetchQuotes = defaultFetchQuotes, log = () => {} } = {}) {
+  const done = [];
+  if (!(minutes > 0)) return done;
+  for (const { id } of store.people()) {
+    const data = store.read(id);
+    if (!data.positions.some((p) => quotable(p) && isCrypto(p))) continue;
+    const last = Date.parse(cryptoPricesAt(store, id) || '');
+    // 30 s de marge : le minuteur ne tombe pas pile sur l'intervalle.
+    if (Number.isFinite(last) && now - last < minutes * 60_000 - 30_000) continue;
+    try {
+      const r = await refreshPrices(store, id, { fetchQuotes, now, only: 'crypto' });
+      if (r.updated) done.push(`${id}: crypto (${r.updated})`);
+      if (r.failed.length) log(`patrimoine ${id} : cours crypto non trouvés pour ${r.failed.map((f) => f.label).join(', ')}`);
+    } catch (e) {
+      log(`patrimoine ${id} : mise à jour des cours crypto impossible (${e.message})`);
+    }
+  }
+  return done;
+}
 
 /**
  * Met à jour les cours d'une personne. Avec ifStale, ne fait rien si le cache est encore valable.
  * Renvoie { updated, failed: [{ label, error }], skipped, data }.
  */
-export async function refreshPrices(store, id, { fetchQuotes = defaultFetchQuotes, ifStale = false, now = new Date() } = {}) {
+export async function refreshPrices(store, id, { fetchQuotes = defaultFetchQuotes, ifStale = false, now = new Date(), only = null } = {}) {
   const data = store.read(id);
-  if (ifStale && !pricesStale(data.pricesAt, now)) return { updated: 0, failed: [], skipped: true, data };
-  const targets = data.positions.map((p, index) => ({ p, index, symbol: symKey(p.quoteSymbol) })).filter(({ p }) => quotable(p));
+  if (ifStale && !only && !pricesStale(data.pricesAt, now)) return { updated: 0, failed: [], skipped: true, data };
+  const targets = data.positions.map((p, index) => ({ p, index, symbol: symKey(p.quoteSymbol) })).filter(({ p }) => quotable(p) && (only !== 'crypto' || isCrypto(p)));
   if (!targets.length) return { updated: 0, failed: [], skipped: false, data };
   const request = ++requestNumber;
   if (!lastAppliedByStore.has(store)) lastAppliedByStore.set(store, new Map());
   const appliedRequests = lastAppliedByStore.get(store);
+  // Mise à jour des seules cryptos : comparée aux autres demandes qui touchent les cryptos (clé « id:crypto »),
+  // pour qu'une mise à jour complète plus lente, partie avant, ne soit pas écartée.
+  const raceKey = only === 'crypto' ? `${id}:crypto` : id;
   const quotes = await fetchQuotes(targets.map(({ p }) => p));
   // Les cours arrivent après quelques secondes : entre-temps, la page a pu enregistrer des positions
   // (quantité recalculée après un achat, nouvelle ligne…). On repart donc des positions du moment
   // et on n'y change que les cours, ligne par ligne (clé enveloppe + ISIN ou nom), sans écraser le reste.
   const latest = store.read(id);
-  if (request < (appliedRequests.get(id) || 0)) return { updated: 0, failed: [], skipped: true, data: latest };
+  if (request < (appliedRequests.get(raceKey) || 0)) return { updated: 0, failed: [], skipped: true, data: latest };
   const positions = latest.positions.map((p) => ({ ...p }));
   const byKey = new Map();
   positions.forEach((p, index) => {
@@ -138,10 +191,16 @@ export async function refreshPrices(store, id, { fetchQuotes = defaultFetchQuote
   if (updated) {
     store.write(id, 'positions', positions, null, { quotes: true });
     // Une ligne introuvable n'empêche pas le cache : elle restera en prix manuel.
-    appliedRequests.set(id, request);
+    appliedRequests.set(raceKey, request);
+    if (targets.some(({ p }) => isCrypto(p))) {
+      appliedRequests.set(`${id}:crypto`, Math.max(request, appliedRequests.get(`${id}:crypto`) || 0));
+      cryptoAtByStore.set(store, { ...cryptoAtByStore.get(store), [id]: now.toISOString() });
+    }
     const previous = Date.parse(latest.pricesAt);
     const at = Number.isFinite(previous) ? new Date(Math.max(now.getTime(), previous + 1)) : now;
-    store.setPricesAt(id, at.toISOString());
+    // pricesAt reste l'heure de la dernière mise à jour complète : avancée par les seules cryptos, elle
+    // ferait croire les cours de bourse frais (cache de 10 minutes) et ils ne seraient plus demandés.
+    if (!only) store.setPricesAt(id, at.toISOString());
     // Cours du jour gardés pour le calcul de la performance (TWR) des lignes.
     store.recordPrices(id, now.toISOString().slice(0, 10));
     if (day.length && store.setDayQuotes) store.setDayQuotes(id, day, at.toISOString());
@@ -502,5 +561,25 @@ export function startScheduler(
     }
   };
   setTimeout(tick, 60_000).unref();
+  // Cours crypto : minuteur à part (l'intervalle peut être plus court que les 5 minutes du passage
+  // principal). Premier passage à 3 minutes, après celui de démarrage.
+  const cryptoMinutes = cryptoRefreshMinutes();
+  if (cryptoMinutes > 0) {
+    let cryptoRunning = false;
+    const cryptoTick = async () => {
+      if (cryptoRunning) return;
+      cryptoRunning = true;
+      try {
+        const done = await refreshCryptoPrices(await getStore(), { minutes: cryptoMinutes, log });
+        if (done.length) log(`wealth-lens: ${done.join('; ')}`);
+      } catch (e) {
+        log(`wealth-lens: crypto quotes error (${e.message})`);
+      } finally {
+        cryptoRunning = false;
+      }
+    };
+    setTimeout(cryptoTick, 3 * 60_000).unref();
+    setInterval(cryptoTick, cryptoMinutes * 60_000).unref();
+  }
   return setInterval(tick, 5 * 60_000).unref();
 }
