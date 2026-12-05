@@ -314,6 +314,8 @@ Set `WEALTH_LENS_UPDATE_CHECK=false` for fully air-gapped deployments.
 | `WEALTH_LENS_DATA_DIR` | `<db-dir>` | Persistent runtime directory for locally hydrated datasets (backtest series, reference snapshot, active-fund reports, custom logos) |
 | `WEALTH_LENS_AUTO_HYDRATE` | `true` | Automatically import missing backtest series, reference snapshot, and active-fund reports on first launch (`false` for offline/air-gapped installs) |
 | `WEALTH_LENS_REBALANCE_CADENCE` | `daily` | The server downloads every index once a day (10:00 Paris) and checks rebalances on that download. This variable only sets the cadence of the standalone rebalance check (`daily`, `bimonthly` = 1st & 15th, `monthly` = 1st) when no index store is available |
+| `WEALTH_LENS_CRYPTO_REFRESH_MINUTES` | `10` | Crypto quotes (CoinGecko) refresh interval in minutes, 24/7 (`0` disables, minimum `2`). Stocks and ETFs keep their own schedule |
+| `WEALTH_LENS_COINGECKO_API_KEY` | *(unset)* | Optional free CoinGecko Demo key (10,000 calls/month, 100/min). Without it, the keyless public API (~5 calls/min per IP) is used |
 | `WEALTH_LENS_UPDATE_CHECK` | `true` | Check GitHub Releases for server/mobile updates (`false` to disable) |
 | `WEALTH_LENS_SELF_UPDATE` | `true` | Enable 1-click bare-metal `git pull --ff-only` updates from Settings |
 | `WEALTH_LENS_UPDATE_WEBHOOK_URL` / `_TOKEN` | *(unset)* | HTTP webhook (Watchtower / Portainer / Coolify) for 1-click Docker updates |
