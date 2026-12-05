@@ -2,7 +2,7 @@ import './people.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openStore } from '../src/patrimoine-store.js';
-import { cryptoPricesAt, cryptoRefreshMinutes, refreshCryptoPrices, refreshPrices } from '../src/patrimoine-sync.js';
+import { cryptoPricesAt, cryptoRefreshMinutes, marketRefreshMinutes, refreshCryptoPrices, refreshMarketPrices, refreshPrices } from '../src/patrimoine-sync.js';
 
 const btc = { label: 'Bitcoin', envelope: 'Ledger', assetClass: 'Crypto', quantity: 0.1, price: 40000, priceDate: '2026-12-04', quoteSymbol: 'coingecko:bitcoin' };
 const etf = { label: 'ETF', envelope: 'PEA', assetClass: 'Actions', isin: 'FR0000000001', quantity: 10, price: 100, priceDate: '2026-12-04', quoteSymbol: 'ETF.PA' };
@@ -70,4 +70,37 @@ test('une mise à jour complète plus lente, partie avant celle des cryptos, res
   release();
   assert.equal((await full).skipped, false);
   assert.equal(store.read('alice').positions.find((p) => p.label === 'ETF').price, 111);
+});
+
+test('marketRefreshMinutes : 10 par défaut, 0 désactive, au moins 2', () => {
+  assert.equal(marketRefreshMinutes({}), 10);
+  assert.equal(marketRefreshMinutes({ WEALTH_LENS_MARKET_REFRESH_MINUTES: '5' }), 5);
+  assert.equal(marketRefreshMinutes({ WEALTH_LENS_MARKET_REFRESH_MINUTES: '0' }), 0);
+  assert.equal(marketRefreshMinutes({ WEALTH_LENS_MARKET_REFRESH_MINUTES: '1' }), 2);
+});
+
+test('refreshMarketPrices : bourse seule, pendant la séance, au plus une fois par intervalle', async (t) => {
+  const store = await openStore(':memory:');
+  t.after(() => store.close());
+  store.write('alice', 'positions', [btc, etf]);
+  const asked = [];
+  const fetchQuotes = async (ps) => {
+    asked.push(ps.map((p) => p.label));
+    return ps.map((p, index) => ({ index, symbol: p.quoteSymbol, price: 105, date: '2026-12-07' }));
+  };
+  // Samedi : bourse fermée.
+  assert.deepEqual(await refreshMarketPrices(store, { now: new Date('2026-12-05T10:00:00Z'), fetchQuotes }), []);
+  // Lundi 11 h (Paris) : ETF seul, pricesAt avancé, heure crypto inchangée.
+  const now = new Date('2026-12-07T10:00:00Z');
+  assert.deepEqual(await refreshMarketPrices(store, { now, fetchQuotes }), ['alice: bourse (1)']);
+  assert.deepEqual(asked, [['ETF']]);
+  assert.equal(store.read('alice').positions.find((p) => p.label === 'ETF').price, 105);
+  assert.equal(store.read('alice').positions.find((p) => p.label === 'Bitcoin').price, 40000);
+  assert.equal(store.read('alice').pricesAt, now.toISOString());
+  assert.equal(cryptoPricesAt(store, 'alice'), null);
+  assert.deepEqual(await refreshMarketPrices(store, { now: new Date('2026-12-07T10:05:00Z'), fetchQuotes }), []);
+  await refreshMarketPrices(store, { now: new Date('2026-12-07T10:10:00Z'), fetchQuotes });
+  assert.equal(asked.length, 2);
+  // Après la clôture (17 h 35 Paris) : rien.
+  assert.deepEqual(await refreshMarketPrices(store, { now: new Date('2026-12-07T16:40:00Z'), fetchQuotes }), []);
 });
