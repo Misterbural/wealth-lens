@@ -1185,7 +1185,7 @@ p .link-btn { padding: 0; font-size: inherit; }
 .bt-preset { max-width: 190px; }
 .bt-target-pill { font-size: 0.8rem; color: var(--accent); margin-bottom: 8px; }
 .bt-lines-wrap { display: grid; gap: 6px; margin: 8px 0; }
-.bt-line-row { display: grid; grid-template-columns: 1fr 78px 76px 76px 28px; gap: 6px; align-items: center; }
+.bt-line-row { display: grid; grid-template-columns: 1fr 78px 76px 76px 76px 28px; gap: 6px; align-items: center; }
 .bt-line-row select[data-bt-lf="leverage"] { padding-left: 8px; padding-right: 22px; }
 .bt-inline-num { display: flex; align-items: center; gap: 4px; font-size: 0.8rem; color: var(--text-3); }
 .bt-inline-num input { width: 100%; min-width: 0; }
@@ -1204,7 +1204,7 @@ p .link-btn { padding: 0; font-size: inherit; }
 .warn-text { color: var(--warn-border); font-weight: 600; }
 
 @media (max-width: 720px) {
-  .bt-line-row { grid-template-columns: 1fr 60px 66px 66px 26px; }
+  .bt-line-row { grid-template-columns: 1fr 60px 66px 66px 66px 26px; }
   .bt-rules-grid { grid-template-columns: 1fr; }
 }
 

@@ -4,7 +4,7 @@
 // - On launch, starting capital dynamically defaults to the profile's long-term equity sleeve
 //   (Allocation > Equities base, fallback €10,000), and monthly contribution defaults to the
 //   profile's Projection monthly contribution (fallback €1,500).
-import { cleanFees, CRISES, FEE_LIMITS, LEVERAGE_DEFAULTS, runBacktest, strategyFromTargets } from '/backtest-engine.js';
+import { cleanFees, CRISES, FEE_LIMITS, LEVERAGE_DEFAULTS, migrateLine, runBacktest, strategyFromTargets } from '/backtest-engine.js';
 import { contributionFor, currentMonth, equityPocketCapital } from '/patrimoine-model.js';
 import {
   $, bindChartTouch, chartDefaults, cls, compact, css, esc, euro, hooks, hoverLine, locale, nf, num, openSheet, pct, pref, readoutHtml, refreshSheet,
@@ -27,7 +27,7 @@ const preset = (id) => {
   return { name: p.name, lines: p.lines, dca: 'laggard', rebalance: { band: p.lines.some((l) => l.band > 0), minGapMonths: 3, calendar: 'none' } };
 };
 const PERIODS = () => [['1999-01', '1999'], ['2000-01', '2000'], ['2007-10', '2007'], ['2009-03', '2009'], ['2016-01', tr('10Y', '10 ans')], ['2021-01', tr('5Y', '5 ans')]];
-const DEFAULTS = { start: '2000-01', initial: 10000, monthly: 1500, fees: { commissionPct: 0.08, commissionMin: 2, spreadPct: 0.05 }, seed: 1, fromTarget: true, strategies: [null, preset('world')] };
+const DEFAULTS = { start: '2000-01', initial: 10000, monthly: 1500, fees: { commissionPct: 0.08, commissionMin: 2, spreadPct: 0.05 }, fromTarget: true, strategies: [null, preset('world')] };
 
 const local = {
   cfg: (() => {
@@ -35,6 +35,9 @@ const local = {
     const merged = c?.strategies?.length === 2
       ? { ...structuredClone(DEFAULTS), ...c, fees: cleanFees({ ...DEFAULTS.fees, ...c.fees }) }
       : structuredClone(DEFAULTS);
+    delete merged.seed;
+    // Réglages enregistrés avant l'écart de suivi unique : frais + surcoût → td.
+    merged.strategies = merged.strategies.map((st) => (st?.lines ? { ...st, lines: st.lines.map(migrateLine) } : st));
     // Starting capital & monthly contribution always initialize fresh from the active profile on launch.
     merged.initial = DEFAULTS.initial;
     merged.monthly = DEFAULTS.monthly;
@@ -45,8 +48,8 @@ const local = {
   manifest: null, series: {}, rate: null, loading: false, error: null, result: null, key: '', unit: 'eur', roll: 5, edit: 0, substitutes: [],
 };
 const saveCfg = () => {
-  const { start, fees, seed, fromTarget, strategies: strats } = local.cfg;
-  setPref('bt-config', { start, fees, seed, fromTarget, strategies: strats });
+  const { start, fees, fromTarget, strategies: strats } = local.cfg;
+  setPref('bt-config', { start, fees, fromTarget, strategies: strats });
 };
 const visible = () => state.tab === 'avenir' && document.querySelector('#bt-screen') && !sheetOpen();
 
@@ -222,10 +225,10 @@ function compute() {
     return null;
   }
   const c = local.cfg;
-  const key = JSON.stringify([strats, c.start, c.initial, c.monthly, c.fees, c.seed]);
+  const key = JSON.stringify([strats, c.start, c.initial, c.monthly, c.fees]);
   if (key === local.key && local.result) return local.result;
   if (strats.some((s) => !s.lines.length)) throw new Error(tr('Each strategy needs at least one line with positive weight.', 'Chaque stratégie doit avoir au moins une ligne avec un poids.'));
-  local.result = runBacktest({ start: `${c.start}-01`, initial: c.initial, monthly: c.monthly, fees: c.fees, seed: c.seed, strategies: strats }, { series: local.series, rate: local.rate });
+  local.result = runBacktest({ start: `${c.start}-01`, initial: c.initial, monthly: c.monthly, fees: c.fees, strategies: strats }, { series: local.series, rate: local.rate });
   local.key = key;
   return local.result;
 }
@@ -496,8 +499,9 @@ function stratSheet() {
         style="--p:${Number(l.weight) || 0}%;--lo:${Math.max(0, l.weight - (l.band || 0))}%;--hi:${Math.min(100, Number(l.weight) + Number(l.band || 0))}%"${Number(l.band) > 0 ? ' data-band' : ''}>
         <output data-bt-out="${j}">${nf(Number(l.weight) || 0, 0)}%</output></div>
       <div class="bt-params4">
-        ${[['band', tr('Band', 'Fourchette'), '± pts', 0.5], ['ter', tr('ETF TER', 'Frais ETF'), '%/yr', 0.05], ['extraCost', tr('Lev. spread', 'Surcoût levier'), '%/yr', 0.05], ['te', 'Tracking err.', '%/yr', 0.1]].map(([k, lb, u, st]) => `<label><span>${esc(lb)} <small>${u}</small></span><input id="bt-l-${j}-${k}" name="bt-l-${j}-${k}" type="number" inputmode="decimal" step="${st}" value="${l[k] ?? 0}" data-bt-l="${j}" data-k="${k}"></label>`).join('')}
+        ${[['band', tr('Band', 'Fourchette'), '± pts', 0.5], ['td', tr('Tracking diff.', 'Écart de suivi'), '%/yr', 0.05]].map(([k, lb, u, st]) => `<label><span>${esc(lb)} <small>${u}</small></span><input id="bt-l-${j}-${k}" name="bt-l-${j}-${k}" type="number" inputmode="decimal" step="${st}" value="${l[k] ?? 0}" data-bt-l="${j}" data-k="${k}"></label>`).join('')}
       </div></div>`).join('')}
+    <p class="note flush">${esc(tr('Tracking difference: the fund’s actual yearly lag behind its index (or behind L × index minus borrowing for a leveraged ETF), as shown on its factsheet. It already includes the TER, swap spread and securities lending.', 'Écart de suivi : retard annuel réel du fonds sur son indice (ou sur L × l’indice moins l’emprunt pour un levier), tel qu’affiché sur sa fiche. Il inclut déjà les frais courants, le spread du swap et le prêt de titres.'))}</p>
     <div class="sum"><button type="button" class="link" data-bt-add>${esc(t('btAddLine'))}</button><span>Total <b class="${Math.abs(tot - 100) > 0.01 ? 'warn' : ''}">${nf(tot, 0)}%</b></span></div>
     <h3 class="sub-h">${esc(tr('Rules', 'Règles'))}</h3>
     <div class="field first">${esc(t('btDcaMode'))}${seg('data-bt-dca', [['laggard', t('btDcaLaggard')], ['prorata', t('btDcaProrata')]], s.dca === 'prorata' ? 'prorata' : 'laggard')}</div>
@@ -520,7 +524,6 @@ function paramsSheet() {
     ${fld('commissionPct', t('btCommPct'), 0.01, c.fees.commissionPct)}
     ${fld('commissionMin', t('btCommMin'), 0.01, c.fees.commissionMin)}
     ${fld('spreadPct', t('btSpreadPct'), 0.01, c.fees.spreadPct)}
-    ${fld('seed', t('btSeed'), 1, c.seed)}
     <p class="note flush">${esc(tr('Default brokerage fee assumptions: 0.08% commission (€2 minimum per order) plus 0.05% bid-ask spread.', 'Hypothèses de courtage par défaut : 0,08 % de commission (min. 2 € par ordre) + 0,05 % d’écart achat-vente.'))}</p>
     <button type="button" class="btn block" data-bt-reset>${esc(tr('Reset to defaults', 'Revenir aux réglages par défaut'))}</button>`;
 }
@@ -648,7 +651,7 @@ document.addEventListener('change', (e) => {
     if (k === 'start') c.start = el.value || '2000-01';
     else if (k in c.fees) c.fees = cleanFees({ ...c.fees, [k]: num(el.value) ?? 0 });
     else {
-      c[k] = Math.max(k === 'seed' ? 1 : 0, num(el.value) ?? 0);
+      c[k] = Math.max(0, num(el.value) ?? 0);
       if (k === 'initial') local.initialCustom = true;
       if (k === 'monthly') local.monthlyCustom = true;
     }
