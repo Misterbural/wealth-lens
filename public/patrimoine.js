@@ -434,7 +434,7 @@ function openTodayDrawer() {
   state.posOpen = null;
   state.allocOpen = null;
   state.posDrawerReturn = document.activeElement;
-  const lines = [...m.lines].sort((a, b) => b.change - a.change);
+  const lines = [...m.lines].sort((a, b) => a.crypto - b.crypto || b.change - a.change); // bourse puis cryptos, chacune par performance
   const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
   const total = totals(state.data.positions).total;
   const shortDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });

@@ -440,7 +440,7 @@ function todaySheet() {
   return () => {
     const m = state.today;
     if (!m?.lines?.length) return `<h3>${esc(tr('Today', 'Aujourd’hui'))}</h3><p class="empty">${esc(tr('No quoted holdings today.', 'Aucune ligne cotée aujourd’hui.'))}</p>`;
-    const lines = [...m.lines].sort((a, b) => b.change - a.change);
+    const lines = [...m.lines].sort((a, b) => a.crypto - b.crypto || b.change - a.change); // bourse puis cryptos, chacune par performance
     const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
     const total = totals(state.data.positions).total;
     return `<h3>${esc(todayLabel(m))}</h3>${todayStamps(m).map((s) => `<div class="sub">${esc(s)}</div>`).join('')}
