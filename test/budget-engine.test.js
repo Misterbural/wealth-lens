@@ -8,6 +8,7 @@ import { openBank } from '../src/patrimoine-bank.js';
 import { openBudgetStore } from '../src/budget-store.js';
 import { openBudgetEngine, ruleMatches } from '../src/budget-engine.js';
 import { createAppServer } from '../src/server.js';
+import { parisDate } from '../src/patrimoine-model.js';
 
 async function setup() {
   const store = await openStore(':memory:', { people: [{ id: 'moi', name: 'Moi' }] });
@@ -726,3 +727,37 @@ test('Resynchro DSP2 + processAfterSync : conserve les renommages de règles, le
   }
 });
 
+
+test('Abonnements : reste à payer avant le prochain salaire (moteur, overview et HTTP)', async () => {
+  const server = createAppServer({ patrimoineDb: ':memory:', access: null });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  try {
+    const { store: bStore, engine } = await server.patrimoineBudget();
+    const salaire = bStore.categoryBySlug('moi', 'salaire');
+    const loisirs = bStore.categoryBySlug('moi', 'loisirs');
+    const today = parisDate();
+    const shift = (d) => { const x = new Date(`${today}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };
+
+    // Sans salaire : pas de total.
+    assert.equal(engine.recurring('moi', today).untilSalary, null);
+
+    // Salaire reçu il y a 20 jours + acompte il y a 3 jours → prochain salaire ≈ dans 10-11 jours.
+    bStore.createManualTransaction('moi', { date: shift(-20), amount: 2600, merchantLabel: 'Salaire', categoryId: salaire.id });
+    bStore.createManualTransaction('moi', { date: shift(-3), amount: 300, merchantLabel: 'Acompte', categoryId: salaire.id });
+    bStore.saveRecurring('moi', { label: 'Netflix', amount: 15.99, cadence: 'monthly', categoryId: loisirs?.id ?? null, status: 'confirmed', nextDueDate: shift(2) });
+    bStore.saveRecurring('moi', { label: 'Box', amount: 30, cadence: 'monthly', categoryId: loisirs?.id ?? null, status: 'confirmed', nextDueDate: shift(25) });
+
+    const res = engine.recurring('moi', today);
+    assert.equal(res.untilSalary.source, 'transactions');
+    assert.ok(res.untilSalary.date > shift(5) && res.untilSalary.date < shift(15));
+    assert.equal(res.untilSalary.expense, 15.99);
+    assert.equal(res.untilSalary.count, 1);
+
+    assert.deepEqual(engine.overview('moi', { today }).recurring.untilSalary, res.untilSalary);
+    const http = await (await fetch(`http://127.0.0.1:${port}/api/patrimoine/moi/budget/recurring`)).json();
+    assert.deepEqual(http.untilSalary, res.untilSalary);
+  } finally {
+    server.close();
+  }
+});
