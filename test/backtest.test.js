@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { alignSeries, annualReturns, computeMetrics, drawdowns, maxDrawdown, cleanFees, runBacktest, simulate, strategyFromTargets, tradeCost, twrIndex, xirr } from '../src/backtest-engine.js';
+import { alignSeries, annualReturns, computeMetrics, drawdowns, maxDrawdown, cleanFees, lineDrag, migrateLine, runBacktest, simulate, strategyFromTargets, tradeCost, twrIndex, xirr } from '../src/backtest-engine.js';
 import { asOf, mergePoints, parseEcbCsv, parseMsciLevels, splice, withYield } from '../src/backtest-data.js';
 
 // Calendrier fictif : jours ouvrés à partir d'une date, niveaux donnés par une fonction.
@@ -36,6 +36,21 @@ test('coût de financement : taux au jour le jour en base 360 sur la part emprun
   const market = alignSeries({ x: s }, ['x'], flatRate(s, 3.6));
   const sim = simulate({ lines: [{ index: 'x', leverage: 3, weight: 100 }] }, market, { initial: 1000, monthly: 0, fees: noFees });
   assert.ok(Math.abs(sim.value[1] - 1000 * (1 - 2 * 0.036 / 360)) < 1e-9);
+});
+
+test('écart de suivi : un seul retard annuel déterministe, ancien format frais + surcoût repris', () => {
+  const s = fake('2020-01-06', 262, () => 100);
+  const market = alignSeries({ x: s }, ['x'], flatRate(s, 0));
+  const run = (line) => simulate({ lines: [{ index: 'x', weight: 100, ...line }] }, market, { initial: 1000, monthly: 0, fees: noFees });
+  const a = run({ td: 0.5 });
+  const days = (Date.parse(s.dates.at(-1)) - Date.parse(s.dates[0])) / 86400000;
+  assert.ok(Math.abs(a.value.at(-1) - 1000 * (1 - 0.005 / 365) ** days) < 0.01);
+  // Pas de bruit : même résultat à chaque fois, et l'ancien réglage (ter + extraCost, te ignoré) donne la même chose.
+  assert.equal(run({ td: 0.5 }).value.at(-1), a.value.at(-1));
+  assert.equal(run({ ter: 0.2, extraCost: 0.3, te: 2 }).value.at(-1), a.value.at(-1));
+  assert.equal(lineDrag({ td: 0 }), 0);
+  assert.deepEqual(migrateLine({ index: 'x', leverage: 2, weight: 20, ter: 0.5, extraCost: 0.3, te: 0.5 }), { index: 'x', leverage: 2, weight: 20, td: 0.8 });
+  assert.deepEqual(migrateLine({ index: 'x', td: 0.3 }), { index: 'x', td: 0.3 });
 });
 
 test('frais : commission en % avec minimum, plus l\'écart achat-vente', () => {
@@ -154,7 +169,7 @@ test('stratégie tirée de la cible : une ligne par poche, levier et fourchette 
   ];
   const { strategy, substitutes } = strategyFromTargets(targets, positions, ['msci_acwi', 'msci_usa', 'msci_europe', 'msci_world']);
   assert.deepEqual(strategy.lines.map((l) => [l.index, l.leverage, l.weight, l.band]), [['msci_acwi', 1, 70, 5], ['msci_usa', 2, 20, 4], ['msci_europe', 1, 10, 0]]);
-  assert.equal(strategy.lines[1].ter, 0.5);
+  assert.equal(strategy.lines[1].td, 0.5);
   assert.equal(strategy.rebalance.band, true);
   assert.deepEqual(substitutes, [{ pocket: 'Europe Small', index: 'msci_europe' }]);
 });
@@ -179,7 +194,7 @@ test('stratégie tirée de la cible : indice et levier cibles de la poche priori
     ['msci_usa', 2, 25],
     ['msci_em', 1, 15],
   ]);
-  assert.equal(strategy.lines[1].ter, 0.5);
+  assert.equal(strategy.lines[1].td, 0.5);
   assert.deepEqual(substitutes, []);
 });
 

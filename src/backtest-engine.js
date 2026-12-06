@@ -6,40 +6,15 @@
 // Modèle d'une ligne à levier L (ETF à levier quotidien, réplication par swap) :
 //   rendement du jour = L × rendement de l'indice en euros
 //                     − (L − 1) × taux au jour le jour (EONIA puis €STR) × jours / 360
-//                     − (frais courants + surcoût annuel) × jours / 365
-//                     + bruit de suivi (écart-type annuel « tracking error » × √(jours / 365))
-// Le bruit est tiré d'un générateur à graine : le même réglage donne toujours le même résultat.
+//                     − écart de suivi annuel (« tracking difference ») × jours / 365
+// L'écart de suivi est le retard réel du fonds sur son indice (ou, pour un levier, sur L × indice
+// moins le financement), tel que publié dans les reportings : il regroupe déjà les frais courants,
+// le spread du swap, le prêt de titres, la fiscalité des dividendes... Une seule valeur par ligne,
+// donc aucun double comptage. Le calcul est déterministe : le même réglage donne le même résultat.
 
 export const DAY = 86400000;
 const isoDay = (t) => new Date(t).toISOString().slice(0, 10);
 const tOf = (iso) => Date.parse(`${iso}T00:00:00Z`);
-
-/** Générateur pseudo-aléatoire à graine (mulberry32) et tirage gaussien (Box-Muller). */
-export function rng(seed) {
-  let a = seed >>> 0 || 1;
-  const next = () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  let spare = null;
-  next.gauss = () => {
-    if (spare !== null) {
-      const s = spare;
-      spare = null;
-      return s;
-    }
-    let u = 0;
-    while (u === 0) u = next();
-    const v = next();
-    const r = Math.sqrt(-2 * Math.log(u));
-    spare = r * Math.sin(2 * Math.PI * v);
-    return r * Math.cos(2 * Math.PI * v);
-  };
-  return next;
-}
 
 /**
  * Calendrier commun : toutes les dates de bourse des séries demandées entre from et to,
@@ -106,10 +81,10 @@ const monthsBetween = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) 
 
 /**
  * Simule une stratégie sur le calendrier `market` (sortie d'alignSeries).
- * strategy : { name, lines: [{ index, leverage, ter, extraCost, te, weight, band }],
+ * strategy : { name, lines: [{ index, leverage, td, weight, band }],
  *              dca: 'laggard' | 'prorata', rebalance: { band: bool, minGapMonths, calendar: 'none'|'monthly'|'quarterly'|'yearly' } }
- * opts : { initial, monthly, fees: { commissionPct, commissionMin, spreadPct }, seed }
- * Montants en euros, pourcentages en % (ter 0,5 = 0,5 %/an).
+ * opts : { initial, monthly, fees: { commissionPct, commissionMin, spreadPct } }
+ * Montants en euros, pourcentages en % (td 0,5 = 0,5 %/an).
  */
 export function simulate(strategy, market, opts) {
   const { dates, levels, rates } = market;
@@ -119,10 +94,7 @@ export function simulate(strategy, market, opts) {
   const w = normWeights(lines);
   const fees = opts.fees || {};
   const rebal = strategy.rebalance || {};
-  // Un générateur par ligne, fonction de la graine, de l'indice et du levier : le même ETF a le même
-  // bruit de suivi dans les deux stratégies (comparaison à armes égales).
-  const hash = (str) => [...str].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
-  const randoms = lines.map((l) => rng(hash(`${opts.seed ?? 1}|${l.index}|${l.leverage}`)));
+  const drag = lines.map(lineDrag);
 
   const value = new Float64Array(n);
   const invested = new Float64Array(n);
@@ -168,11 +140,9 @@ export function simulate(strategy, market, opts) {
       for (let j = 0; j < k; j++) {
         const L = Number(lines[j].leverage) || 1;
         const r = levels[lines[j].index][i] / levels[lines[j].index][i - 1] - 1;
-        const fee = (((Number(lines[j].ter) || 0) + (Number(lines[j].extraCost) || 0)) / 100) * (days / 365);
-        const te = ((Number(lines[j].te) || 0) / 100) * Math.sqrt(days / 365);
-        const noise = te ? te * randoms[j].gauss() : 0;
+        const fee = (drag[j] / 100) * (days / 365);
         const fin = (L - 1) * rf;
-        let rl = L * r - fin - fee + noise;
+        let rl = L * r - fin - fee;
         if (rl < -0.95) rl = -0.95; // un ETF à levier ne perd jamais plus que sa valeur (coupe-circuit)
         financing += holdings[j] * fin;
         holdings[j] *= 1 + rl;
@@ -541,7 +511,7 @@ export function correlation(ma, mb) {
 
 /**
  * Backtest complet de plusieurs stratégies sur un même calendrier.
- * config : { start, end, initial, monthly, fees, seed, strategies: [...] } ; data : { series: { id: {dates, levels} }, rate }.
+ * config : { start, end, initial, monthly, fees, strategies: [...] } ; data : { series: { id: {dates, levels} }, rate }.
  */
 export function runBacktest(config, data) {
   const ids = config.strategies.flatMap((s) => s.lines.map((l) => l.index));
@@ -559,8 +529,26 @@ export { isoDay, tOf };
 
 // ---------------------------------------------------------------- stratégie depuis la cible
 
-// Frais par défaut selon le levier (frais courants, surcoût et tracking error en %/an).
-export const LEVERAGE_DEFAULTS = { 1: { ter: 0.2, extraCost: 0, te: 0 }, 2: { ter: 0.5, extraCost: 0.3, te: 0.5 }, 3: { ter: 0.75, extraCost: 0.5, te: 0.8 } };
+// Écart de suivi par défaut selon le levier (%/an), d'après les reportings des fonds :
+// ETF indiciel classique ~0,2 % ; Amundi MSCI USA Daily 2x ~0,4-0,6 % par an sur 2016-2025
+// face à MSCI USA Leveraged 2x Daily ; levier x3 : frais ~0,75 % + spread, estimé à 1 %.
+export const LEVERAGE_DEFAULTS = { 1: { td: 0.2 }, 2: { td: 0.5 }, 3: { td: 1 } };
+
+/**
+ * Retard annuel d'une ligne en %/an : `td` (écart de suivi), ou pour un réglage enregistré avant
+ * son introduction, frais courants + surcoût du levier (l'ancien bruit de suivi est ignoré).
+ */
+export function lineDrag(l) {
+  if (l?.td !== undefined && l.td !== null && l.td !== '' && Number.isFinite(Number(l.td))) return Number(l.td);
+  return (Number(l?.ter) || 0) + (Number(l?.extraCost) || 0);
+}
+
+/** Ramène une ligne enregistrée à l'ancien format (ter, extraCost, te) au format td. */
+export function migrateLine(l) {
+  if (!l || typeof l !== 'object') return l;
+  const { ter, extraCost, te, ...rest } = l;
+  return ter === undefined && extraCost === undefined && te === undefined ? l : { ...rest, td: lineDrag(l) };
+}
 // Indices du catalogue sans série quotidienne : indice le plus proche.
 const INDEX_ALIASES = { msci_usa_quality_ats: 'msci_usa', msci_world_small_cap: 'msci_world' };
 

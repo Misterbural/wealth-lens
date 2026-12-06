@@ -5,7 +5,7 @@
 //   long-term equity sleeve (Allocation > Equities base, fallback €10,000), and monthly
 //   contribution defaults to the profile's Projection monthly contribution (fallback €1,500).
 
-import { cleanFees, CRISES, LEVERAGE_DEFAULTS, runBacktest, strategyFromTargets } from '/backtest-engine.js';
+import { cleanFees, CRISES, LEVERAGE_DEFAULTS, lineDrag, runBacktest, strategyFromTargets } from '/backtest-engine.js';
 import { contributionFor, currentMonth, equityPocketCapital } from '/patrimoine-model.js';
 import { labelCrisis, locale, t, tr } from '/i18n-client.js';
 
@@ -51,7 +51,6 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
       initialCustom: false,
       monthlyCustom: false,
       fees: { commissionPct: 0.08, commissionMin: 2, spreadPct: 0.05 },
-      seed: 1,
       fromTarget: true,
       strategies: [null, presetCopy('world')],
     },
@@ -257,7 +256,7 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
       return null;
     }
     const c = local.cfg;
-    const key = JSON.stringify([strats, c.start, c.end, c.initial, c.monthly, c.fees, c.seed]);
+    const key = JSON.stringify([strats, c.start, c.end, c.initial, c.monthly, c.fees]);
     if (key === local.key && local.result) return local.result;
     if (strats.some((s) => !s.lines.length)) throw new Error(tr('Each strategy needs at least one line with positive weight.', 'Chaque stratégie doit contenir au moins une ligne avec un poids positif.'));
     local.result = runBacktest(
@@ -267,7 +266,6 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
         initial: Number(c.initial) || 0,
         monthly: Number(c.monthly) || 0,
         fees: cleanFees(c.fees),
-        seed: Number(c.seed) || 1,
         strategies: strats,
       },
       { series: local.series, rate: local.rate },
@@ -318,6 +316,7 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
           </select>
           <label class="bt-inline-num"><span>%</span><input type="number" data-bt-lf="weight" min="0" max="100" step="1" value="${esc(l.weight)}"></label>
           <label class="bt-inline-num" title="${esc(tr('Rebalancing band (± pts)', 'Fourchette (± pts)'))}"><span>±</span><input type="number" data-bt-lf="band" min="0" max="50" step="0.5" value="${esc(l.band ?? 0)}"></label>
+          <label class="bt-inline-num" title="${esc(tr('Tracking difference (%/yr): the fund’s actual yearly lag behind its index, TER included', 'Écart de suivi (%/an) : retard annuel réel du fonds sur son indice, frais inclus'))}"><span>${esc(tr('TD', 'Éc.'))}</span><input type="number" data-bt-lf="td" min="0" max="10" step="0.05" value="${esc(lineDrag(l))}"></label>
           ${s.lines.length > 1 ? `<button type="button" class="icon-btn" data-bt-del-line="${li}" aria-label="${esc(t('delete'))}">✕</button>` : '<span></span>'}
         </div>`,
       )
@@ -684,7 +683,6 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
             <label>${esc(t('btCommPct'))} <input type="number" id="bt-comm" min="0" max="5" step="0.01" value="${esc(local.cfg.fees.commissionPct)}"></label>
             <label>${esc(t('btCommMin'))} <input type="number" id="bt-min" min="0" max="100" step="0.5" value="${esc(local.cfg.fees.commissionMin)}"></label>
             <label>${esc(t('btSpreadPct'))} <input type="number" id="bt-spread" min="0" max="5" step="0.01" value="${esc(local.cfg.fees.spreadPct)}"></label>
-            <label>${esc(t('btSeed'))} <input type="number" id="bt-seed" min="1" max="9999" step="1" value="${esc(local.cfg.seed)}"></label>
           </div>
         </details>
       </div>
@@ -728,7 +726,6 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
     el.querySelector('#bt-comm')?.addEventListener('change', (e) => { local.cfg.fees.commissionPct = Number(e.target.value) || 0; render(); });
     el.querySelector('#bt-min')?.addEventListener('change', (e) => { local.cfg.fees.commissionMin = Number(e.target.value) || 0; render(); });
     el.querySelector('#bt-spread')?.addEventListener('change', (e) => { local.cfg.fees.spreadPct = Number(e.target.value) || 0; render(); });
-    el.querySelector('#bt-seed')?.addEventListener('change', (e) => { local.cfg.seed = Math.max(1, Number(e.target.value) || 1); render(); });
     el.querySelector('#bt-log')?.addEventListener('change', (e) => { local.log = e.target.checked; render(); });
     for (const r of el.querySelectorAll('input[name="bt-unit"]')) r.addEventListener('change', () => { local.unit = r.value; render(); });
     for (const r of el.querySelectorAll('input[name="bt-roll"]')) r.addEventListener('change', () => { local.roll = Number(r.value); render(); });
@@ -787,6 +784,7 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
               Object.assign(l, { leverage: lv, ...LEVERAGE_DEFAULTS[lv] });
             } else if (f === 'weight') l.weight = Math.max(0, Number(inp.value) || 0);
             else if (f === 'band') l.band = Math.max(0, Number(inp.value) || 0);
+            else if (f === 'td') l.td = Number(inp.value) || 0;
             render();
           });
         }
