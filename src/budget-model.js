@@ -755,9 +755,38 @@ export function recurringRuntimeStatus(series, today = parisDate()) {
   return 'scheduled';
 }
 
-/** Synthèse des abonnements : totaux mensuels normalisés, agenda 30 j et fil d'activité 60 j. */
-export function recurringSummary(list = [], today = parisDate()) {
+/**
+ * Prochaine date de salaire estimée (AAAA-MM-JJ, ≥ today) ou null.
+ * 1. Échéance d'une série récurrente de revenus confirmée et à jour, rangée en catégorie Salaire.
+ * 2. Sinon, principal crédit Salaire des 45 derniers jours + 1 mois (avancé jusqu'à ≥ today).
+ */
+export function predictNextSalaryDate({ salarySeries = [], salaryTxs = [], today = parisDate() } = {}) {
+  const fromSeries = (salarySeries || [])
+    .filter((s) => s && s.status === 'confirmed' && s.direction === 'income' && s.nextDueDate)
+    .filter((s) => !['stale', 'late'].includes(recurringRuntimeStatus(s, today)))
+    .map((s) => s.nextDueDate)
+    .filter((d) => d >= today)
+    .sort()[0];
+  if (fromSeries) return { date: fromSeries, source: 'recurring' };
+  // Le plus gros crédit Salaire récent (un acompte en milieu de mois ne déplace pas le jour de paie).
+  const cutoff = addDays(today, -45);
+  const main = (salaryTxs || [])
+    .filter((t) => t?.date && t.date >= cutoff && t.date <= today)
+    .sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0) || b.date.localeCompare(a.date))[0];
+  if (!main) return null;
+  const last = main.date;
+  let next = nextCadenceDate(last, 'monthly');
+  let guard = 0;
+  while (next < today && guard++ < 3) next = nextCadenceDate(next, 'monthly');
+  return { date: next, source: 'transactions' };
+}
+
+/** Synthèse des abonnements : totaux mensuels normalisés, agenda 30 j, fil d'activité 60 j et reste à payer avant le salaire. */
+export function recurringSummary(list = [], today = parisDate(), { nextSalary = null } = {}) {
   const horizon30 = addDays(today, 30);
+  const salaryDate = nextSalary?.date && nextSalary.date >= today ? nextSalary.date : null;
+  let untilSalaryExpense = 0;
+  let untilSalaryCount = 0;
   const cutoff60 = addDays(today, -60);
   let monthlyExpense = 0;
   let monthlyIncome = 0;
@@ -779,10 +808,16 @@ export function recurringSummary(list = [], today = parisDate()) {
       if (runtimeStatus !== 'late') {
         let due = s.nextDueDate;
         let guard = 0;
-        while (due && due <= horizon30 && guard < 6) {
-          if (due >= today) {
+        const horizon = salaryDate && salaryDate > horizon30 ? salaryDate : horizon30;
+        while (due && due <= horizon && guard < 8) {
+          if (due >= today && due <= horizon30) {
             upcoming.push({ id: s.id, label: s.label, date: due, amount: s.amount, direction: s.direction, categoryId: s.categoryId });
             next30Net += s.direction === 'income' ? s.amount : -s.amount;
+          }
+          // Échéances strictement avant le jour du salaire (le jour même, le salaire est supposé arrivé).
+          if (salaryDate && s.direction === 'expense' && due >= today && due < salaryDate) {
+            untilSalaryExpense += s.amount;
+            untilSalaryCount++;
           }
           due = nextCadenceDate(due, s.cadence);
           guard++;
@@ -826,6 +861,9 @@ export function recurringSummary(list = [], today = parisDate()) {
     monthlyExpense: round2(monthlyExpense),
     monthlyIncome: round2(monthlyIncome),
     next30Net: round2(next30Net),
+    untilSalary: salaryDate
+      ? { date: salaryDate, source: nextSalary.source || null, expense: round2(untilSalaryExpense), count: untilSalaryCount }
+      : null,
     items: enriched,
     upcoming,
     activity,

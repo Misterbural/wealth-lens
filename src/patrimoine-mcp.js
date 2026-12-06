@@ -763,7 +763,7 @@ export function createMcpHandler({
     if (name === 'get_budget_subscriptions') {
       if (!getBudget) throw new ToolError('Module Budget indisponible.');
       const b = await getBudget();
-      return { personne: data.person, ...recurringSummary(b.store.listRecurring(id)) };
+      return { personne: data.person, ...(b.engine?.recurring ? b.engine.recurring(id) : recurringSummary(b.store.listRecurring(id))) };
     }
     if (name === 'get_budget_envelopes') {
       if (!getBudget) throw new ToolError('Module Budget indisponible.');
