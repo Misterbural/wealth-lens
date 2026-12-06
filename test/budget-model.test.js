@@ -16,6 +16,7 @@ import {
   groupUpcomingByDate,
   nextCadenceDate,
   normalizeCategoryName,
+  predictNextSalaryDate,
   recurringSummary,
   resolveCategoryFilter,
   shiftAnchor,
@@ -173,6 +174,38 @@ test('recurringSummary calcule le coût mensuel, les échéances 30 j, le statut
   assert.equal(res.activity.length, 1);
   assert.equal(res.activity[0].type, 'price_change');
   assert.equal(nextCadenceDate('2026-01-31', 'monthly'), '2026-02-28');
+});
+
+test('recurringSummary totalise les abonnements restant à payer avant le prochain salaire', () => {
+  const list = [
+    { id: 1, label: 'Netflix', direction: 'expense', cadence: 'monthly', amount: 15.99, status: 'confirmed', nextDueDate: '2026-12-10', categoryId: 3 },
+    { id: 2, label: 'Box', direction: 'expense', cadence: 'monthly', amount: 30, status: 'confirmed', nextDueDate: '2026-12-28', categoryId: 6 },
+    { id: 3, label: 'Salle', direction: 'expense', cadence: 'weekly', amount: 5, status: 'confirmed', nextDueDate: '2026-12-08', categoryId: 3 },
+    { id: 4, label: 'Salaire', direction: 'income', cadence: 'monthly', amount: 2500, status: 'confirmed', nextDueDate: '2026-12-28', categoryId: 1 },
+    { id: 5, label: 'Suggestion', direction: 'expense', cadence: 'monthly', amount: 99, status: 'suggested', nextDueDate: '2026-12-09', categoryId: 3 },
+  ];
+  const res = recurringSummary(list, '2026-12-06', { nextSalary: { date: '2026-12-28', source: 'recurring' } });
+  // Netflix (10) + Salle (8, 15, 22) ; la Box du 28 tombe le jour du salaire, donc après.
+  assert.deepEqual(res.untilSalary, { date: '2026-12-28', source: 'recurring', expense: 30.99, count: 4 });
+  // Sans salaire connu : pas de total.
+  assert.equal(recurringSummary(list, '2026-12-06').untilSalary, null);
+  // Salaire au-delà de 30 jours : les échéances jusqu'au salaire comptent, sans gonfler l'agenda 30 j.
+  const far = recurringSummary(list, '2026-12-01', { nextSalary: { date: '2027-01-02', source: 'transactions' } });
+  assert.equal(far.untilSalary.expense, 65.99); // 15,99 + 30 + 4 × 5
+  assert.ok(far.upcoming.every((u) => u.date <= '2026-12-31'));
+});
+
+test('predictNextSalaryDate privilégie la série Salaire confirmée, sinon le principal crédit Salaire + 1 mois', () => {
+  const series = [{ status: 'confirmed', direction: 'income', cadence: 'monthly', nextDueDate: '2026-12-27' }];
+  const tx = (date, amount = 2500) => ({ date, amount });
+  assert.deepEqual(predictNextSalaryDate({ salarySeries: series, salaryTxs: [tx('2026-11-26')], today: '2026-12-06' }), { date: '2026-12-27', source: 'recurring' });
+  assert.deepEqual(predictNextSalaryDate({ salaryTxs: [tx('2026-10-28'), tx('2026-11-27')], today: '2026-12-06' }), { date: '2026-12-27', source: 'transactions' });
+  // Un acompte en milieu de mois ne déplace pas le jour de paie.
+  assert.deepEqual(predictNextSalaryDate({ salaryTxs: [tx('2026-11-27'), tx('2026-12-02', 400)], today: '2026-12-06' }), { date: '2026-12-27', source: 'transactions' });
+  // Salaire reçu aujourd'hui : le prochain est le mois suivant.
+  assert.deepEqual(predictNextSalaryDate({ salaryTxs: [tx('2026-12-06')], today: '2026-12-06' }), { date: '2027-01-06', source: 'transactions' });
+  // Aucun salaire récent : pas d'estimation.
+  assert.equal(predictNextSalaryDate({ salaryTxs: [tx('2026-09-27')], today: '2026-12-06' }), null);
 });
 
 test('recurringSummary n’invente pas d’échéance à venir pour une série en retard (late)', () => {

@@ -20,7 +20,6 @@ import { openIndicesData } from './indices-data.js';
 import { defaultDbPath, openStore } from './patrimoine-store.js';
 import { openBudgetStore } from './budget-store.js';
 import { openBudgetEngine } from './budget-engine.js';
-import { recurringSummary } from './budget-model.js';
 import { computeIndicators } from './patrimoine-indicators.js';
 import { openLens } from './lens-cache.js';
 import { alertSettings, openAlerts, ruleAlertEmail } from './patrimoine-alerts.js';
@@ -575,7 +574,7 @@ async function apiBudget(req, url, pid, sub, budget, options) {
     if (sub === 'categories') return { categories: bStore.listCategories(pid, { includeArchived: boolParam(q.get('includeArchived')) }) };
     if (sub === 'rules') return { rules: bStore.listRules(pid) };
     if (sub === 'envelopes') return { envelopes: bStore.listEnvelopes(pid) };
-    if (sub === 'recurring') return recurringSummary(bStore.listRecurring(pid));
+    if (sub === 'recurring') return engine.recurring(pid);
     if (sub === 'accounts') return { accounts: bStore.listAllAccounts(pid) };
     return null;
   }
@@ -643,7 +642,7 @@ async function apiBudget(req, url, pid, sub, budget, options) {
     if (sub === 'recurring') {
       if (body.op === 'detect') {
         const res = engine.detectRecurring(pid);
-        return { ...res, ...recurringSummary(bStore.listRecurring(pid)) };
+        return { ...res, ...engine.recurring(pid) };
       }
       if (body.op === 'create') return { recurring: bStore.saveRecurring(pid, body) };
       if (['confirm', 'ignore', 'ack-price', 'undo', 'delete'].includes(body.op)) {

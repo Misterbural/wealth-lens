@@ -612,9 +612,15 @@ function abosHtml() {
     ? `<div class="k"><div class="l">${esc(tr('Net 30d', 'Net 30 j'))}</div><div class="v ${cls(r.next30Net)}">${signedEuro(r.next30Net, 0)}</div><div class="s">${plural(r.upcoming.length, tr('bill', 'échéance'), tr('bills', 'échéances'))}</div></div>`
     : `<div class="k"><div class="l">${esc(tr('Upcoming (30d)', 'À venir (30 j)'))}</div><div class="v">${euro(upcomingTotal, 0)}</div><div class="s">${plural(r.upcoming.length, tr('bill', 'échéance'), tr('bills', 'échéances'))}</div></div>`;
 
+  const us = r.untilSalary;
+  const salaryKpi = us
+    ? `<div class="k" style="grid-column:1 / -1" data-bg-until-salary><div class="l">${esc(tr('Left to pay before payday', 'Reste à payer avant le salaire'))}</div><div class="v">${euro(us.expense, 0)}</div><div class="s">${esc(`${plural(us.count, tr('bill', 'échéance'), tr('bills', 'échéances'))} · ${tr(us.source === 'recurring' ? 'payday' : 'expected payday', us.source === 'recurring' ? 'salaire le' : 'salaire attendu le')} ${dayShort(us.date)}`)}</div></div>`
+    : '';
+
   return `<div class="kgrid">
       <div class="k"><div class="l">${esc(tr('Monthly bills', 'Charges mensuelles'))}</div><div class="v">${euro(r.monthlyExpense, 0)}</div><div class="s">${esc(tr('Active confirmed', 'Confirmées actives'))}</div></div>
       ${secondKpi}
+      ${salaryKpi}
     </div>
     <div class="btn-row" style="margin-top:8px">
       <button type="button" class="btn primary" data-bg-newrec>${esc(tr('+ Recurring', '+ Abonnement'))}</button>

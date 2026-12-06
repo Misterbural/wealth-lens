@@ -19,6 +19,7 @@ import {
   estimateEssentialExpenses,
   filterByBudgetRange,
   nextCadenceDate,
+  predictNextSalaryDate,
   recurringSummary,
   spendingByCategory,
 } from './budget-model.js';
@@ -795,6 +796,30 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
     return { enriched, paired, ...categorized, renamed: (categorized.renamed || 0) + ruleRenamed, recurring };
   }
 
+  /** Prochaine date de salaire estimée (série récurrente Salaire confirmée, sinon dernier crédit Salaire + 1 mois). */
+  function nextSalary(person, today = parisDate()) {
+    budgetStore.ensureCategories(person);
+    const categories = budgetStore.listCategories(person);
+    const root = categories.find((c) => c.slug === 'salaire');
+    if (!root) return null;
+    const ids = new Set(categories.filter((c) => c.id === root.id || c.parentId === root.id).map((c) => c.id));
+    const salarySeries = budgetStore.listRecurring(person).filter((r) => ids.has(r.categoryId));
+    const salaryTxs = budgetStore.listTransactions(person, {
+      categoryIds: [...ids],
+      direction: 'credit',
+      from: addDays(today, -45),
+      to: today,
+      limit: 50,
+      withTotal: false,
+    }).items.map((t) => ({ date: t.date, amount: t.amount }));
+    return predictNextSalaryDate({ salarySeries, salaryTxs, today });
+  }
+
+  /** Synthèse des abonnements, avec le reste à payer avant le prochain salaire. */
+  function recurring(person, today = parisDate()) {
+    return recurringSummary(budgetStore.listRecurring(person), today, { nextSalary: nextSalary(person, today) });
+  }
+
   /** Liste des opérations en appliquant le report virtuel du salaire (budgetDate) si actif. */
   function listTransactions(person, filters = {}) {
     const settings = readSettings(person);
@@ -859,7 +884,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
       range,
       today,
     });
-    const recurring = recurringSummary(budgetStore.listRecurring(person), today);
+    const recurringRes = recurring(person, today);
     const uncategorizedTotal = typeof budgetStore.countUncategorized === 'function'
       ? budgetStore.countUncategorized(person, { onlyBudgetAccounts: true })
       : budgetStore.listTransactions(person, { uncategorized: true, onlyBudgetAccounts: true, limit: 1 }).total;
@@ -886,12 +911,13 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
       income: spending.incomeGroups,
       envelopes,
       recurring: {
-        monthlyExpense: recurring.monthlyExpense,
-        monthlyIncome: recurring.monthlyIncome,
-        next30Net: recurring.next30Net,
-        upcoming: recurring.upcoming.slice(0, 8),
-        activity: recurring.activity.slice(0, 8),
-        suggestedCount: recurring.items.filter((x) => x.status === 'suggested').length,
+        monthlyExpense: recurringRes.monthlyExpense,
+        monthlyIncome: recurringRes.monthlyIncome,
+        next30Net: recurringRes.next30Net,
+        untilSalary: recurringRes.untilSalary,
+        upcoming: recurringRes.upcoming.slice(0, 8),
+        activity: recurringRes.activity.slice(0, 8),
+        suggestedCount: recurringRes.items.filter((x) => x.status === 'suggested').length,
       },
     };
 
@@ -901,7 +927,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
     if (bundle === 'full') {
       res.categories = categories;
       res.accounts = accounts;
-      res.recurringFull = recurring;
+      res.recurringFull = recurringRes;
       res.rules = budgetStore.listRules(person);
     }
     return res;
@@ -1084,6 +1110,8 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
     createAndApplyRule,
     reapplyRules,
     detectRecurring,
+    nextSalary,
+    recurring,
     processAfterSync,
     cleanupStaleData,
     listTransactions,
