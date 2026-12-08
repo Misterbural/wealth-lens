@@ -24,7 +24,10 @@
 // voir companyDiff) : une même société sous un autre libellé n'est ni une entrée
 // ni une sortie. Les lignes à poids quasi nul (reliquat d'une radiation, droits…)
 // sont ignorées, et une sortie suivie d'une entrée au même poids, hors revue
-// d'indice, est un changement de nom ou d'identifiant (pas un mouvement).
+// d'indice, est un changement de nom ou d'identifiant (pas un mouvement). Une ligne
+// dont l'ISIN figurait la veille sous un autre libellé reprend ce libellé
+// (alignNamesByIsin). Hors revue, dans un fichier d'ETF physique, les entrées et
+// sorties minuscules (< ETF_MIN_MOVE_PCT) sont l'échantillonnage du fonds.
 //
 // Un changement = au moins une société entrée ou sortie, ou des poids qui
 // bougent nettement d'un jour à l'autre (rotation ≥ 5 %, alors que la simple
@@ -51,7 +54,8 @@ export const HISTORY_DIR = process.env.PORTFOLIO_INDEX_HISTORY || path.join(PROJ
 
 const DAILY_TURNOVER_THRESHOLD = 5; // % : au-delà, les poids ont été revus (pas seulement les cours)
 const NEGLIGIBLE_PCT = 0.001; // % : ligne ignorée en dessous (reliquat d'une radiation, droits, arrondis)
-const RENAME_TOLERANCE = 0.015; // écart relatif de poids d'une sortie et d'une entrée appariées (changement de nom)
+const RENAME_TOLERANCE = 0.05; // écart relatif de poids d'une sortie et d'une entrée appariées (changement de nom ; le cours bouge d'un jour à l'autre)
+const ETF_MIN_MOVE_PCT = 0.005; // % : hors revue, une entrée / sortie plus petite dans un ETF physique est un achat / une vente de l'échantillon, pas un mouvement de l'indice
 const REVIEW_LAG_DAYS = 2; // jours de décalage possibles entre la clôture d'une revue et le fichier de l'ETF
 const RECENT_DAYS = 18; // âge maximal pour considérer deux relevés consécutifs (quotidien ou bimensuel 1er/15)
 const CACHE_MAX_DAYS = 35; // fenêtre maximale pour promouvoir le relevé précédent en « before »
@@ -274,6 +278,33 @@ function sharedReference() {
   return sharedReferenceCache;
 }
 
+const ISIN_RE = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
+/** ISIN valide (12 caractères) ou null. */
+export function cleanIsin(value) {
+  const v = String(value || '').trim().toUpperCase();
+  return ISIN_RE.test(v) ? v : null;
+}
+
+/**
+ * Même titre, autre libellé : une ligne de l'« après » dont l'ISIN figurait dans
+ * l'« avant » sous un autre nom reprend ce nom (l'émetteur a réécrit le libellé,
+ * « UNIBAIL-RODAMCO-WESTFIELD SE STAPLED SECS… » → « UNIBAIL-RODAMCO-WESTFIELD »).
+ * Relevés sans ISIN (anciens, outil MSCI) : inchangés.
+ */
+export function alignNamesByIsin(before, after) {
+  const names = new Map();
+  for (const [name, , , , isin] of before?.constituents || []) if (isin && !names.has(isin)) names.set(isin, name);
+  if (!names.size) return after;
+  let changed = false;
+  const constituents = (after?.constituents || []).map((row) => {
+    const prev = row[4] && names.get(row[4]);
+    if (!prev || prev === row[0]) return row;
+    changed = true;
+    return [prev, ...row.slice(1)];
+  });
+  return changed ? { ...after, constituents } : after;
+}
+
 /** Lignes significatives d'un relevé (poids quasi nuls retirés). */
 const significant = (snapshot) => (snapshot?.constituents || []).filter(([, w]) => Number(w) >= NEGLIGIBLE_PCT);
 
@@ -283,10 +314,17 @@ const significant = (snapshot) => (snapshot?.constituents || []).filter(([, w]) 
  * libellé ou identifiant (changement de nom, nouvelle ligne d'ISIN) : elles sont
  * appariées et ne comptent pas comme mouvements. rows : [{ company, beforePct, afterPct }].
  */
-export function splitMoves(rows, { pairRenames = false } = {}) {
+export function splitMoves(rows, { pairRenames = false, minMovePct = 0 } = {}) {
   let entries = rows.filter((r) => r.afterPct > 0 && !(r.beforePct > 0)).sort((x, y) => y.afterPct - x.afterPct);
   let exits = rows.filter((r) => r.beforePct > 0 && !(r.afterPct > 0)).sort((x, y) => y.beforePct - x.beforePct);
   const renamed = [];
+  // Lignes minuscules d'un ETF physique hors revue : l'échantillon du fonds bouge, pas l'indice.
+  const minor = [];
+  if (minMovePct > 0) {
+    minor.push(...entries.filter((r) => r.afterPct < minMovePct), ...exits.filter((r) => r.beforePct < minMovePct));
+    entries = entries.filter((r) => r.afterPct >= minMovePct);
+    exits = exits.filter((r) => r.beforePct >= minMovePct);
+  }
   if (pairRenames && entries.length && exits.length) {
     const used = new Set();
     for (const out of exits) {
@@ -306,7 +344,28 @@ export function splitMoves(rows, { pairRenames = false } = {}) {
     exits = exits.filter((r) => !paired.has(r));
   }
   const kept = rows.filter((r) => r.beforePct > 0 && r.afterPct > 0);
-  return { entries, exits, kept, renamed };
+  return { entries, exits, kept, renamed, minor };
+}
+
+/**
+ * Règles de comparaison de deux relevés : appariement des changements de nom et seuil
+ * des petites lignes, seulement entre relevés rapprochés et hors revue d'indice.
+ */
+function moveOptions(before, after, review) {
+  const consecutive = daysBetween(before.date, after.date) <= RECENT_DAYS;
+  const offReview = consecutive && !review;
+  return { pairRenames: offReview, minMovePct: offReview && isEtfSnapshot(after) ? ETF_MIN_MOVE_PCT : 0 };
+}
+
+/**
+ * Rotation affichée. Lors d'un rebalancement (revue ou poids revus en profondeur) :
+ * l'écart total des poids, ½ Σ |écarts|. Sinon, la part de l'indice entrée ou sortie
+ * (½ des poids entrés + sortis) : hors revue, l'écart total des poids n'est que
+ * l'évolution des cours d'une séance à l'autre (souvent 1 à 2 % sur un indice large).
+ */
+function rotationOf(kind, entriesPct, exitsPct, weightShiftPct) {
+  if (kind === 'rebalancement' || entriesPct + exitsPct <= 0) return weightShiftPct;
+  return (entriesPct + exitsPct) / 2;
 }
 
 /**
@@ -314,10 +373,10 @@ export function splitMoves(rows, { pairRenames = false } = {}) {
  * relevés, ou si les poids ont été revus en profondeur d'un relevé au suivant ;
  * « changement ponctuel » sinon (opération sur titre).
  */
-export function classifyChange(before, after, { moves, turnoverPct }) {
+export function classifyChange(before, after, { moves, weightShiftPct }) {
   const review = reviewBetween(before.date, after.date, reviewFamily(after));
   const consecutive = daysBetween(before.date, after.date) <= RECENT_DAYS;
-  const deep = consecutive && turnoverPct >= DAILY_TURNOVER_THRESHOLD;
+  const deep = consecutive && weightShiftPct >= DAILY_TURNOVER_THRESHOLD;
   const kind = (review && (moves > 0 || deep)) || deep ? 'rebalancement' : 'changement ponctuel';
   return { kind, review };
 }
@@ -328,7 +387,8 @@ export function classifyChange(before, after, { moves, turnoverPct }) {
  * copie de référence) et les poids ramenés à 100 % hors lignes quasi nulles.
  * Renvoie les lignes { company, beforePct, afterPct } (poids en % de l'indice).
  */
-export function companyRows(before, after, { reference = sharedReference() } = {}) {
+export function companyRows(before, rawAfter, { reference = sharedReference() } = {}) {
+  const after = alignNamesByIsin(before, rawAfter);
   const toHoldings = (s) => {
     const rows = significant(s);
     const total = rows.reduce((t, [, w]) => t + Number(w), 0) || 1;
@@ -346,20 +406,24 @@ export function companyRows(before, after, { reference = sharedReference() } = {
 export function quickDiff(before, after, options = {}) {
   const rows = companyRows(before, after, options);
   const review = reviewBetween(before.date, after.date, reviewFamily(after));
-  const consecutive = daysBetween(before.date, after.date) <= RECENT_DAYS;
-  const { entries, exits, renamed } = splitMoves(rows, { pairRenames: consecutive && !review });
-  const turnoverPct = rows.reduce((s, r) => s + Math.abs(r.afterPct - r.beforePct), 0) / 2;
+  const { entries, exits, renamed, minor } = splitMoves(rows, moveOptions(before, after, review));
+  const weightShiftPct = rows.reduce((s, r) => s + Math.abs(r.afterPct - r.beforePct), 0) / 2;
   const moves = entries.length + exits.length;
+  const entriesPct = entries.reduce((s, r) => s + r.afterPct, 0);
+  const exitsPct = exits.reduce((s, r) => s + r.beforePct, 0);
+  const change = classifyChange(before, after, { moves, weightShiftPct });
   return {
     entries: entries.length,
     exits: exits.length,
     renamed: renamed.length,
-    entriesPct: entries.reduce((s, r) => s + r.afterPct, 0),
-    exitsPct: exits.reduce((s, r) => s + r.beforePct, 0),
-    turnoverPct,
+    minor: minor.length,
+    entriesPct,
+    exitsPct,
+    turnoverPct: rotationOf(change.kind, entriesPct, exitsPct, weightShiftPct),
+    weightShiftPct,
     countBefore: rows.filter((r) => r.beforePct > 0).length,
     countAfter: rows.filter((r) => r.afterPct > 0).length,
-    ...classifyChange(before, after, { moves, turnoverPct }),
+    ...change,
   };
 }
 
@@ -370,7 +434,7 @@ export function quickDiff(before, after, options = {}) {
  */
 export function hasChanged(diff, consecutive, { isEtf = false } = {}) {
   const moves = diff.entries + diff.exits;
-  if (consecutive && diff.turnoverPct >= DAILY_TURNOVER_THRESHOLD) return true;
+  if (consecutive && (diff.weightShiftPct ?? diff.turnoverPct) >= DAILY_TURNOVER_THRESHOLD) return true;
   if (moves <= 0) return false;
   if (isEtf && moves <= ETF_DUST_MAX_MOVES && (diff.entriesPct + diff.exitsPct) < ETF_DUST_MAX_PCT) return false;
   return true;
@@ -455,7 +519,8 @@ const asEntry = (key, label, snapshot) => ({
  * entrées, sorties, variations de poids, répartition par pays et par secteur avant / après.
  * Tous les poids en % de l'indice ; diffPct = après − avant.
  */
-export async function rebalanceDetail(before, after, references = []) {
+export async function rebalanceDetail(before, rawAfter, references = []) {
+  const after = alignNamesByIsin(before, rawAfter);
   const label = after.label || after.index;
   const cmp = await compareIndices(asEntry('after', `${label} (après)`, after), asEntry('before', `${label} (avant)`, before), references);
   const rows = cmp.companies.map((c) => ({
@@ -468,10 +533,9 @@ export async function rebalanceDetail(before, after, references = []) {
   }));
   const sum = (list, f) => list.reduce((s, x) => s + x[f], 0);
   const review = reviewBetween(before.date, after.date, reviewFamily(after));
-  const consecutive = daysBetween(before.date, after.date) <= RECENT_DAYS;
-  const { entries, exits, kept, renamed } = splitMoves(rows, { pairRenames: consecutive && !review });
-  const turnoverPct = sum(rows.map((r) => ({ v: Math.abs(r.diffPct) })), 'v') / 2;
-  const { kind } = classifyChange(before, after, { moves: entries.length + exits.length, turnoverPct });
+  const { entries, exits, kept, renamed, minor } = splitMoves(rows, moveOptions(before, after, review));
+  const weightShiftPct = sum(rows.map((r) => ({ v: Math.abs(r.diffPct) })), 'v') / 2;
+  const { kind } = classifyChange(before, after, { moves: entries.length + exits.length, weightShiftPct });
   const top = (f) => [...rows].filter((r) => r[f] > 0).sort((x, y) => y[f] - x[f]).slice(0, 10);
   const groups = (list) => list.map((g) => ({ label: g.label, beforePct: g.bPct, afterPct: g.aPct, diffPct: g.diffPct }));
   return {
@@ -480,8 +544,10 @@ export async function rebalanceDetail(before, after, references = []) {
     sourceLabel: after.source_label || before.source_label || null,
     before: { date: before.date, role: before.role, count: cmp.b.count },
     after: { date: after.date, role: after.role, count: cmp.a.count },
-    // Rotation : part de l'indice qui a changé de main (½ Σ |écarts|).
-    turnoverPct,
+    // Rotation : part de l'indice entrée ou sortie (voir rotationOf) ; weightShiftPct : écart total des poids, cours compris.
+    turnoverPct: rotationOf(kind, sum(entries, 'afterPct'), sum(exits, 'beforePct'), weightShiftPct),
+    weightShiftPct,
+    minor: minor.map((r) => ({ company: r.company, beforePct: r.beforePct, afterPct: r.afterPct })),
     kind,
     review,
     entries,
@@ -503,7 +569,11 @@ export async function rebalanceDetail(before, after, references = []) {
 
 function packConstituents(holdings) {
   return holdings
-    .map((h) => (h.country || h.sector ? [h.name, round(h.weight * 100), h.country || null, h.sector || null] : [h.name, round(h.weight * 100)]))
+    .map((h) => {
+      const isin = cleanIsin(h.isin);
+      if (isin) return [h.name, round(h.weight * 100), h.country || null, h.sector || null, isin];
+      return h.country || h.sector ? [h.name, round(h.weight * 100), h.country || null, h.sector || null] : [h.name, round(h.weight * 100)];
+    })
     .sort((x, y) => y[1] - x[1]);
 }
 

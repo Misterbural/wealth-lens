@@ -615,3 +615,45 @@ test('opération sur titre hors revue = changement de composition ; résumé et 
     store.close();
   }
 });
+
+test('8 décembre (ETF physique, hors revue) : Unibail sous un autre libellé, lignes à 0,00 % de l’échantillon et dérive des cours ne font pas d’événement', async () => {
+  const store = await openStore(':memory:');
+  const filler = Array.from({ length: 40 }, (_, i) => ({ name: `COMPANY ${String.fromCharCode(65 + (i % 26))}${i} INC`, isin: `US${String(1000000000 + i)}`, weight: 2.4, country: 'United States', sector: 'Industrials' }));
+  const urwLong = { name: 'Unibail-Rodamco-Westfield SE Stapled Secs Cons of 1 Sh Unibail Rodamco + 1 Sh WFD Unib Rod', isin: 'FR0013326246', weight: 0.012, country: 'France', sector: 'Real Estate' };
+  const base = [...filler, urwLong, { name: 'Hapag-Lloyd AG', isin: 'DE000HLAG475', weight: 0.004, country: 'Germany', sector: 'Industrials' }];
+  let holdings = base;
+  const fetchRawFn = async () => holdings;
+  try {
+    const reb = openRebalances(store, { fetchRawFn });
+    const check = async (d) => (await reb.checkAll({ onlyKey: 'msci_world', now: at(d) })).results[0];
+    assert.equal((await check('2026-12-07')).status, 'baseline');
+    holdings = [
+      ...filler.map((h, i) => ({ ...h, weight: h.weight * (i % 2 ? 1.02 : 0.98) })),
+      { ...urwLong, name: 'Unibail-Rodamco-Westfield', weight: 0.0118 },
+      { name: 'DS Smith PLC Sponsored ADR', isin: 'US23323U1060', weight: 0.002, country: 'United Kingdom', sector: 'Materials' },
+      { name: 'Inner Mongolia Yili Industrial Group', isin: 'CNE000000JP5', weight: 0.003, country: 'China', sector: 'Consumer Staples' },
+      { name: 'National Aluminium', isin: 'INE139A01034', weight: 0.004, country: 'India', sector: 'Materials' },
+    ];
+    const r = await check('2026-12-08');
+    assert.equal(r.status, 'unchanged', JSON.stringify(r));
+    assert.equal(reb.listWatches().indices.find((w) => w.key === 'msci_world').events.length, 0);
+
+    // Même libellé réécrit sans description de titres jumelés : rapproché par ISIN.
+    const before = { date: '2026-12-07', index: 'msci_world', label: 'MSCI World', source_kind: 'etf', constituents: [['ACME CORP', 99.99], ['OLD NAME HOLDINGS', 0.01, null, null, 'FR0000000001']] };
+    const after = { ...before, date: '2026-12-08', constituents: [['ACME CORP', 99.98], ['TOTALLY DIFFERENT LABEL', 0.02, null, null, 'FR0000000001']] };
+    const d = await rebalanceDetail(before, after);
+    assert.equal(d.entries.length + d.exits.length, 0, JSON.stringify(d.entries.concat(d.exits)));
+  } finally {
+    store.close();
+  }
+});
+
+test('hors revue, une vraie sortie reste visible et la rotation est la part entrée / sortie, pas la dérive des cours', async () => {
+  const before = { date: '2026-12-07', index: 'msci_world', label: 'MSCI World', source_kind: 'etf', constituents: [['ACME CORP', 49], ['BETA INDUSTRIES', 49], ['GAMMA FOODS', 2]] };
+  const after = { ...before, date: '2026-12-08', constituents: [['ACME CORP', 52], ['BETA INDUSTRIES', 48]] };
+  const d = await rebalanceDetail(before, after);
+  assert.equal(d.exits.length, 1);
+  assert.equal(d.kind, 'changement ponctuel');
+  assert.ok(Math.abs(d.turnoverPct - 1) < 0.01, String(d.turnoverPct));
+  assert.ok(d.weightShiftPct > 2.5);
+});

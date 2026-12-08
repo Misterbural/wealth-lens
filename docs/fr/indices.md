@@ -115,8 +115,15 @@ Les fournisseurs sont appelés une fois par jour et par indice, pas à chaque af
   Les deux relevés sont comparés société par société, avec le même regroupement que la page de détail
   (classes d'actions, alias, noms abrégés) : une société dont l'émetteur réécrit le libellé n'est ni une
   entrée ni une sortie. Les lignes à poids quasi nul (moins de 0,001 %, reliquat d'une radiation) sont
-  ignorées, et hors revue d'indice une sortie suivie d'une entrée au même poids (à 1,5 % près) est un
-  changement de nom ou d'identifiant.
+  ignorées, et hors revue d'indice une sortie suivie d'une entrée au même poids (à 5 % près) est un
+  changement de nom ou d'identifiant. Les relevés gardent l'ISIN de chaque ligne quand la source le donne :
+  une ligne dont l'ISIN figurait la veille sous un autre libellé reprend l'ancien libellé (même titre). Les
+  descriptions de titres jumelés (« … Stapled Secs Cons of 1 Sh … ») sont retirées des noms. Hors revue,
+  dans un fichier d'ETF physique, les entrées et sorties de moins de 0,005 % sont l'échantillonnage du fonds
+  (lignes achetées ou vendues), pas des mouvements de l'indice, et ne comptent pas.
+  La **rotation** affichée pour un changement de composition est la part de l'indice entrée ou sortie (½ des
+  poids entrés + sortis) ; pour un rebalancement, c'est l'écart total des poids (½ Σ |écarts|), qui contient
+  aussi l'évolution des cours de la séance (souvent 1 à 2 % sur un indice large).
   Un changement n'est appelé **rebalancement** que si une revue de l'indice a pris effet entre les deux
   relevés (MSCI : clôture du dernier jour ouvré de février, mai, août et novembre ; S&P 500, Nasdaq-100,
   STOXX et autres : clôture du troisième vendredi de mars, juin, septembre et décembre, `reviewBetween`),
