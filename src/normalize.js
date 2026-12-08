@@ -72,6 +72,9 @@ export function nameTokens(name) {
     // « (HK-C) » (actions A chinoises) est gardé : retiré, « NEW CHINA LIFE INS H » et
     // « CHINA LIFE INS A (HK-C) », deux sociétés distinctes, auraient la même clé.
     .replace(/\(\s*([A-Z]{2})\s*\)\s*$/, (m, code) => (countryCode(code) === code ? ' ' : m))
+    // Description de titres jumelés ajoutée par certains émetteurs : « UNIBAIL-RODAMCO-WESTFIELD SE
+    // STAPLED SECS CONS OF 1 SH UNIBAIL RODAMCO + 1 SH WFD UNIB ROD » est « UNIBAIL-RODAMCO-WESTFIELD ».
+    .replace(/\s(STAPLED|PAIRED)\b.*$/, ' ')
     // « MCDONALD'S » (MSCI) / « MCDONALDS » (iShares), « LOWE'S » / « LOWES ».
     .replace(/([A-Z])['’`]S\b/g, '$1S')
     .replace(/[()]/g, ' ')
