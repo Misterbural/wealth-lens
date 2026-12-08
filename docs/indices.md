@@ -102,7 +102,14 @@ Providers are called once a day per index, not on every view:
   Both snapshots are compared company by company, with the same grouping as the detail page (share
   classes, aliases, abbreviated names): a company whose label the issuer rewrites is neither an entry nor
   an exit. Near-zero lines (< 0.001 %, leftovers of a delisting) are ignored, and outside an index review
-  an exit matched by an entry at the same weight (within 1.5 %) is a rename or identifier change.
+  an exit matched by an entry at the same weight (within 5 %) is a rename or identifier change. Snapshots
+  keep each line's ISIN when the source gives one: a line whose ISIN was there the day before under another
+  label keeps the old label (same security). Descriptions of stapled securities ("… Stapled Secs Cons of
+  1 Sh …") are dropped from names. Outside a review, in a physical ETF file, entries and exits below
+  0.005 % are the fund's sampling (lines bought or sold), not index moves, and are not counted.
+  **Turnover** shown for a composition change is the share of the index that entered or left (½ of the
+  weights in + out); for a rebalance it is the total weight change (½ Σ |differences|), which also contains
+  the day's price moves (often 1–2 % on a broad index).
   A change is only called a **rebalance** when an index review took effect between the two snapshots
   (MSCI: close of the last business day of February, May, August and November; S&P 500, Nasdaq-100,
   STOXX and others: close of the third Friday of March, June, September and December, `reviewBetween`),
