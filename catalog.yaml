@@ -82,6 +82,7 @@ indices:
 
   msci_world_momentum:
     label: MSCI World Momentum
+    rebalance_tracking: changes   # smart beta: alert on significant changes (default for indices: significant entries only)
     etfs: Xtrackers MSCI World Momentum (XDEM), iShares MSCI World Momentum Factor (IWMO)
     sources:
       - type: http

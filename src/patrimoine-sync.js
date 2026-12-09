@@ -477,7 +477,9 @@ export async function runPeriodicJobs(
     const alertList = changes.map((c) => ({
       level: 'warn',
       title: `${c.label}: ${c.kind === 'rebalancement' ? 'rebalance' : 'composition change'}`,
-      text: `${c.entries} added, ${c.exits} removed (turnover ${c.turnoverPct.toFixed(1)}%).`,
+      text: c.tracking === 'entries' && c.bigEntries?.length
+        ? `New: ${c.bigEntries.map((e) => `${e.company} (${e.pct.toFixed(2)}%)`).join(', ')}.`
+        : `${c.entries} added, ${c.exits} removed (turnover ${c.turnoverPct.toFixed(1)}%).`,
     }));
     await notify(defId, alertList, store.read(defId)).catch(() => {});
   };
@@ -512,7 +514,10 @@ export async function runPeriodicJobs(
         for (const c of changes) {
           recordIndexEvent(store.db, {
             key: c.index, label: c.label, kind: 'rebalance', date: c.date || t.date,
-            detail: { entries: c.entries, exits: c.exits, turnoverPct: c.turnoverPct, rebalance: c.kind === 'rebalancement' },
+            detail: {
+              entries: c.entries, exits: c.exits, turnoverPct: c.turnoverPct, rebalance: c.kind === 'rebalancement',
+              tracking: c.tracking || null, bigEntries: (c.bigEntries || []).slice(0, 5),
+            },
           });
         }
         if (afterIndicesRefresh) await afterIndicesRefresh();

@@ -110,6 +110,16 @@ Providers are called once a day per index, not on every view:
   **Turnover** shown for a composition change is the share of the index that entered or left (½ of the
   weights in + out); for a rebalance it is the total weight change (½ Σ |differences|), which also contains
   the day's price moves (often 1–2 % on a broad index).
+  Off-review, more than 8 entries/exits between two close snapshots means the source file is incomplete
+  or was reformatted (e.g. all REITs missing): no event, the file only becomes the next comparison point
+  (stored snapshots of that kind are removed once at startup). Outside a review, an exit and an entry with
+  close names (same, abbreviated or fewer words, e.g. "Shopify Subordinate Voting" / "Shopify") and
+  weights within ×1.5 are a relabel.
+  **What is reported** (alert, notification, list on the index page) depends on the index
+  (`rebalance_tracking` in catalog.yaml, otherwise from the name): broad indices (`entries`, default)
+  only report a company entering at ≥ 0.25 % of the index; smart beta (`changes`: momentum, quality,
+  value, min vol, dividend…) also report a rebalance with turnover ≥ 5 %. Active funds keep their
+  monthly report events. Every change is still stored.
   A change is only called a **rebalance** when an index review took effect between the two snapshots
   (MSCI: close of the last business day of February, May, August and November; S&P 500, Nasdaq-100,
   STOXX and others: close of the third Friday of March, June, September and December, `reviewBetween`),

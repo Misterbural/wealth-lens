@@ -597,16 +597,22 @@ test('opération sur titre hors revue = changement de composition ; résumé et 
     const reb = openRebalances(store, { fetchRawFn });
     const check = async (d) => (await reb.checkAll({ onlyKey: 'msci_world', now: at(d) })).results[0];
     await check('2026-12-07');
-    // Rachat : la cible sort, l'acquéreur grossit.
+    // Rachat : la cible sort, l'acquéreur grossit. Indice large : enregistré, pas signalé.
     holdings = holdings.filter((h) => h.name !== 'TARGET HOLDINGS').map((h) => (h.name === 'ACQUIRER GROUP' ? { ...h, weight: 11 } : h));
+    const quiet = await check('2026-12-08');
+    assert.equal(quiet.status, 'recorded');
+    assert.equal(reb.listWatches().indices.find((w) => w.key === 'msci_world').events.length, 0);
+    // Scission : une société entre à 1 % de l'indice, signalée.
+    holdings = [...holdings, { name: 'SPINCO INC', weight: 1, country: 'United States', sector: 'Industrials' }];
     const r = await check('2026-12-09');
     assert.equal(r.status, 'changed');
+    assert.deepEqual(r.bigEntries.map((e) => e.company), ['Spinco']);
     assert.equal(r.kind, 'changement ponctuel');
     assert.equal(r.review, null);
     const [ev] = reb.listWatches().indices.find((w) => w.key === 'msci_world').events;
     const det = await reb.detail('msci_world', ev.after);
     assert.deepEqual([ev.entries, ev.exits], [det.entries.length, det.exits.length]);
-    assert.deepEqual([ev.entries, ev.exits], [0, 1]);
+    assert.deepEqual([ev.entries, ev.exits], [1, 0]);
     assert.equal(ev.countBefore, det.before.count);
     assert.equal(ev.countAfter, det.after.count);
     assert.ok(Math.abs(ev.turnoverPct - det.turnoverPct) < 1e-6);
@@ -656,4 +662,63 @@ test('hors revue, une vraie sortie reste visible et la rotation est la part entr
   assert.equal(d.kind, 'changement ponctuel');
   assert.ok(Math.abs(d.turnoverPct - 1) < 0.01, String(d.turnoverPct));
   assert.ok(d.weightShiftPct > 2.5);
+});
+
+test('9 décembre : fichier source incomplet (dizaines de sorties hors revue) et libellés réécrits ne font pas d’événement ; nettoyage des relevés suspects', async () => {
+  const store = await openStore(':memory:');
+  const filler = Array.from({ length: 60 }, (_, i) => ({ name: `FILLER ${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))} CORP`, weight: 1.5, country: 'United States', sector: 'Industrials' }));
+  const reits = Array.from({ length: 20 }, (_, i) => ({ name: `REIT ${String.fromCharCode(65 + i)} PROPERTIES`, weight: 0.1, country: 'United States', sector: 'Real Estate' }));
+  const named = [
+    { name: 'Shopify Subordinate Voting', weight: 0.79, country: 'Canada', sector: 'Information Technology' },
+    { name: 'Arm Holdings American Depositary', weight: 0.36, country: 'United Kingdom', sector: 'Information Technology' },
+    { name: "McDonald's", weight: 0.31, country: 'United States', sector: 'Consumer Discretionary' },
+    { name: 'Take-Two Interactive Software', weight: 0.06, country: 'United States', sector: 'Communication' },
+  ];
+  let holdings = [...filler, ...reits, ...named];
+  const fetchRawFn = async () => holdings;
+  try {
+    const reb = openRebalances(store, { fetchRawFn });
+    const check = async (d) => (await reb.checkAll({ onlyKey: 'msci_world', now: at(d) })).results[0];
+    assert.equal((await check('2026-12-04')).status, 'baseline');
+    // Libellés réécrits seulement : rien.
+    holdings = [...filler, ...reits,
+      { name: 'Shopify', weight: 0.86, country: 'Canada', sector: 'Information Technology' },
+      { name: 'Arm Holdings PLC ADR', weight: 0.32, country: 'United Kingdom', sector: 'Information Technology' },
+      { name: 'McDonald S', weight: 0.33, country: 'United States', sector: 'Consumer Discretionary' },
+      { name: 'Take Two Interactive Softwre', weight: 0.06, country: 'United States', sector: 'Communication' },
+    ];
+    const renamed = await check('2026-12-08');
+    assert.equal(renamed.status, 'unchanged', JSON.stringify(renamed));
+    // Les 20 foncières disparaissent du fichier : suspect, pas d'événement.
+    holdings = holdings.filter((h) => h.sector !== 'Real Estate');
+    const r = await check('2026-12-09');
+    assert.equal(r.status, 'suspect', JSON.stringify(r));
+    assert.equal(r.exits, 20);
+    assert.equal(reb.listWatches().indices.find((w) => w.key === 'msci_world').events.length, 0);
+
+    // Relevé suspect enregistré par une version précédente : retiré à l'ouverture.
+    const row = store.db.prepare("SELECT * FROM rebalance_snapshots WHERE index_key = 'msci_world' AND role = 'baseline'").get();
+    store.db.prepare(
+      "INSERT INTO rebalance_snapshots (index_key, date, role, label, index_code, source_label, source_kind, fetched_at, count, constituents) VALUES ('msci_world', '2026-12-09', 'after', ?, ?, ?, ?, ?, ?, ?)",
+    ).run(row.label, row.index_code, row.source_label, row.source_kind, at('2026-12-09').toISOString(), 80, JSON.stringify(holdings.map((h) => [h.name, h.weight])));
+    store.db.prepare("DELETE FROM meta WHERE key = 'rebalances:cleanup:suspect-v1'").run();
+    openRebalances(store, { fetchRawFn });
+    assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM rebalance_snapshots WHERE index_key = 'msci_world' AND role = 'after'").get().n, 0);
+  } finally {
+    store.close();
+  }
+});
+
+test('suivi : smart beta signalé sur changement significatif, indices larges sur entrée significative', async () => {
+  const { trackingMode, isSignificant } = await import('../src/rebalances.js');
+  assert.equal(trackingMode('MSCI World Momentum', null), 'changes');
+  assert.equal(trackingMode('MSCI World', null), 'entries');
+  assert.equal(trackingMode('S&P 500', null), 'entries');
+  assert.equal(loadCatalog().indices.msci_world_momentum?.rebalanceTracking ?? 'changes', 'changes');
+  const review = { kind: 'rebalancement', turnoverPct: 22, bigEntries: [] };
+  assert.equal(isSignificant(review, 'changes'), true);
+  assert.equal(isSignificant(review, 'entries'), false);
+  assert.equal(isSignificant({ kind: 'changement ponctuel', turnoverPct: 0.1, bigEntries: [{ company: 'X', pct: 0.4 }] }, 'entries'), true);
+  assert.equal(isSignificant({ kind: 'rebalancement', turnoverPct: 2, bigEntries: [] }, 'changes'), false);
+  assert.equal(isSignificant({ suspect: true, bigEntries: [{ company: 'X', pct: 1 }] }, 'entries'), false);
 });

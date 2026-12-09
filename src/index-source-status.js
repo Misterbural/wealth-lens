@@ -175,6 +175,17 @@ export function indexEventConditions(db, lang = null, isListed = () => true, tod
           : `Mouvements du gérant depuis le rapport précédent : ${moves}${d.count ? ` (${d.count} lignes)` : ''}. Détail sur la fiche du fonds.`,
       });
     } else {
+      const big = Array.isArray(d.bigEntries) ? d.bigEntries : [];
+      if (d.tracking === 'entries' && big.length) {
+        // Indice large : seule l'entrée d'une société à un poids significatif est signalée.
+        const list = big.map((e) => `${e.company} (${fmtPct(e.pct, en)})`).join(', ');
+        out.push({
+          key: `index:rebalance:${r.index_key}:${r.date}`, kind: 'event', level: 'warn',
+          title: en ? `${r.label}: significant entry` : `${r.label} : entrée significative`,
+          text: en ? `${list}, seen in the download of ${dateText(r.date, en)}.` : `${list}, relevé du ${dateText(r.date, en)}.`,
+        });
+        continue;
+      }
       const what = d.rebalance ? (en ? 'rebalance' : 'rebalancement') : (en ? 'constituent change' : 'changement de composition');
       out.push({
         key: `index:rebalance:${r.index_key}:${r.date}`, kind: 'event', level: 'warn',
