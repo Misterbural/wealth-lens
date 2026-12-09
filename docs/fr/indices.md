@@ -124,6 +124,16 @@ Les fournisseurs sont appelés une fois par jour et par indice, pas à chaque af
   La **rotation** affichée pour un changement de composition est la part de l'indice entrée ou sortie (½ des
   poids entrés + sortis) ; pour un rebalancement, c'est l'écart total des poids (½ Σ |écarts|), qui contient
   aussi l'évolution des cours de la séance (souvent 1 à 2 % sur un indice large).
+  Hors revue, plus de 8 entrées / sorties entre deux relevés rapprochés signifient un fichier source
+  incomplet ou reformaté (toutes les foncières absentes, par exemple) : pas d'événement, le fichier sert
+  seulement de point de comparaison suivant (les relevés de ce type déjà enregistrés sont retirés une fois
+  au démarrage). Hors revue, une sortie et une entrée aux noms voisins (mêmes mots, abrégés ou en moins :
+  « Shopify Subordinate Voting » / « Shopify ») et aux poids proches (×1,5 au plus) sont un changement de libellé.
+  **Ce qui est signalé** (alerte, notification, liste de la fiche de l'indice) dépend de l'indice
+  (`rebalance_tracking` dans catalog.yaml, sinon d'après son nom) : les indices larges (`entries`, par défaut)
+  ne signalent que l'entrée d'une société à 0,25 % de l'indice ou plus ; le smart beta (`changes` : momentum,
+  quality, value, min vol, dividende…) signale aussi un rebalancement dont la rotation atteint 5 %. Les
+  fonds actifs gardent leurs événements de rapport mensuel. Tous les changements restent enregistrés.
   Un changement n'est appelé **rebalancement** que si une revue de l'indice a pris effet entre les deux
   relevés (MSCI : clôture du dernier jour ouvré de février, mai, août et novembre ; S&P 500, Nasdaq-100,
   STOXX et autres : clôture du troisième vendredi de mars, juin, septembre et décembre, `reviewBetween`),

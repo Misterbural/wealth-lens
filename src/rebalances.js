@@ -46,7 +46,7 @@ import { companyName } from './company-name.js';
 import { loadCatalog } from './catalog.js';
 import { buildReference, computeBreakdown } from './portfolio.js';
 import { loadSnapshot } from './reference.js';
-import { cleanHoldings } from './normalize.js';
+import { cleanHoldings, looseTokensMatch, nameTokens } from './normalize.js';
 import { describeSource, fetchRaw, PROJECT_ROOT } from './sources.js';
 import { recordSourceStatus } from './index-source-status.js';
 
@@ -55,6 +55,10 @@ export const HISTORY_DIR = process.env.PORTFOLIO_INDEX_HISTORY || path.join(PROJ
 const DAILY_TURNOVER_THRESHOLD = 5; // % : au-delà, les poids ont été revus (pas seulement les cours)
 const NEGLIGIBLE_PCT = 0.001; // % : ligne ignorée en dessous (reliquat d'une radiation, droits, arrondis)
 const RENAME_TOLERANCE = 0.05; // écart relatif de poids d'une sortie et d'une entrée appariées (changement de nom ; le cours bouge d'un jour à l'autre)
+const RENAME_NAME_MAX_RATIO = 1.5; // poids d'une sortie et d'une entrée de noms voisins (« Shopify Subordinate Voting » / « Shopify ») : au plus ×1,5
+const MAX_OFF_REVIEW_MOVES = 8;
+const SIGNIFICANT_ENTRY_PCT = 0.25; // % : entrée d'une société signalée (indices larges : seul mouvement signalé)
+const SIGNIFICANT_TURNOVER_PCT = 5; // % : rotation d'un changement signalé (smart beta) // hors revue, au-delà : fichier source incomplet ou reformaté, pas un mouvement de l'indice
 const ETF_MIN_MOVE_PCT = 0.005; // % : hors revue, une entrée / sortie plus petite dans un ETF physique est un achat / une vente de l'échantillon, pas un mouvement de l'indice
 const REVIEW_LAG_DAYS = 2; // jours de décalage possibles entre la clôture d'une revue et le fichier de l'ETF
 const RECENT_DAYS = 18; // âge maximal pour considérer deux relevés consécutifs (quotidien ou bimensuel 1er/15)
@@ -339,6 +343,25 @@ export function splitMoves(rows, { pairRenames = false, minMovePct = 0 } = {}) {
         renamed.push({ from: out, to: best.inn });
       }
     }
+    // Libellé réécrit (« Shopify Subordinate Voting » → « Shopify », « Arm Holdings American
+    // Depositary » → « Arm Holdings PLC ADR », « Take-Two Interactive Software » → « … Softwre ») :
+    // noms voisins (mots identiques, abrégés ou en moins) et poids comparables.
+    for (const out of exits) {
+      if (renamed.some((p) => p.from === out)) continue;
+      const outTokens = nameTokens(out.company);
+      let best = null;
+      for (const inn of entries) {
+        if (used.has(inn)) continue;
+        const ratio = Math.max(inn.afterPct, out.beforePct) / Math.max(Math.min(inn.afterPct, out.beforePct), 1e-9);
+        if (ratio > RENAME_NAME_MAX_RATIO) continue;
+        const score = looseTokensMatch(outTokens, nameTokens(inn.company));
+        if (score && (!best || score > best.score || (score === best.score && ratio < best.ratio))) best = { inn, score, ratio };
+      }
+      if (best) {
+        used.add(best.inn);
+        renamed.push({ from: out, to: best.inn });
+      }
+    }
     const paired = new Set(renamed.flatMap((p) => [p.from, p.to]));
     entries = entries.filter((r) => !paired.has(r));
     exits = exits.filter((r) => !paired.has(r));
@@ -413,6 +436,8 @@ export function quickDiff(before, after, options = {}) {
   const exitsPct = exits.reduce((s, r) => s + r.beforePct, 0);
   const change = classifyChange(before, after, { moves, weightShiftPct });
   return {
+    suspect: isSuspect(before, after, review, moves),
+    bigEntries: entries.filter((r) => r.afterPct >= SIGNIFICANT_ENTRY_PCT).map((r) => ({ company: companyName(r.company), pct: r.afterPct })),
     entries: entries.length,
     exits: exits.length,
     renamed: renamed.length,
@@ -428,12 +453,44 @@ export function quickDiff(before, after, options = {}) {
 }
 
 /**
+ * Hors revue d'indice, entre deux relevés rapprochés, un indice ne perd ni ne gagne des
+ * dizaines de sociétés d'un coup : une opération sur titre en touche une à trois. Au-delà
+ * de MAX_OFF_REVIEW_MOVES, le fichier source est incomplet ou a changé de format (lignes
+ * immobilières absentes, libellés réécrits) : ce n'est pas un changement de l'indice.
+ */
+export function isSuspect(before, after, review, moves) {
+  return !review && daysBetween(before.date, after.date) <= RECENT_DAYS && moves > MAX_OFF_REVIEW_MOVES;
+}
+
+/**
+ * Suivi d'un indice : « changes » (smart beta : World Momentum, Quality…, changement
+ * significatif détaillé) ou « entries » (indices larges : seule l'entrée d'une société
+ * à un poids significatif est signalée ; les fonds actifs ont leurs rapports mensuels).
+ * Le catalogue le précise (rebalance_tracking) ; sinon, d'après le nom de l'indice.
+ */
+export function trackingMode(label = '', catalogMode = null) {
+  if (catalogMode === 'changes' || catalogMode === 'entries') return catalogMode;
+  return /momentum|quality|value|min(imum)?\s*vol|low\s*vol|dividend|high\s*div|factor|equal\s*weight|multi[-\s]?factor|esg|sri|climate|paris/i.test(String(label))
+    ? 'changes'
+    : 'entries';
+}
+
+/** Changement à signaler selon le suivi de l'indice (voir trackingMode). */
+export function isSignificant(diff, mode = 'entries') {
+  if (!diff || diff.suspect) return false;
+  const bigEntry = (diff.bigEntries || []).length > 0;
+  if (mode === 'changes') return bigEntry || (diff.kind === 'rebalancement' && diff.turnoverPct >= SIGNIFICANT_TURNOVER_PCT);
+  return bigEntry;
+}
+
+/**
  * L'indice a-t-il changé entre deux relevés ?
  * - `consecutive` : relevés espacés d'au plus RECENT_DAYS (quotidien ou bimensuel).
  * - `isEtf` : ignore le micro-bruit d'échantillonnage d'un ETF physique (≤ 2 micro-lignes totalisant < 0,08 %).
  */
 export function hasChanged(diff, consecutive, { isEtf = false } = {}) {
   const moves = diff.entries + diff.exits;
+  if (diff.suspect) return false;
   if (consecutive && (diff.weightShiftPct ?? diff.turnoverPct) >= DAILY_TURNOVER_THRESHOLD) return true;
   if (moves <= 0) return false;
   if (isEtf && moves <= ETF_DUST_MAX_MOVES && (diff.entriesPct + diff.exitsPct) < ETF_DUST_MAX_PCT) return false;
@@ -550,6 +607,7 @@ export async function rebalanceDetail(before, rawAfter, references = []) {
     minor: minor.map((r) => ({ company: r.company, beforePct: r.beforePct, afterPct: r.afterPct })),
     kind,
     review,
+    suspect: isSuspect(before, after, review, entries.length + exits.length),
     entries,
     exits,
     renamed: renamed.map((p) => ({ from: p.from.company, to: p.to.company, beforePct: p.from.beforePct, afterPct: p.to.afterPct })),
@@ -661,6 +719,10 @@ export async function checkIndex(entry, { dir = HISTORY_DIR, cacheDir = null, no
   const consecutive = daysBetween(previous.date, current.date) <= RECENT_DAYS;
   const diff = quickDiff(previous, current);
   const isEtf = _specType !== 'msci';
+  if (diff.suspect) {
+    saveCache();
+    return { ...base, status: 'suspect', previous: previous.date, entries: diff.entries, exits: diff.exits };
+  }
   if (!hasChanged(diff, consecutive, { isEtf })) {
     saveCache();
     return { ...base, status: 'unchanged', previous: previous.date, turnoverPct: diff.turnoverPct };
@@ -894,7 +956,32 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
         constituents: JSON.parse(r.constituents || '[]'),
       }));
 
-  const eventsFromSnaps = eventsFromSnapshots;
+  const modeOf = (w) => trackingMode(w?.label, (loadCatalogFn().indices || {})[w?.key]?.rebalanceTracking);
+  // Seuls les changements à signaler sont listés (indices larges : entrée significative ;
+  // smart beta : changement significatif). Les relevés restent enregistrés.
+  const eventsFromSnaps = (snaps, w) => {
+    const mode = modeOf(w);
+    return eventsFromSnapshots(snaps).filter((e) => isSignificant(e, mode)).map((e) => ({ ...e, tracking: mode }));
+  };
+
+  // Nettoyage (une fois) : relevés « après » enregistrés sur un fichier source incomplet ou
+  // reformaté (des dizaines de sorties hors revue, voir isSuspect). Ils fausseraient aussi la
+  // comparaison suivante : retirés, l'« avant » redevient le relevé précédent.
+  if (!db.prepare('SELECT 1 FROM meta WHERE key = ?').get('rebalances:cleanup:suspect-v1')) {
+    const del = db.prepare("DELETE FROM rebalance_snapshots WHERE index_key = ? AND date = ? AND role = 'after'");
+    for (const { key } of db.prepare('SELECT DISTINCT index_key AS key FROM rebalance_snapshots').all()) {
+      const kept = [];
+      for (const snap of loadSnaps(key)) {
+        const prev = kept.at(-1);
+        if (snap.role === 'after' && prev && quickDiff(prev, snap).suspect) {
+          del.run(key, snap.date);
+          continue;
+        }
+        kept.push(snap);
+      }
+    }
+    db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('rebalances:cleanup:suspect-v1', new Date().toISOString());
+  }
 
   const getWatches = () =>
     db.prepare('SELECT key, label, index_code, etfs, source_url, source_label, sort, created_at FROM rebalance_watches ORDER BY sort ASC, created_at ASC').all();
@@ -1004,6 +1091,12 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
     const consecutive = daysBetween(previous.date, current.date) <= RECENT_DAYS;
     const diff = quickDiff(previous, current);
     const isEtf = spec.type !== 'msci';
+    if (diff.suspect) {
+      // Fichier incomplet ou reformaté : pas d'événement ; il sert de point de comparaison
+      // au relevé suivant (sinon chaque jour reverrait les mêmes écarts).
+      if (!dryRun) saveDailyCache(current);
+      return { ...base, status: 'suspect', previous: previous.date, entries: diff.entries, exits: diff.exits };
+    }
     if (!hasChanged(diff, consecutive, { isEtf })) {
       if (!dryRun) saveDailyCache(current);
       return { ...base, status: 'unchanged', previous: previous.date, turnoverPct: diff.turnoverPct };
@@ -1014,7 +1107,11 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
       saveSnap({ ...current, role: 'after' });
       saveDailyCache(current);
     }
-    return { ...base, status: 'changed', previous: previous.date, previousRole: previous === cached ? 'before' : previous.role, ...diff };
+    // Enregistré dans tous les cas ; signalé (status « changed » : alerte, notification) seulement
+    // s'il est significatif pour le suivi de cet indice.
+    const tracking = modeOf(w);
+    const status = isSignificant(diff, tracking) ? 'changed' : 'recorded';
+    return { ...base, status, tracking, previous: previous.date, previousRole: previous === cached ? 'before' : previous.role, ...diff };
   }
 
   // Rebalance tracking is automatic for every index downloaded by the daily refresh
@@ -1064,7 +1161,8 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
             sourceKind: sourceKindOf(primary),
             since: snaps[0]?.date || null,
             latest: latestSnap ? { date: latestSnap.date, count: latestSnap.count, sourceLabel: latestSnap.source_label || null, fetchedAt: latestSnap.fetched_at || null } : null,
-            events: eventsFromSnaps(snaps),
+            tracking: modeOf(w),
+            events: eventsFromSnaps(snaps, w),
           };
         }),
         availableCatalog: catalogWatchOptions().filter((c) => !watchedSet.has(c.key)),
@@ -1155,7 +1253,7 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
       const w = db.prepare('SELECT key, label FROM rebalance_watches WHERE key = ?').get(String(key || ''));
       if (!w) throw new Error(`Index not watched: ${key || '(none)'}`);
       const snaps = loadSnaps(w.key);
-      const events = eventsFromSnaps(snaps);
+      const events = eventsFromSnaps(snaps, w);
       const ev = (afterDate && events.find((e) => e.after === afterDate)) || events[0];
       if (!ev) throw new Error(`No rebalance event recorded yet for ${w.label}.`);
       const afterSnap = snaps.find((s) => s.date === ev.after && s.role === 'after');

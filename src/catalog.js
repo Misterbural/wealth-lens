@@ -20,6 +20,9 @@ export function loadCatalog(file = CATALOG_PATH) {
       etfs: value.etfs || '',
       sources: value.sources || [],
       watchRebalances: value.watch_rebalances === true,
+      // Rebalance alerts: `changes` (smart beta: significant changes, detail) or `entries`
+      // (broad indices, default: only a company entering with a significant weight).
+      rebalanceTracking: value.rebalance_tracking === 'changes' ? 'changes' : value.rebalance_tracking === 'entries' ? 'entries' : null,
       // Shown in the default index list unless `default: false` (still resolvable by key).
       isDefault: value.default !== false,
     };
