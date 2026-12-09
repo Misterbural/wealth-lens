@@ -77,6 +77,8 @@ export function nameTokens(name) {
     .replace(/\s(STAPLED|PAIRED)\b.*$/, ' ')
     // « MCDONALD'S » (MSCI) / « MCDONALDS » (iShares), « LOWE'S » / « LOWES ».
     .replace(/([A-Z])['’`]S\b/g, '$1S')
+    // Apostrophe perdue par l'émetteur : « MCDONALD S » est « MCDONALD'S » (seulement en fin de nom).
+    .replace(/([A-Z]{3,}) S\s*$/, '$1S')
     .replace(/[()]/g, ' ')
     .replace(/[^A-Z0-9]+/g, ' ');
   const tokens = text
