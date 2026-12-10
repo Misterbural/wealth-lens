@@ -112,7 +112,10 @@ Providers are called once a day per index, not on every view:
   the day's price moves (often 1–2 % on a broad index).
   Off-review, more than 8 entries/exits between two close snapshots means the source file is incomplete
   or was reformatted (e.g. all REITs missing): no event, the file only becomes the next comparison point
-  (stored snapshots of that kind are removed once at startup). Outside a review, an exit and an entry with
+  (stored snapshots of that kind are removed once at startup).
+  Such a download does not replace the stored composition either (look-through, index pages), and the
+  next download is still compared with the last good one; after 3 suspect downloads in a row the new
+  composition is accepted as a new starting point, without an event. Outside a review, an exit and an entry with
   close names (same, abbreviated or fewer words, e.g. "Shopify Subordinate Voting" / "Shopify") and
   weights within ×1.5 are a relabel.
   **What is reported** (alert, notification, list on the index page) depends on the index

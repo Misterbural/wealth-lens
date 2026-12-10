@@ -57,6 +57,7 @@ const NEGLIGIBLE_PCT = 0.001; // % : ligne ignorée en dessous (reliquat d'une r
 const RENAME_TOLERANCE = 0.05; // écart relatif de poids d'une sortie et d'une entrée appariées (changement de nom ; le cours bouge d'un jour à l'autre)
 const RENAME_NAME_MAX_RATIO = 1.5; // poids d'une sortie et d'une entrée de noms voisins (« Shopify Subordinate Voting » / « Shopify ») : au plus ×1,5
 const MAX_OFF_REVIEW_MOVES = 8;
+const SUSPECT_REBASELINE_DAYS = 3; // téléchargements suspects de suite avant d'accepter la nouvelle composition
 const SIGNIFICANT_ENTRY_PCT = 0.25; // % : entrée d'une société signalée (indices larges : seul mouvement signalé)
 const SIGNIFICANT_TURNOVER_PCT = 5; // % : rotation d'un changement signalé (smart beta) // hors revue, au-delà : fichier source incomplet ou reformaté, pas un mouvement de l'indice
 const ETF_MIN_MOVE_PCT = 0.005; // % : hors revue, une entrée / sortie plus petite dans un ETF physique est un achat / une vente de l'échantillon, pas un mouvement de l'indice
@@ -1091,12 +1092,26 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
     const consecutive = daysBetween(previous.date, current.date) <= RECENT_DAYS;
     const diff = quickDiff(previous, current);
     const isEtf = spec.type !== 'msci';
+    const suspectKey = `rebalances:suspect:${w.key}`;
     if (diff.suspect) {
-      // Fichier incomplet ou reformaté : pas d'événement ; il sert de point de comparaison
-      // au relevé suivant (sinon chaque jour reverrait les mêmes écarts).
-      if (!dryRun) saveDailyCache(current);
+      // Fichier incomplet ou reformaté (le 9 décembre 2026, fichiers Xtrackers sans la plupart
+      // des foncières) : pas d'événement, et le relevé précédent reste la référence, pour que
+      // le bon fichier du lendemain ne soit pas lui-même pris pour un écart. Si l'écart persiste
+      // SUSPECT_REBASELINE_DAYS téléchargements de suite, la source a vraiment changé : nouveau
+      // point de départ, sans événement.
+      const streak = Number(db.prepare('SELECT value FROM meta WHERE key = ?').get(suspectKey)?.value || 0) + 1;
+      if (streak >= SUSPECT_REBASELINE_DAYS) {
+        if (!dryRun) {
+          saveSnap({ ...current, role: 'baseline' });
+          saveDailyCache(current);
+          db.prepare('DELETE FROM meta WHERE key = ?').run(suspectKey);
+        }
+        return { ...base, status: 'rebaselined', previous: previous.date, previousSource: previous.source_label };
+      }
+      if (!dryRun) db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(suspectKey, String(streak));
       return { ...base, status: 'suspect', previous: previous.date, entries: diff.entries, exits: diff.exits };
     }
+    if (!dryRun) db.prepare('DELETE FROM meta WHERE key = ?').run(suspectKey);
     if (!hasChanged(diff, consecutive, { isEtf })) {
       if (!dryRun) saveDailyCache(current);
       return { ...base, status: 'unchanged', previous: previous.date, turnoverPct: diff.turnoverPct };
