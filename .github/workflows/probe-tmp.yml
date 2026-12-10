@@ -1,0 +1,14 @@
+# Sonde temporaire demandée par Eliott (2026-12-10) : à supprimer avant toute fusion.
+name: probe-tmp
+on:
+  push:
+    branches: [claude/project-thread-zxlu1y]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node .github/probe/probe.mjs
