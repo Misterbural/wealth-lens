@@ -11,4 +11,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: node .github/probe/probe.mjs
+      - run: node src/cli.js reference || true
+      - run: node .github/probe/probe2.mjs ../..
+      - run: git fetch --depth=50 origin main && git worktree add /tmp/old 42095b1 && cp -r node_modules /tmp/old/ && mkdir -p /tmp/old/data && cp -r data/. /tmp/old/data/ && node .github/probe/probe2.mjs /tmp/old
