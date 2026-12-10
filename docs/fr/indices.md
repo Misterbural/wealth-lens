@@ -127,7 +127,10 @@ Les fournisseurs sont appelés une fois par jour et par indice, pas à chaque af
   Hors revue, plus de 8 entrées / sorties entre deux relevés rapprochés signifient un fichier source
   incomplet ou reformaté (toutes les foncières absentes, par exemple) : pas d'événement, le fichier sert
   seulement de point de comparaison suivant (les relevés de ce type déjà enregistrés sont retirés une fois
-  au démarrage). Hors revue, une sortie et une entrée aux noms voisins (mêmes mots, abrégés ou en moins :
+  au démarrage).
+  Un tel téléchargement ne remplace pas non plus la composition enregistrée (transparence, fiches des
+  indices), et le suivant est encore comparé au dernier bon relevé ; après 3 téléchargements suspects de
+  suite, la nouvelle composition est acceptée comme nouveau point de départ, sans événement. Hors revue, une sortie et une entrée aux noms voisins (mêmes mots, abrégés ou en moins :
   « Shopify Subordinate Voting » / « Shopify ») et aux poids proches (×1,5 au plus) sont un changement de libellé.
   **Ce qui est signalé** (alerte, notification, liste de la fiche de l'indice) dépend de l'indice
   (`rebalance_tracking` dans catalog.yaml, sinon d'après son nom) : les indices larges (`entries`, par défaut)
