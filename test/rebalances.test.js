@@ -695,6 +695,18 @@ test('9 décembre : fichier source incomplet (dizaines de sorties hors revue) et
     assert.equal(r.status, 'suspect', JSON.stringify(r));
     assert.equal(r.exits, 20);
     assert.equal(reb.listWatches().indices.find((w) => w.key === 'msci_world').events.length, 0);
+    // Le lendemain, le fichier redevient complet : comparé au dernier bon relevé, rien.
+    const full = holdings.concat(reits);
+    holdings = full;
+    assert.equal((await check('2026-12-10')).status, 'unchanged');
+    // Écart persistant 3 téléchargements de suite : nouvelle composition acceptée, sans événement.
+    holdings = full.filter((h) => h.sector !== 'Real Estate');
+    assert.equal((await check('2026-12-11')).status, 'suspect');
+    assert.equal((await check('2026-12-14')).status, 'suspect');
+    assert.equal((await check('2026-12-15')).status, 'rebaselined');
+    assert.equal((await check('2026-12-16')).status, 'unchanged');
+    assert.equal(reb.listWatches().indices.find((w) => w.key === 'msci_world').events.length, 0);
+    holdings = full.filter((h) => h.sector !== 'Real Estate');
 
     // Relevé suspect enregistré par une version précédente : retiré à l'ouverture.
     const row = store.db.prepare("SELECT * FROM rebalance_snapshots WHERE index_key = 'msci_world' AND role = 'baseline'").get();

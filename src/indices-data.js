@@ -846,16 +846,21 @@ export function openIndicesData(
         first = false;
         try {
           const live = await fetchLiveForEntry(entry, { force: true });
-          const composition = buildComposition(entry.key, entry.label, live.holdings, {
-            exact: live.exact,
-            estimated: live.estimated,
-            rawRows: live.stats?.rowsKept ?? live.holdings.length,
-            dataDir,
-          });
-          writeCacheRow(entry.key, { ...live, count: composition?.count ?? live.holdings.length }, composition);
           // Active funds come from monthly reports: their changes are the manager's moves, shown on
           // their own page, not index rebalances.
           const check = entry.kind === 'active' || live.estimated ? null : reb.checkFetched(entry, live, { now });
+          // A download that loses or gains dozens of companies outside an index review is an
+          // incomplete or reformatted file (see rebalances.js isSuspect): the stored composition
+          // (look-through, index pages) keeps the previous download.
+          if (check?.status !== 'suspect') {
+            const composition = buildComposition(entry.key, entry.label, live.holdings, {
+              exact: live.exact,
+              estimated: live.estimated,
+              rawRows: live.stats?.rowsKept ?? live.holdings.length,
+              dataDir,
+            });
+            writeCacheRow(entry.key, { ...live, count: composition?.count ?? live.holdings.length }, composition);
+          }
           results.push(check || { index: entry.key, label: entry.label, status: 'stored', count: live.holdings.length, sourceLabel: live.sourceLabel });
         } catch (e) {
           results.push({ index: entry.key, label: entry.label, status: 'error', error: e.message });
