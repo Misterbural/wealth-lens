@@ -46,7 +46,7 @@ import { companyName } from './company-name.js';
 import { loadCatalog } from './catalog.js';
 import { buildReference, computeBreakdown } from './portfolio.js';
 import { loadSnapshot } from './reference.js';
-import { cleanHoldings, looseTokensMatch, nameTokens } from './normalize.js';
+import { cleanHoldings, companyKey, looseTokensMatch, nameTokens } from './normalize.js';
 import { describeSource, fetchRaw, PROJECT_ROOT } from './sources.js';
 import { recordSourceStatus } from './index-source-status.js';
 
@@ -319,7 +319,7 @@ const significant = (snapshot) => (snapshot?.constituents || []).filter(([, w]) 
  * libellé ou identifiant (changement de nom, nouvelle ligne d'ISIN) : elles sont
  * appariées et ne comptent pas comme mouvements. rows : [{ company, beforePct, afterPct }].
  */
-export function splitMoves(rows, { pairRenames = false, minMovePct = 0 } = {}) {
+export function splitMoves(rows, { pairRenames = false, minMovePct = 0, isFlicker = null } = {}) {
   let entries = rows.filter((r) => r.afterPct > 0 && !(r.beforePct > 0)).sort((x, y) => y.afterPct - x.afterPct);
   let exits = rows.filter((r) => r.beforePct > 0 && !(r.afterPct > 0)).sort((x, y) => y.beforePct - x.beforePct);
   const renamed = [];
@@ -329,6 +329,13 @@ export function splitMoves(rows, { pairRenames = false, minMovePct = 0 } = {}) {
     minor.push(...entries.filter((r) => r.afterPct < minMovePct), ...exits.filter((r) => r.beforePct < minMovePct));
     entries = entries.filter((r) => r.afterPct >= minMovePct);
     exits = exits.filter((r) => r.beforePct >= minMovePct);
+  }
+  // Ligne absente d'un seul fichier (sortie puis retour, ou apparition d'un jour) : voir flickerTest.
+  const returned = [];
+  if (isFlicker) {
+    returned.push(...entries.filter((r) => isFlicker(r, 'entry')), ...exits.filter((r) => isFlicker(r, 'exit')));
+    entries = entries.filter((r) => !isFlicker(r, 'entry'));
+    exits = exits.filter((r) => !isFlicker(r, 'exit'));
   }
   if (pairRenames && entries.length && exits.length) {
     const used = new Set();
@@ -368,7 +375,41 @@ export function splitMoves(rows, { pairRenames = false, minMovePct = 0 } = {}) {
     exits = exits.filter((r) => !paired.has(r));
   }
   const kept = rows.filter((r) => r.beforePct > 0 && r.afterPct > 0);
-  return { entries, exits, kept, renamed, minor };
+  return { entries, exits, kept, renamed, minor, returned };
+}
+
+/**
+ * Lignes « clignotantes » : une société absente d'un seul fichier de l'émetteur (le 9 décembre
+ * 2026, des foncières manquaient dans les fichiers Xtrackers et sont revenues le 10) n'est ni
+ * sortie ni entrée. Avec le relevé précédant l'« avant » (prior) et celui suivant l'« après »
+ * (next), hors revue d'indice et à moins de RECENT_DAYS jours :
+ *   - une entrée déjà présente dans prior est un retour, une entrée absente de next un passage ;
+ *   - une sortie absente de prior était un passage, une sortie présente dans next revient.
+ * Renvoie (row, 'entry' | 'exit') → booléen, ou null sans voisin exploitable.
+ */
+export function flickerTest(before, after, { prior = null, next = null, reference } = {}) {
+  const family = reviewFamily(after);
+  const usable = (from, to, other) =>
+    other?.constituents?.length && !sourceChanged(other, after) && daysBetween(from, to) <= RECENT_DAYS && !reviewBetween(from, to, family);
+  const usePrior = usable(prior?.date, after.date, prior) && prior.date < before.date;
+  const useNext = usable(before.date, next?.date, next) && next.date > after.date;
+  if (!usePrior && !useNext) return null;
+  const opts = reference === undefined ? {} : { reference };
+  // Sociétés présentes dans `snap`, d'après sa comparaison avec `other` (même regroupement).
+  const presence = (a, b, side) => {
+    const set = new Set();
+    for (const r of companyRows(a, b, opts)) if ((side === 'a' ? r.beforePct : r.afterPct) > 0) set.add(companyKey(r.company));
+    return set;
+  };
+  const priorVsAfter = usePrior ? presence(prior, after, 'a') : null;
+  const priorVsBefore = usePrior ? presence(prior, before, 'a') : null;
+  const nextVsBefore = useNext ? presence(before, next, 'b') : null;
+  const nextVsAfter = useNext ? presence(after, next, 'b') : null;
+  return (row, side) => {
+    const k = companyKey(row.company);
+    if (side === 'entry') return Boolean((priorVsAfter && priorVsAfter.has(k)) || (nextVsAfter && !nextVsAfter.has(k)));
+    return Boolean((priorVsBefore && !priorVsBefore.has(k)) || (nextVsBefore && nextVsBefore.has(k)));
+  };
 }
 
 /**
@@ -428,9 +469,11 @@ export function companyRows(before, rawAfter, { reference = sharedReference() } 
 
 /** Comparaison de deux relevés (mêmes chiffres que la page de détail). */
 export function quickDiff(before, after, options = {}) {
-  const rows = companyRows(before, after, options);
+  const { prior = null, next = null, ...rowOptions } = options;
+  const rows = companyRows(before, after, rowOptions);
   const review = reviewBetween(before.date, after.date, reviewFamily(after));
-  const { entries, exits, renamed, minor } = splitMoves(rows, moveOptions(before, after, review));
+  const isFlicker = prior || next ? flickerTest(before, after, { prior, next, ...rowOptions }) : null;
+  const { entries, exits, renamed, minor, returned } = splitMoves(rows, { ...moveOptions(before, after, review), isFlicker });
   const weightShiftPct = rows.reduce((s, r) => s + Math.abs(r.afterPct - r.beforePct), 0) / 2;
   const moves = entries.length + exits.length;
   const entriesPct = entries.reduce((s, r) => s + r.afterPct, 0);
@@ -443,6 +486,7 @@ export function quickDiff(before, after, options = {}) {
     exits: exits.length,
     renamed: renamed.length,
     minor: minor.length,
+    returned: returned.length,
     entriesPct,
     exitsPct,
     turnoverPct: rotationOf(change.kind, entriesPct, exitsPct, weightShiftPct),
@@ -523,11 +567,11 @@ const checksum = (snap) => {
   for (const [n, w] of snap.constituents || []) h = (h * 31 + String(n).length * 7 + Math.round(Number(w) * 1e6)) % 2_147_483_647;
   return `${snap.constituents?.length || 0}:${h}`;
 };
-function memoDiff(before, after) {
-  const key = [after.index, after.label, before.date, after.date, checksum(before), checksum(after)].join('|');
+function memoDiff(before, after, { prior = null, next = null } = {}) {
+  const key = [after.index, after.label, before.date, after.date, checksum(before), checksum(after), prior ? `${prior.date}:${checksum(prior)}` : '', next ? `${next.date}:${checksum(next)}` : ''].join('|');
   if (!diffMemo.has(key)) {
     if (diffMemo.size > 500) diffMemo.clear();
-    diffMemo.set(key, quickDiff(before, after));
+    diffMemo.set(key, quickDiff(before, after, { prior, next }));
   }
   return diffMemo.get(key);
 }
@@ -537,7 +581,7 @@ export function eventsFromSnapshots(snaps) {
   snaps.forEach((s, i) => {
     if (s.role !== 'after' || i === 0) return;
     const before = snaps[i - 1];
-    const diff = memoDiff(before, s);
+    const diff = memoDiff(before, s, { prior: snaps[i - 2] || null, next: snaps[i + 1] || null });
     const consecutive = daysBetween(before.date, s.date) <= RECENT_DAYS;
     if (!hasChanged(diff, consecutive, { isEtf: isEtfSnapshot(s) })) return;
     events.push({ before: before.date, after: s.date, beforeRole: before.role, ...diff });
@@ -577,7 +621,7 @@ const asEntry = (key, label, snapshot) => ({
  * entrées, sorties, variations de poids, répartition par pays et par secteur avant / après.
  * Tous les poids en % de l'indice ; diffPct = après − avant.
  */
-export async function rebalanceDetail(before, rawAfter, references = []) {
+export async function rebalanceDetail(before, rawAfter, references = [], { prior = null, next = null } = {}) {
   const after = alignNamesByIsin(before, rawAfter);
   const label = after.label || after.index;
   const cmp = await compareIndices(asEntry('after', `${label} (après)`, after), asEntry('before', `${label} (avant)`, before), references);
@@ -591,7 +635,8 @@ export async function rebalanceDetail(before, rawAfter, references = []) {
   }));
   const sum = (list, f) => list.reduce((s, x) => s + x[f], 0);
   const review = reviewBetween(before.date, after.date, reviewFamily(after));
-  const { entries, exits, kept, renamed, minor } = splitMoves(rows, moveOptions(before, after, review));
+  const isFlicker = prior || next ? flickerTest(before, after, { prior, next }) : null;
+  const { entries, exits, kept, renamed, minor, returned } = splitMoves(rows, { ...moveOptions(before, after, review), isFlicker });
   const weightShiftPct = sum(rows.map((r) => ({ v: Math.abs(r.diffPct) })), 'v') / 2;
   const { kind } = classifyChange(before, after, { moves: entries.length + exits.length, weightShiftPct });
   const top = (f) => [...rows].filter((r) => r[f] > 0).sort((x, y) => y[f] - x[f]).slice(0, 10);
@@ -606,6 +651,7 @@ export async function rebalanceDetail(before, rawAfter, references = []) {
     turnoverPct: rotationOf(kind, sum(entries, 'afterPct'), sum(exits, 'beforePct'), weightShiftPct),
     weightShiftPct,
     minor: minor.map((r) => ({ company: r.company, beforePct: r.beforePct, afterPct: r.afterPct })),
+    returned: returned.map((r) => ({ company: r.company, beforePct: r.beforePct, afterPct: r.afterPct })),
     kind,
     review,
     suspect: isSuspect(before, after, review, entries.length + exits.length),
@@ -1090,7 +1136,9 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
     }
 
     const consecutive = daysBetween(previous.date, current.date) <= RECENT_DAYS;
-    const diff = quickDiff(previous, current);
+    // Relevé précédant l'« avant » : pour reconnaître une ligne qui revient (voir flickerTest).
+    const prior = previous === cached ? last : snaps.at(-2) || null;
+    const diff = quickDiff(previous, current, { prior });
     const isEtf = spec.type !== 'msci';
     const suspectKey = `rebalances:suspect:${w.key}`;
     if (diff.suspect) {
@@ -1113,8 +1161,16 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
     }
     if (!dryRun) db.prepare('DELETE FROM meta WHERE key = ?').run(suspectKey);
     if (!hasChanged(diff, consecutive, { isEtf })) {
-      if (!dryRun) saveDailyCache(current);
-      return { ...base, status: 'unchanged', previous: previous.date, turnoverPct: diff.turnoverPct };
+      if (!dryRun) {
+        // Des lignes absentes du relevé précédent sont revenues : ce relevé est gardé, pour que
+        // l'écart du relevé précédent soit lui aussi reconnu comme passager (voir flickerTest).
+        if (diff.returned > 0) {
+          if (previous === cached) saveSnap({ ...cached, role: 'before' });
+          saveSnap({ ...current, role: 'after' });
+        }
+        saveDailyCache(current);
+      }
+      return { ...base, status: 'unchanged', previous: previous.date, turnoverPct: diff.turnoverPct, returned: diff.returned };
     }
 
     if (!dryRun) {
@@ -1275,7 +1331,7 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
       const idx = snaps.indexOf(afterSnap);
       const beforeSnap = idx > 0 ? snaps[idx - 1] : null;
       if (!beforeSnap || !afterSnap) throw new Error(`Snapshot pair missing for ${w.label}.`);
-      return rebalanceDetail(beforeSnap, afterSnap);
+      return rebalanceDetail(beforeSnap, afterSnap, [], { prior: idx > 1 ? snaps[idx - 2] : null, next: snaps[idx + 1] || null });
     },
     async checkAll({ dryRun = false, now = new Date(), onlyKey = null } = {}) {
       const watches = getWatches().filter((w) => !onlyKey || w.key === onlyKey);

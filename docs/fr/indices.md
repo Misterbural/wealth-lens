@@ -130,7 +130,11 @@ Les fournisseurs sont appelés une fois par jour et par indice, pas à chaque af
   au démarrage).
   Un tel téléchargement ne remplace pas non plus la composition enregistrée (transparence, fiches des
   indices), et le suivant est encore comparé au dernier bon relevé ; après 3 téléchargements suspects de
-  suite, la nouvelle composition est acceptée comme nouveau point de départ, sans événement. Hors revue, une sortie et une entrée aux noms voisins (mêmes mots, abrégés ou en moins :
+  suite, la nouvelle composition est acceptée comme nouveau point de départ, sans événement.
+  Une société absente d'un seul fichier et revenue au suivant (9 → 10 décembre 2026 : Welltower, Simon
+  Property, Segro dans le MSCI World Momentum) n'est ni sortie ni entrée : chaque changement est aussi
+  vérifié avec le relevé qui précède son « avant » et celui qui suit son « après » (`flickerTest`, hors
+  revue, à moins de 18 jours). Hors revue, une sortie et une entrée aux noms voisins (mêmes mots, abrégés ou en moins :
   « Shopify Subordinate Voting » / « Shopify ») et aux poids proches (×1,5 au plus) sont un changement de libellé.
   **Ce qui est signalé** (alerte, notification, liste de la fiche de l'indice) dépend de l'indice
   (`rebalance_tracking` dans catalog.yaml, sinon d'après son nom) : les indices larges (`entries`, par défaut)
