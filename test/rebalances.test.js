@@ -734,3 +734,33 @@ test('suivi : smart beta signalé sur changement significatif, indices larges su
   assert.equal(isSignificant({ kind: 'rebalancement', turnoverPct: 2, bigEntries: [] }, 'changes'), false);
   assert.equal(isSignificant({ suspect: true, bigEntries: [{ company: 'X', pct: 1 }] }, 'entries'), false);
 });
+
+test('10 décembre : des sociétés absentes d’un seul fichier puis revenues ne sont ni sorties ni entrées', async () => {
+  const store = await openStore(':memory:');
+  const filler = Array.from({ length: 40 }, (_, i) => ({ name: `FILLER ${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))} CORP`, weight: 2.4, country: 'United States', sector: 'Industrials' }));
+  const reits = [
+    { name: 'WELLTOWER', weight: 0.7, country: 'United States', sector: 'Real Estate' },
+    { name: 'SIMON PROPERTY GROUP INC', weight: 0.17, country: 'United States', sector: 'Real Estate' },
+    { name: 'SEGRO REIT PLC', weight: 0.05, country: 'United Kingdom', sector: 'Real Estate' },
+  ];
+  let holdings = [...filler, ...reits];
+  const fetchRawFn = async () => holdings;
+  try {
+    const reb = openRebalances(store, { fetchRawFn });
+    const check = async (d) => (await reb.checkAll({ onlyKey: 'msci_world', now: at(d) })).results[0];
+    assert.equal((await check('2026-12-08')).status, 'baseline');
+    holdings = filler; // 9 décembre : fichier sans les foncières (3 lignes : pas assez pour être « suspect »)
+    assert.equal((await check('2026-12-09')).status, 'recorded');
+    holdings = [...filler, ...reits]; // 10 décembre : elles reviennent
+    const r = await check('2026-12-10');
+    assert.equal(r.status, 'unchanged', JSON.stringify(r));
+    assert.equal(reb.listWatches().indices.find((w) => w.key === 'msci_world').events.length, 0);
+    // Relu après coup (événements recalculés) : le 9 n'a pas de sortie non plus.
+    const { eventsFromSnapshots } = await import('../src/rebalances.js');
+    const snaps = store.db.prepare("SELECT date, role, label, index_code, source_label, source_kind, constituents FROM rebalance_snapshots WHERE index_key = 'msci_world' ORDER BY date").all()
+      .map((x) => ({ ...x, index: 'msci_world', constituents: JSON.parse(x.constituents) }));
+    assert.equal(eventsFromSnapshots(snaps).length, 0, JSON.stringify(eventsFromSnapshots(snaps)));
+  } finally {
+    store.close();
+  }
+});
