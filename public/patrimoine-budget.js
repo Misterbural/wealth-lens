@@ -7,6 +7,7 @@ import {
   nextCadenceDate, shiftAnchor, shiftYearMonth, transversalCategoryGroups,
 } from '/budget-model.js';
 import { subscriptionCalendarHtml, subscriptionLogo } from '/subscription-calendar.js';
+import { transactionLogoHtml } from '/merchant-logos.js';
 import { tokenizeLabel } from '/budget-normalizer.js';
 import { drawBudgetDonut, renderBudgetDonutHtml, renderCashflowHtml, renderFlowModeToggleHtml } from '/budget-sankey.js';
 import { askConfirm } from '/confirm-dialog.js';
@@ -640,7 +641,7 @@ export function initBudget(ctx) {
         <td class="b-date-col">${dateFr(t.date)}${carryBadge}</td>
         <td>
           <div class="b-with-logo">
-            ${catLogo(t.categoryId, { recurring: isRec })}
+            ${transactionLogoHtml(t, { recurring: isRec, fallback: catLogo(t.categoryId, { recurring: isRec }) })}
             <div class="b-with-logo-txt">
               <div class="b-merchant">${esc(t.merchantLabel || t.counterparty || t.description || '—')}${badges ? ` ${badges}` : ''}</div>
               ${subTxt ? `<div class="muted small">${esc(subTxt)}</div>` : ''}

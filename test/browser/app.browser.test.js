@@ -771,9 +771,9 @@ test('site & appli (Lots 1, 2 & 3) : Jeux d’argent net dans Entrées, badge/fi
       const zwiftRow = page.locator('#tab-budget .b-tx-table tbody tr', { hasText: 'Zwift Indoor' });
       const lemonadeRow = page.locator('#tab-budget .b-tx-table tbody tr', { hasText: 'Lemonade Habitation' });
       await zwiftRow.locator('[data-b-mark-abo]').waitFor({ state: 'visible', timeout: 5000 });
-      assert.equal(await zwiftRow.locator('.logo[data-icon="bike"]').count(), 1, 'logo vélo hérité du parent Sport sur Zwift');
+      assert.equal(await zwiftRow.locator('.logo[data-merchant-logo] img[src="/logos/marques/zwift.png"]').count(), 1, 'logo de l’enseigne Zwift sur son opération');
       assert.equal(await zwiftRow.locator('.logo .lb-rec').count(), 0, 'pas de badge récurrent avant confirmation');
-      assert.equal(await lemonadeRow.locator('.logo[data-icon="shield"]').count(), 1, 'logo bouclier sur Assurance habitation');
+      assert.equal(await lemonadeRow.locator('.logo[data-merchant-logo] img[src="/logos/marques/lemonade.png"]').count(), 1, 'logo de l’enseigne Lemonade sur son opération');
       assert.equal(await lemonadeRow.locator('.logo .lb-rec').count(), 0, 'pas de badge récurrent sur opération ponctuelle');
       await zwiftRow.locator('[data-b-mark-abo]').click();
       await zwiftRow.locator('.logo.has-badge .lb-rec').waitFor({ state: 'visible', timeout: 5000 });
@@ -793,7 +793,9 @@ test('site & appli (Lots 1, 2 & 3) : Jeux d’argent net dans Entrées, badge/fi
         const tbl = document.querySelector('#tab-budget .b-tx-table');
         return tbl && tbl.innerText.includes('Lemonade Habitation') && /Acmeguard Assurance Vélo/i.test(tbl.innerText) && !tbl.innerText.includes('Zwift Indoor');
       }, null, { timeout: 5000 });
-      assert.equal(await page.locator('#tab-budget .b-tx-table tbody tr .logo[data-icon="shield"]').count(), 2, 'logo bouclier sur Logement › Assurance et Sport › Assurance');
+      // Lemonade a le logo de son enseigne ; AcmeGuard, inconnue, garde le bouclier de sa catégorie.
+      assert.equal(await page.locator('#tab-budget .b-tx-table tbody tr .logo[data-icon="shield"]').count(), 1, 'logo bouclier sur l’assurance sans enseigne reconnue');
+      assert.equal(await page.locator('#tab-budget .b-tx-table tbody tr .logo[data-merchant-logo] img[src="/logos/marques/lemonade.png"]').count(), 1, 'logo Lemonade sur Logement › Assurance');
 
       // Abonnements desktop : logo catégorie + badge ↻ en coin.
       await page.click('#subtabs [data-tab="budget-abos"]');
@@ -839,7 +841,8 @@ test('site & appli (Lots 1, 2 & 3) : Jeux d’argent net dans Entrées, badge/fi
         const txt = document.querySelector('#main')?.innerText || '';
         return txt.includes('Lemonade Habitation') && /Acmeguard Assurance Vélo/i.test(txt) && !txt.includes('Zwift Indoor');
       }, null, { timeout: 10000 });
-      assert.equal(await page.locator('#main [data-bg-tx] .logo[data-icon="shield"]').count(), 2, 'logos bouclier sur les 2 assurances mobile');
+      assert.equal(await page.locator('#main [data-bg-tx] .logo[data-icon="shield"]').count(), 1, 'logo bouclier sur l’assurance sans enseigne reconnue (mobile)');
+      assert.equal(await page.locator('#main [data-bg-tx] .logo[data-merchant-logo] img[src="/logos/marques/lemonade.png"]').count(), 1, 'logo Lemonade sur son opération (mobile)');
 
       // Lot 2 : fiche détail mobile → 1-clic "↻ Mark as subscription" sur AcmeGuard + badge coin ↻ + filtre combiné au transversal.
       await page.locator('#main [data-bg-tx]', { hasText: /Acmeguard Assurance Vélo/i }).click();
