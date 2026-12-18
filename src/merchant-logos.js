@@ -1,7 +1,8 @@
 // Logos des organismes derrière les abonnements (Budget > Abos, calendrier des prélèvements).
 // Tracés repris de Simple Icons (https://simpleicons.org, licence CC0) ; les marques absentes de
-// Simple Icons ont une pastille à leurs couleurs avec leurs initiales ; Engie et Société Générale
-// reprennent les logos déjà fournis avec le projet (public/logos/).
+// Simple Icons ont l'icône de leur site officiel (public/logos/marques/, via le service de favicons
+// Google, recadrée sur fond plein de 96 px) ou, à défaut, une pastille à leurs couleurs avec leurs
+// initiales ; Engie et Société Générale reprennent les logos déjà fournis (public/logos/).
 // Clé : mot (ou début de mot) cherché dans le libellé de l'abonnement ou sa clé marchand, sans
 // accents ni ponctuation. La première règle qui correspond l'emporte (« Netflix / Canal+ » → Netflix).
 // Module pur, partagé par le site /patrimoine et l'appli /app (servi en /merchant-logos.js).
@@ -37,18 +38,21 @@ export const MERCHANT_RULES = [
   [['canal plus', 'canalplus', 'mycanal'], text('C+', '#000', '#fff', 10)],
   [['youtube'], icon('youtube', '#fff', '#FF0000', 0.66)],
   [['google', 'alphabet'], icon('google', '#4285F4')],
-  [['orange', 'sosh'], { bg: '#FF7900', svg: '<rect x="6.2" y="13.6" width="11.6" height="2.5" fill="#fff"/>' }],
+  [['orange', 'sosh'], { img: 'marques/orange' }],
   [['claude', 'anthropic'], icon('claude', '#D97757')],
   [['playstation', 'psn', 'sony'], icon('playstation', '#0070D1', '#fff', 0.62)],
   [['ovh'], icon('ovh', '#123F6D', '#fff', 0.62)],
   [['engie'], { img: 'societes/engie' }],
   [['societe generale', 'sg'], { img: 'etablissements/societe-generale' }],
-  [['zwift'], text('Z', '#FC6719', '#fff', 13)],
+  [['zwift'], { img: 'marques/zwift' }],
   [['lemonade'], text('L', '#FF0083', '#fff', 13)],
-  [['octopus'], text('O', '#100030', '#F050F8', 13)],
-  [['ligue 1', 'ligue1'], text('L1+', '#091C3E', '#fff', 8.5)],
+  [['octopus'], { img: 'marques/octopus-energy' }],
+  [['ligue 1', 'ligue1'], { img: 'marques/ligue1plus' }],
   [['intervals'], text('i', '#4A72C7', '#fff', 14)],
 ];
+
+/** Fichiers à servir sous /logos/<nom>.png (lus par le serveur). */
+export const MERCHANT_LOGO_FILES = [...new Set(MERCHANT_RULES.map(([, l]) => l.img).filter(Boolean))];
 
 const hasWords = (hay, key) => {
   const h = ` ${hay} `;

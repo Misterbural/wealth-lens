@@ -12,12 +12,14 @@ test('merchantLogo reconnaît les organismes des abonnements courants', () => {
   assert.equal(kind('Netflix / Canal+ (Parents)'), '#000'); // Netflix l'emporte (première règle)
   assert.equal(kind('Abonnement Canal+'), '#000');
   assert.equal(kind('YouTube Premium'), '#fff');
-  assert.equal(kind('Orange Fibre'), '#FF7900');
+  assert.equal(kind('Orange Fibre'), 'marques/orange');
   assert.equal(kind('OVHcloud (nom de domaine)'), '#123F6D');
   assert.equal(kind('Claude (Anthropic)'), '#D97757');
   assert.equal(kind('Google One'), '#4285F4');
   assert.equal(kind('PlayStation Plus'), '#0070D1');
-  assert.equal(kind('Prélèvement', 'zwift'), '#FC6719'); // clé marchand
+  assert.equal(kind('Prélèvement', 'zwift'), 'marques/zwift'); // clé marchand
+  assert.equal(kind('Ligue 1+'), 'marques/ligue1plus');
+  assert.equal(kind('Octopus Energy'), 'marques/octopus-energy');
   assert.equal(kind('Loyer'), null);
   // « sg » seul ne doit pas reconnaître un mot qui commence par sg.
   assert.equal(kind('Sgarbi'), null);

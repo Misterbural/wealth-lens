@@ -31,6 +31,7 @@ import { backfillPrices, cryptoPricesAt, parisNow, refreshPrices, startScheduler
 import { PROJECT_ROOT } from './sources.js';
 import { LOGO_FILES } from './brand-logos.js';
 import { COMPANY_LOGO_FILES } from './company-logos.js';
+import { MERCHANT_LOGO_FILES } from './merchant-logos.js';
 import { LOGO_ALIASES } from './logo-aliases.js';
 import { accessConfigFromEnv, accessToken, createAccessVerifier } from './cf-access.js';
 import { createMcpHandler } from './patrimoine-mcp.js';
@@ -135,7 +136,7 @@ export const assetLinks = (env = process.env) => {
 const LOOPBACK_HOSTS = ['127.0.0.1', '::1', 'localhost'];
 const isLoopback = (host) => LOOPBACK_HOSTS.includes(host);
 
-for (const n of [...LOGO_FILES, ...COMPANY_LOGO_FILES]) STATIC[`/logos/${n}.png`] = [`public/logos/${n}.png`, 'image/png'];
+for (const n of [...LOGO_FILES, ...COMPANY_LOGO_FILES, ...MERCHANT_LOGO_FILES]) STATIC[`/logos/${n}.png`] = [`public/logos/${n}.png`, 'image/png'];
 for (const [old, n] of Object.entries(LOGO_ALIASES)) STATIC[`/logos/${old}.png`] ||= [`public/logos/${n}.png`, 'image/png'];
 
 const FLAGS_DIR = 'node_modules/flag-icons/flags/1x1';
