@@ -796,7 +796,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
     return { enriched, paired, ...categorized, renamed: (categorized.renamed || 0) + ruleRenamed, recurring };
   }
 
-  /** Prochaine date de salaire estimée (série récurrente Salaire confirmée, sinon dernier crédit Salaire + 1 mois). */
+  /** Prochaine date de salaire estimée (série récurrente Salaire confirmée, sinon jour de paie habituel des mois précédents). */
   function nextSalary(person, today = parisDate()) {
     budgetStore.ensureCategories(person);
     const categories = budgetStore.listCategories(person);
@@ -807,9 +807,9 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
     const salaryTxs = budgetStore.listTransactions(person, {
       categoryIds: [...ids],
       direction: 'credit',
-      from: addDays(today, -45),
+      from: addDays(today, -200),
       to: today,
-      limit: 50,
+      limit: 100,
       withTotal: false,
     }).items.map((t) => ({ date: t.date, amount: t.amount }));
     return predictNextSalaryDate({ salarySeries, salaryTxs, today });

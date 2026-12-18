@@ -31,6 +31,7 @@ import { backfillPrices, cryptoPricesAt, parisNow, refreshPrices, startScheduler
 import { PROJECT_ROOT } from './sources.js';
 import { LOGO_FILES } from './brand-logos.js';
 import { COMPANY_LOGO_FILES } from './company-logos.js';
+import { MERCHANT_LOGO_FILES } from './merchant-logos.js';
 import { LOGO_ALIASES } from './logo-aliases.js';
 import { accessConfigFromEnv, accessToken, createAccessVerifier } from './cf-access.js';
 import { createMcpHandler } from './patrimoine-mcp.js';
@@ -111,6 +112,8 @@ const STATIC = {
   '/patrimoine-goals.js': ['src/patrimoine-goals.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-indicators.js': ['src/patrimoine-indicators.js', 'text/javascript; charset=utf-8'],
   '/brand-logos.js': ['src/brand-logos.js', 'text/javascript; charset=utf-8'],
+  '/merchant-logos.js': ['src/merchant-logos.js', 'text/javascript; charset=utf-8'],
+  '/subscription-calendar.js': ['public/subscription-calendar.js', 'text/javascript; charset=utf-8'],
   '/data/sp500-eur-tr-monthly-1971-2000.json': ['data/sp500-eur-tr-monthly-1971-2000.json', 'application/json; charset=utf-8'],
   '/backtest-engine.js': ['src/backtest-engine.js', 'text/javascript; charset=utf-8'],
   '/vendor/chart.js': ['node_modules/chart.js/dist/chart.umd.min.js', 'text/javascript; charset=utf-8'],
@@ -133,7 +136,7 @@ export const assetLinks = (env = process.env) => {
 const LOOPBACK_HOSTS = ['127.0.0.1', '::1', 'localhost'];
 const isLoopback = (host) => LOOPBACK_HOSTS.includes(host);
 
-for (const n of [...LOGO_FILES, ...COMPANY_LOGO_FILES]) STATIC[`/logos/${n}.png`] = [`public/logos/${n}.png`, 'image/png'];
+for (const n of [...LOGO_FILES, ...COMPANY_LOGO_FILES, ...MERCHANT_LOGO_FILES]) STATIC[`/logos/${n}.png`] = [`public/logos/${n}.png`, 'image/png'];
 for (const [old, n] of Object.entries(LOGO_ALIASES)) STATIC[`/logos/${old}.png`] ||= [`public/logos/${n}.png`, 'image/png'];
 
 const FLAGS_DIR = 'node_modules/flag-icons/flags/1x1';

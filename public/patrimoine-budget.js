@@ -4,8 +4,9 @@
 import { budgetCategoryLogoHtml } from '/brand-logos.js';
 import {
   cadenceLabel, cadenceLabels, cycleRange, filterTransactions, formatDueBadge, formatShortDate,
-  groupUpcomingByDate, nextCadenceDate, shiftAnchor, transversalCategoryGroups,
+  nextCadenceDate, shiftAnchor, shiftYearMonth, transversalCategoryGroups,
 } from '/budget-model.js';
+import { subscriptionCalendarHtml, subscriptionLogo } from '/subscription-calendar.js';
 import { tokenizeLabel } from '/budget-normalizer.js';
 import { drawBudgetDonut, renderBudgetDonutHtml, renderCashflowHtml, renderFlowModeToggleHtml } from '/budget-sankey.js';
 import { askConfirm } from '/confirm-dialog.js';
@@ -49,6 +50,9 @@ export function initBudget(ctx) {
   const st = {
     person: null,
     sub: 'budget-overview',
+    calMonth: null,
+    calDay: null,
+    recAllOpen: false,
     flowTab: 'expense',
     flowMode: readFlowMode(),
     donutChart: null,
@@ -786,7 +790,6 @@ export function initBudget(ctx) {
       return (Number(b.amount) || 0) - (Number(a.amount) || 0);
     });
     const ignored = r.items.filter((x) => x.status === 'ignored');
-    const schedDays = groupUpcomingByDate(r.upcoming, now);
 
     const newForm = st.showNewRec ? `<form class="inline-form b-new-form" id="b-new-rec-form">
       <label class="grow">${esc(tr('Label', 'Libellé'))} <input name="label" placeholder="${esc(tr('Rent, Netflix, Gym…', 'Loyer, Netflix, Salle de sport…'))}" required></label>
@@ -805,7 +808,7 @@ export function initBudget(ctx) {
       return `<tr>
       <td>
         <div class="b-with-logo">
-          ${catLogo(x.categoryId, { recurring: true })}
+          ${subscriptionLogo(x, catLogo, 'logo', { recurring: true })}
           <div class="b-with-logo-txt">
             <strong>${esc(x.label)}</strong>
             <div class="small muted">${esc(catLabel(x.categoryId))} · ${esc(cadenceLabel(x.cadence))}</div>
@@ -826,35 +829,6 @@ export function initBudget(ctx) {
     </tr>`;
     };
 
-    const scheduleHtml = schedDays.length ? `<div class="b-sched-block">
-        <div class="b-sched-head">
-          <h3>${esc(tr('Next 30 days schedule', 'Échéancier des 30 prochains jours'))}</h3>
-          <span class="small muted">${esc(tr(`${r.upcoming.length} bill${r.upcoming.length > 1 ? 's' : ''} · ${schedDays.length} date${schedDays.length > 1 ? 's' : ''}`, `${r.upcoming.length} échéance${r.upcoming.length > 1 ? 's' : ''} · ${schedDays.length} date${schedDays.length > 1 ? 's' : ''}`))}</span>
-        </div>
-        <div class="b-sched-strip">
-          ${schedDays.map((g) => {
-            const sumHtml = g.expenseTotal > 0 && g.incomeTotal === 0
-              ? `<strong>${esc(ctx.euro(g.expenseTotal, 2))}</strong>`
-              : g.incomeTotal > 0 && g.expenseTotal === 0
-                ? `<strong class="pos">+${esc(ctx.euro(g.incomeTotal, 2))}</strong>`
-                : `<strong>${esc(ctx.signedEuro(g.netTotal))}</strong>`;
-            return `<div class="b-sched-day tone-${esc(g.badge.tone)}">
-              <div class="b-sched-day-top">
-                <span class="b-sched-date">${esc(g.shortDate)}</span>
-                ${g.badge.desktopCountdown ? `<span class="b-due-pill tone-${esc(g.badge.tone)}">${esc(g.badge.desktopCountdown)}</span>` : ''}
-                <span class="b-sched-sum">${sumHtml}</span>
-              </div>
-              <div class="b-sched-items">
-                ${g.items.map((u) => `<div class="b-sched-item">
-                  ${catLogo(u.categoryId, { recurring: true })}
-                  <span class="b-sched-lbl" title="${esc(u.label)}">${esc(u.label)}</span>
-                  <span class="b-sched-amt ${u.direction === 'income' ? 'pos' : ''}">${u.direction === 'income' ? '+' : ''}${esc(ctx.euro(u.amount, 2))}</span>
-                </div>`).join('')}
-              </div>
-            </div>`;
-          }).join('')}
-        </div>
-      </div>` : '';
 
     return `<div class="kgrid budget-kgrid">
         <div class="k"><div class="l">${esc(tr('Monthly bills', 'Charges mensuelles'))}</div><div class="v">${esc(ctx.euro(r.monthlyExpense, 2))}</div><div class="s">${confirmed.filter((x) => x.direction === 'expense' && x.runtimeStatus !== 'stale').length} ${esc(tr('active', 'actives'))}</div></div>
@@ -862,6 +836,13 @@ export function initBudget(ctx) {
         <div class="k"><div class="l">${esc(tr('Next 30 days net', 'Net 30 prochains jours'))}</div><div class="v ${r.next30Net >= 0 ? 'pos' : ''}">${esc(ctx.signedEuro(r.next30Net))}</div><div class="s">${esc(tr(`${r.upcoming.length} bill${r.upcoming.length > 1 ? 's' : ''}`, `${r.upcoming.length} échéance${r.upcoming.length > 1 ? 's' : ''}`))}</div></div>
         ${r.untilSalary ? `<div class="k" data-b-until-salary><div class="l">${esc(tr('Left to pay before payday', 'Reste à payer avant le salaire'))}</div><div class="v">${esc(ctx.euro(r.untilSalary.expense, 2))}</div><div class="s">${esc(tr(`${r.untilSalary.count} bill${r.untilSalary.count > 1 ? 's' : ''} · ${r.untilSalary.source === 'recurring' ? 'payday' : 'expected payday'} ${formatShortDate(r.untilSalary.date, now)}`, `${r.untilSalary.count} échéance${r.untilSalary.count > 1 ? 's' : ''} · ${r.untilSalary.source === 'recurring' ? 'salaire le' : 'salaire attendu le'} ${formatShortDate(r.untilSalary.date, now)}`))}</div></div>` : ''}
         <div class="k"><div class="l">${esc(tr('Suggestions', 'Suggestions'))}</div><div class="v">${suggested.length}</div><div class="s">${esc(tr('To confirm or ignore', 'À confirmer ou ignorer'))}</div></div>
+      </div>
+      <div class="card b-subcal-card">
+        <div class="card-head"><h2>${esc(tr('Billing calendar', 'Calendrier des prélèvements'))}</h2></div>
+        <div class="b-subcal-wrap">${subscriptionCalendarHtml({
+          recurring: r, yearMonth: st.calMonth || now.slice(0, 7), selectedDay: st.calDay, today: now,
+          euro: ctx.euro, catLogo, maxLogos: 3, showAmounts: true, cadenceLabel,
+        })}</div>
       </div>
       ${r.activity.length ? `<div class="card"><h2>${esc(tr('Activity feed (60 days)', 'Fil d’activité (60 jours)'))}</h2><div class="b-activity-list">${r.activity.map((a) => activityRowHtml(a)).join('')}</div></div>` : ''}
       <div class="card">
@@ -877,11 +858,11 @@ export function initBudget(ctx) {
           <div class="table-wrap"><table class="b-table"><thead><tr><th>${esc(tr('Label', 'Libellé'))}</th><th>${esc(tr('Status', 'Statut'))}</th><th class="num">${esc(tr('Amount', 'Montant'))}</th><th class="num">${esc(tr('Monthly', 'Mensuel'))}</th><th>${esc(tr('Next due', 'Prochaine'))}</th><th>${esc(tr('Actions', 'Actions'))}</th></tr></thead><tbody>
           ${suggested.map((x) => recRow(x, `<button type="button" class="btn-secondary" data-b-rec-op="confirm" data-id="${x.id}">${esc(tr('Confirm', 'Confirmer'))}</button> <button type="button" class="link-btn" data-b-rec-op="ignore" data-id="${x.id}">${esc(tr('Ignore', 'Ignorer'))}</button>`)).join('')}
           </tbody></table></div>` : ''}
-        ${scheduleHtml}
-        <h3>${esc(tr('Confirmed', 'Confirmés'))} (${confirmed.length})</h3>
+        <details class="b-rec-all" data-b-rec-all${st.recAllOpen || !confirmed.length ? ' open' : ''}><summary><h3>${esc(tr('Confirmed', 'Confirmés'))} (${confirmed.length})</h3></summary>
         ${confirmed.length ? `<div class="table-wrap"><table class="b-table"><thead><tr><th>${esc(tr('Label', 'Libellé'))}</th><th>${esc(tr('Status', 'Statut'))}</th><th class="num">${esc(tr('Amount', 'Montant'))}</th><th class="num">${esc(tr('Monthly', 'Mensuel'))}</th><th>${esc(tr('Next due', 'Prochaine'))}</th><th>${esc(tr('Actions', 'Actions'))}</th></tr></thead><tbody>
           ${confirmed.map((x) => recRow(x, `${x.priceChangedAt ? `<button type="button" class="link-btn" data-b-rec-op="ack-price" data-id="${x.id}">${esc(tr('Acknowledge', 'Acquitter'))}</button> ` : ''}<button type="button" class="link-btn" data-b-rec-op="ignore" data-id="${x.id}">${esc(tr('Ignore', 'Ignorer'))}</button> <button type="button" class="link-btn neg" data-b-rec-op="delete" data-id="${x.id}">${esc(tr('Del.', 'Suppr.'))}</button>`)).join('')}
         </tbody></table></div>` : `<p class="muted small">${esc(tr('No confirmed subscriptions yet. Run detection or add one manually.', 'Aucun abonnement confirmé. Lancez la détection ou ajoutez-en un manuellement.'))}</p>`}
+        </details>
         ${ignored.length ? `<details class="pos-help" style="margin-top:14px"><summary>${esc(tr('Ignored series', 'Séries ignorées'))} (${ignored.length})</summary>
           <div class="table-wrap" style="margin-top:8px"><table class="b-table"><tbody>
             ${ignored.map((x) => recRow(x, `<button type="button" class="link-btn" data-b-rec-op="confirm" data-id="${x.id}">${esc(tr('Re-enable', 'Réactiver'))}</button> <button type="button" class="link-btn neg" data-b-rec-op="delete" data-id="${x.id}">${esc(tr('Del.', 'Suppr.'))}</button>`)).join('')}
@@ -1102,6 +1083,11 @@ export function initBudget(ctx) {
 
   // ------------------------------------------------------------------ événements
 
+  // Liste complète des abonnements : reste dépliée d'un rendu à l'autre.
+  document.addEventListener('toggle', (e) => {
+    if (e.target?.matches?.('[data-b-rec-all]')) st.recAllOpen = e.target.open;
+  }, true);
+
   document.addEventListener('click', async (e) => {
     const root = $('#tab-budget');
     if (!root || root.hidden || !root.contains(e.target)) return;
@@ -1262,6 +1248,16 @@ export function initBudget(ctx) {
         st.notice = tr(`Detection complete: ${r.detected} new series, ${r.priceChanges} price change(s).`, `Détection terminée : ${r.detected} nouvelle(s) série(s), ${r.priceChanges} changement(s) de prix.`);
         return refresh({ keepNotice: true });
       } catch (err) { st.error = err.message; return draw(); }
+    }
+    if (btn.dataset.subcalNav !== undefined) {
+      const delta = Number(btn.dataset.subcalNav);
+      st.calMonth = delta === 0 ? null : shiftYearMonth(st.calMonth || parisDate().slice(0, 7), delta);
+      st.calDay = null;
+      return draw();
+    }
+    if (btn.dataset.subcalDay) {
+      st.calDay = btn.dataset.subcalDay;
+      return draw();
     }
     if (btn.dataset.bRecOp) {
       const op = btn.dataset.bRecOp;
