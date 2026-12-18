@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { merchantLogo, merchantLogoHtml } from '../src/merchant-logos.js';
+import { merchantLogo, merchantLogoHtml, MERCHANT_LOGO_FILES, transactionLogoHtml } from '../src/merchant-logos.js';
+import { existsSync } from 'node:fs';
 
 test('merchantLogo reconnaît les organismes des abonnements courants', () => {
   const kind = (label, key) => {
@@ -32,4 +33,38 @@ test('merchantLogoHtml rend une pastille ou le repli fourni', () => {
   assert.match(merchantLogoHtml({ label: 'Engie' }), /<img src="\/logos\/societes\/engie\.png"/);
   assert.match(merchantLogoHtml({ label: 'Zwift' }, { cls: 'logo sm' }), /class="logo sm" data-merchant-logo/);
   assert.equal(merchantLogoHtml({ label: 'Loyer' }, { fallback: '<i>cat</i>' }), '<i>cat</i>');
+});
+
+test('merchantLogo reconnaît les enseignes des opérations', () => {
+  const img = (label, key) => merchantLogo(label, key)?.img || merchantLogo(label, key)?.bg || null;
+  assert.equal(img('Unibet'), 'marques/unibet');
+  assert.equal(img('FDJ'), 'marques/fdj');
+  assert.equal(img('Betclic'), 'marques/betclic');
+  assert.equal(img('Salaire Winamax'), 'marques/winamax');
+  assert.equal(img('Polymarket (dépôt via Swapped)'), 'marques/polymarket');
+  assert.equal(img('Remboursement Amazon'), 'marques/amazon');
+  assert.equal(img('McDonald’s'), 'marques/mcdonalds');
+  assert.equal(img('Prélèvement Lucya CNP'), 'marques/lucya');
+  assert.equal(img('Prime parrainage Lucya'), 'marques/lucya');
+  assert.equal(img('Mutuelle Génération'), 'marques/generation');
+  assert.equal(img('Impôts (DGFiP)'), 'marques/dgfip');
+  assert.equal(img('Navigo Liberté+'), 'marques/idfm');
+  assert.equal(img('Tbm-vente Ligne'), 'marques/tbm');
+  assert.equal(img('La Poste (photocopies)'), 'marques/laposte');
+  assert.equal(img('Ticketmaster'), 'marques/ticketmaster');
+  assert.equal(img('ChatGPT (OpenAI)'), 'marques/openai');
+  assert.equal(img('Anthropic (API)'), '#D97757');
+  assert.equal(img('Remboursement Google One'), '#4285F4');
+  // Personnes, virements et commerces sans logo : icône de catégorie.
+  for (const l of ['Loyer', 'Virement interne', 'Famille (Dominique)', 'Dr Laboudie', 'Hasard (bar)', 'Versement épargne (Livret)']) assert.equal(img(l), null, l);
+});
+
+test('transactionLogoHtml : enseigne de l\'opération avec badge abonnement, sinon icône de catégorie', () => {
+  assert.match(transactionLogoHtml({ merchantLabel: 'Unibet', merchantKey: 'unibet' }), /marques\/unibet\.png/);
+  assert.match(transactionLogoHtml({ merchantLabel: 'Ligue 1+' }, { recurring: true }), /has-badge[^>]*>.*lb-rec/);
+  assert.equal(transactionLogoHtml({ merchantLabel: 'Loyer', merchantKey: 'loyer' }, { fallback: '<i>cat</i>' }), '<i>cat</i>');
+});
+
+test('chaque logo d\'enseigne a son fichier dans public/logos', () => {
+  for (const f of MERCHANT_LOGO_FILES) assert.ok(existsSync(new URL(`../public/logos/${f}.png`, import.meta.url)), f);
 });

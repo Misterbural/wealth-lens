@@ -10,6 +10,7 @@ import {
 import { tokenizeLabel } from '/budget-normalizer.js';
 import { drawBudgetDonut, renderBudgetDonutHtml } from '/budget-sankey.js';
 import { subscriptionCalendarHtml, subscriptionLogo } from '/subscription-calendar.js';
+import { transactionLogoHtml } from '/merchant-logos.js';
 import {
   $, api, base, chev, cls, confirmTap, dayShort, dayText, destroyCharts, esc, euro, hooks, labelBudgetCategory, monthName, openSheet, pct, plural, pref,
   refreshSheet, setPref, sheetOpen, signedEuro, srow, state, subtabs, toast, today, tr,
@@ -525,7 +526,7 @@ function opsListHtml() {
       ? ` <span class="carry-tag" title="${esc(tr(`Counted in ${carryLbl} budget (bank date: ${dateFr(t.date)})`, `Compté dans le budget de ${carryLbl} (date bancaire : ${dateFr(t.date)})`))}">→ ${esc(carryLbl)}</span>`
       : '';
     return `<button type="button" class="bg-list-row" data-bg-tx="${t.id}">
-      ${catLogo(t.categoryId, { recurring: isRec })}
+      ${transactionLogoHtml(t, { recurring: isRec, fallback: catLogo(t.categoryId, { recurring: isRec }) })}
       <span class="bg-row-l">
         <b>${esc(t.merchantLabel || t.counterparty || t.description || '—')}${t.status === 'PDNG' ? ` <span class="pending-tag">${esc(tr('pending', 'en attente'))}</span>` : ''}</b>
         <small>${fmtDate(t.date)}${carryTag} · ${esc(catName(t.categoryId))}${showAccount && acc ? ` · ${esc(acc.name)}` : ''}</small>
@@ -723,7 +724,7 @@ function txSheet() {
   const acc = t.accountKey ? local.accByKey.get(t.accountKey) : null;
   const isRec = !!(t.recurringConfirmed || t.isRecurring);
   const carryLbl = t.budgetDate && t.budgetDate !== t.date ? budgetMonthLabel(t.budgetDate) : '';
-  return `<div class="sheet-head"><h3 class="with-logo">${catLogo(t.categoryId, { recurring: isRec, cls: 'logo lg' })}<span>${esc(t.merchantLabel || t.counterparty || t.description)}</span></h3><button type="button" class="sheet-close" data-sheet-close aria-label="${esc(tr('Close', 'Fermer'))}">✕</button></div>
+  return `<div class="sheet-head"><h3 class="with-logo">${transactionLogoHtml(t, { recurring: isRec, cls: 'logo lg', fallback: catLogo(t.categoryId, { recurring: isRec, cls: 'logo lg' }) })}<span>${esc(t.merchantLabel || t.counterparty || t.description)}</span></h3><button type="button" class="sheet-close" data-sheet-close aria-label="${esc(tr('Close', 'Fermer'))}">✕</button></div>
     ${srow(tr('Amount', 'Montant'), signedEuro(t.amount, 2), cls(t.amount))}
     ${srow('Date', dayText(t.date))}
     ${acc ? srow(tr('Account', 'Compte'), esc(acc.name)) : ''}

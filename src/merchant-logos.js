@@ -1,4 +1,5 @@
-// Logos des organismes derrière les abonnements (Budget > Abos, calendrier des prélèvements).
+// Logos des organismes et enseignes : abonnements (Budget > Abos, calendrier des prélèvements) et
+// opérations (Budget > Opérations), d'après le libellé marchand (renommé par les règles).
 // Tracés repris de Simple Icons (https://simpleicons.org, licence CC0) ; les marques absentes de
 // Simple Icons ont l'icône de leur site officiel (public/logos/marques/, via le service de favicons
 // Google, ou fournie par l'utilisateur pour Lemonade, Intervals.icu et Canal+ ; recadrée sur fond plein
@@ -15,8 +16,12 @@ const PATHS = {
   playstation: "M8.984 2.596v17.547l3.915 1.261V6.688c0-.69.304-1.151.794-.991.636.18.76.814.76 1.505v5.875c2.441 1.193 4.362-.002 4.362-3.152 0-3.237-1.126-4.675-4.438-5.827-1.307-.448-3.728-1.186-5.39-1.502zm4.656 16.241l6.296-2.275c.715-.258.826-.625.246-.818-.586-.192-1.637-.139-2.357.123l-4.205 1.5V14.98l.24-.085s1.201-.42 2.913-.615c1.696-.18 3.785.03 5.437.661 1.848.601 2.04 1.472 1.576 2.072-.465.6-1.622 1.036-1.622 1.036l-8.544 3.107V18.86zM1.807 18.6c-1.9-.545-2.214-1.668-1.352-2.32.801-.586 2.16-1.052 2.16-1.052l5.615-2.013v2.313L4.205 17c-.705.271-.825.632-.239.826.586.195 1.637.15 2.343-.12L8.247 17v2.074c-.12.03-.256.044-.39.073-1.939.331-3.996.196-6.038-.479z",
   ovh: "M19.881 10.095l2.563-4.45C23.434 7.389 24 9.404 24 11.555c0 2.88-1.017 5.523-2.71 7.594h-6.62l2.04-3.541h-2.696l3.176-5.513h2.691zm-2.32-5.243L9.333 19.14l.003.009H2.709C1.014 17.077 0 14.435 0 11.555c0-2.152.57-4.17 1.561-5.918L5.855 13.1 10.6 4.852h6.961z",
   google: "M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z",
+  tiktok: "M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z",
 };
 /* eslint-enable max-len */
+
+// Pastille « abonnement récurrent » (même dessin que brand-logos.js).
+const REC_BADGE = '<b class="lb lb-rec" title="Abonnement récurrent"><svg viewBox="0 0 10 10"><path d="M7.6 6.7A3 3 0 1 1 7.7 3.6M7.9 1.3v2.4H5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></b>';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\+/g, ' plus ').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -45,6 +50,38 @@ export const MERCHANT_RULES = [
   [['octopus'], { img: 'marques/octopus-energy' }],
   [['ligue 1', 'ligue1'], { img: 'marques/ligue1plus' }],
   [['intervals'], { img: 'marques/intervals-icu' }],
+  // Enseignes des opérations (Budget > Opérations).
+  [['unibet'], { img: 'marques/unibet' }],
+  [['betclic'], { img: 'marques/betclic' }],
+  [['fdj', 'francaise des jeux'], { img: 'marques/fdj' }],
+  [['winamax'], { img: 'marques/winamax' }],
+  [['polymarket', 'swapped'], { img: 'marques/polymarket' }],
+  [['amazon'], { img: 'marques/amazon' }],
+  [['nintendo'], { img: 'marques/nintendo' }],
+  [['instant gaming'], { img: 'marques/instant-gaming' }],
+  [['ticketmaster'], { img: 'marques/ticketmaster' }],
+  [['tiktok'], icon('tiktok', '#000', '#fff', 0.56)],
+  [['chatgpt', 'openai'], { img: 'marques/openai' }],
+  [['gcore', 'g core'], { img: 'marques/gcore' }],
+  [['paypal'], { img: 'marques/paypal' }],
+  [['leboncoin'], { img: 'marques/leboncoin' }],
+  [['lucya'], { img: 'marques/lucya' }], // Lucya CNP, contrat d'Assurancevie.com
+  [['saxo'], { img: 'etablissements/saxo' }],
+  [['mutuelle generation'], { img: 'marques/generation' }],
+  [['cpam', 'ameli'], { img: 'marques/ameli' }],
+  [['impots', 'dgfip'], { img: 'marques/dgfip' }],
+  [['la poste', 'laposte'], { img: 'marques/laposte' }],
+  [['sncf'], { img: 'marques/sncf-connect' }],
+  [['navigo', 'idfm'], { img: 'marques/idfm' }],
+  [['tbm'], { img: 'marques/tbm' }],
+  [['bricomarche'], { img: 'marques/bricomarche' }],
+  [['deliveroo'], { img: 'marques/deliveroo' }],
+  [['mcdonald'], { img: 'marques/mcdonalds' }],
+  [['amorino'], { img: 'marques/amorino' }],
+  [['sogeres'], { img: 'marques/sogeres' }],
+  [['grandoptical', 'grand optical'], { img: 'marques/grandoptical' }],
+  [['z event', 'zevent'], { img: 'marques/zevent' }],
+  [['association reves'], { img: 'marques/reves' }],
 ];
 
 /** Fichiers à servir sous /logos/<nom>.png (lus par le serveur). */
@@ -68,12 +105,20 @@ export function merchantLogo(label = '', merchantKey = '') {
  * Pastille ronde du logo d'un abonnement (même gabarit que brand-logos : .logo > .lc).
  * Renvoie `fallback` (par ex. le pictogramme de sa catégorie) si l'organisme n'est pas reconnu.
  */
-export function merchantLogoHtml(item = {}, { cls = 'logo', fallback = '', title = '' } = {}) {
+export function merchantLogoHtml(item = {}, { cls = 'logo', fallback = '', title = '', recurring = false } = {}) {
   const l = merchantLogo(item.label, item.merchantKey);
   if (!l) return fallback;
   const t = title ? ` title="${esc(title)}"` : ' aria-hidden="true"';
   const body = l.img
     ? `<img src="/logos/${l.img}.png" alt="" loading="lazy" decoding="async">`
     : `<svg viewBox="0 0 24 24" width="100%" height="100%"><rect width="24" height="24" fill="${l.bg}"/>${l.svg}</svg>`;
-  return `<span class="${esc(cls)}" data-merchant-logo${t}><span class="lc">${body}</span></span>`;
+  return `<span class="${esc(cls)}${recurring ? ' has-badge' : ''}" data-merchant-logo${t}><span class="lc">${body}</span>${recurring ? REC_BADGE : ''}</span>`;
+}
+
+/**
+ * Logo d'une opération (Budget > Opérations) : enseigne d'après son libellé marchand (ou sa contrepartie),
+ * sinon `fallback` (l'icône de sa catégorie).
+ */
+export function transactionLogoHtml(tx = {}, opts = {}) {
+  return merchantLogoHtml({ label: tx.merchantLabel || tx.counterparty || '', merchantKey: tx.merchantKey || '' }, opts);
 }
