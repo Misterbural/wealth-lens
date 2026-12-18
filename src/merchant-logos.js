@@ -38,6 +38,7 @@ export const MERCHANT_RULES = [
   [['playstation', 'psn', 'sony'], icon('playstation', '#0070D1', '#fff', 0.62)],
   [['ovh'], icon('ovh', '#123F6D', '#fff', 0.62)],
   [['engie'], { img: 'societes/engie' }],
+  [['decathlon', 'evy'], { img: 'marques/decathlon' }], // Evy : assurance vélo de Decathlon
   [['societe generale', 'sg'], { img: 'etablissements/societe-generale' }],
   [['zwift'], { img: 'marques/zwift' }],
   [['lemonade'], { img: 'marques/lemonade' }],

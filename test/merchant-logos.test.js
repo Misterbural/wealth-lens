@@ -22,6 +22,7 @@ test('merchantLogo reconnaît les organismes des abonnements courants', () => {
   assert.equal(kind('Prélèvement', 'zwift'), 'marques/zwift'); // clé marchand
   assert.equal(kind('Ligue 1+'), 'marques/ligue1plus');
   assert.equal(kind('Octopus Energy'), 'marques/octopus-energy');
+  assert.equal(kind('Assurance vélo (Evy)'), 'marques/decathlon');
   assert.equal(kind('Loyer'), null);
   // « sg » seul ne doit pas reconnaître un mot qui commence par sg.
   assert.equal(kind('Sgarbi'), null);
