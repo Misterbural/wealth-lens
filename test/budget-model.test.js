@@ -17,6 +17,9 @@ import {
   nextCadenceDate,
   normalizeCategoryName,
   predictNextSalaryDate,
+  previousBusinessDay,
+  estimateSalaryDate,
+  subscriptionCalendar,
   recurringSummary,
   resolveCategoryFilter,
   shiftAnchor,
@@ -195,17 +198,68 @@ test('recurringSummary totalise les abonnements restant à payer avant le procha
   assert.ok(far.upcoming.every((u) => u.date <= '2026-12-31'));
 });
 
-test('predictNextSalaryDate privilégie la série Salaire confirmée, sinon le principal crédit Salaire + 1 mois', () => {
+test('predictNextSalaryDate privilégie la série Salaire confirmée, sinon le jour de paie habituel des mois précédents', () => {
   const series = [{ status: 'confirmed', direction: 'income', cadence: 'monthly', nextDueDate: '2026-12-27' }];
   const tx = (date, amount = 2500) => ({ date, amount });
-  assert.deepEqual(predictNextSalaryDate({ salarySeries: series, salaryTxs: [tx('2026-11-26')], today: '2026-12-06' }), { date: '2026-12-27', source: 'recurring' });
-  assert.deepEqual(predictNextSalaryDate({ salaryTxs: [tx('2026-10-28'), tx('2026-11-27')], today: '2026-12-06' }), { date: '2026-12-27', source: 'transactions' });
-  // Un acompte en milieu de mois ne déplace pas le jour de paie.
-  assert.deepEqual(predictNextSalaryDate({ salaryTxs: [tx('2026-11-27'), tx('2026-12-02', 400)], today: '2026-12-06' }), { date: '2026-12-27', source: 'transactions' });
+  const pick = (r) => r && { date: r.date, source: r.source, day: r.day };
+  assert.deepEqual(pick(predictNextSalaryDate({ salarySeries: series, salaryTxs: [tx('2026-11-26')], today: '2026-12-06' })), { date: '2026-12-27', source: 'recurring', day: 27 });
+  // Jour habituel = médiane des jours de versement (28, 28, 28, 26 → 28) ; lundi 28 décembre 2026.
+  const salaries = [tx('2026-08-28', 2600), tx('2026-09-28', 2500), tx('2026-10-28', 2400), tx('2026-11-26', 2000)];
+  const res = predictNextSalaryDate({ salaryTxs: salaries, today: '2026-12-18' });
+  assert.deepEqual(pick(res), { date: '2026-12-28', source: 'transactions', day: 28 });
+  assert.deepEqual(res.history, ['2026-08-28', '2026-09-28', '2026-10-28', '2026-11-26']);
+  // Un jour de paie qui tombe un dimanche avant Noël est ramené au dernier jour ouvré (jeudi 24).
+  // Un acompte en milieu de mois ne déplace pas le jour de paie et n'entre pas dans l'historique.
+  const acompte = predictNextSalaryDate({ salaryTxs: [tx('2026-11-27'), tx('2026-12-02', 400)], today: '2026-12-06' });
+  assert.deepEqual(pick(acompte), { date: '2026-12-24', source: 'transactions', day: 27 });
+  assert.deepEqual(acompte.history, ['2026-11-27']);
   // Salaire reçu aujourd'hui : le prochain est le mois suivant.
-  assert.deepEqual(predictNextSalaryDate({ salaryTxs: [tx('2026-12-06')], today: '2026-12-06' }), { date: '2027-01-06', source: 'transactions' });
+  assert.deepEqual(pick(predictNextSalaryDate({ salaryTxs: [tx('2026-12-06')], today: '2026-12-06' })), { date: '2027-01-06', source: 'transactions', day: 6 });
+  // Date estimée dépassée sans salaire reçu : attendu aujourd'hui.
+  assert.equal(predictNextSalaryDate({ salaryTxs: [tx('2026-11-20')], today: '2026-12-22' }).date, '2026-12-22');
   // Aucun salaire récent : pas d'estimation.
   assert.equal(predictNextSalaryDate({ salaryTxs: [tx('2026-09-27')], today: '2026-12-06' }), null);
+  assert.equal(previousBusinessDay('2027-05-01'), '2027-04-30');
+  assert.equal(previousBusinessDay('2026-04-06'), '2026-04-02'); // lundi de Pâques puis Vendredi saint
+  assert.equal(estimateSalaryDate('2027-02', 31), '2027-02-26'); // 28 février 2027 = dimanche
+});
+
+test('subscriptionCalendar place les prélèvements, le jour courant et le salaire, et liste les abonnements hors du mois', () => {
+  const items = [
+    { id: 1, label: 'Engie', direction: 'expense', cadence: 'monthly', amount: 74, status: 'confirmed', runtimeStatus: 'due_soon', lastDate: '2026-11-25', nextDueDate: '2026-12-25', occurrences: 3 },
+    { id: 2, label: 'Zwift', direction: 'expense', cadence: 'monthly', amount: 19.99, status: 'confirmed', runtimeStatus: 'scheduled', lastDate: '2026-12-08', nextDueDate: '2027-01-08', occurrences: 4 },
+    { id: 3, label: 'Google One', direction: 'expense', cadence: 'annual', amount: 109.99, status: 'confirmed', runtimeStatus: 'scheduled', lastDate: '2026-11-26', nextDueDate: '2027-11-26', occurrences: 4 },
+    { id: 4, label: 'Tenue de compte', direction: 'expense', cadence: 'quarterly', amount: 7.65, status: 'confirmed', runtimeStatus: 'scheduled', lastDate: '2026-10-09', nextDueDate: '2027-01-09', occurrences: 1 },
+    { id: 5, label: 'Netflix', direction: 'expense', cadence: 'monthly', amount: 14.99, status: 'ignored', runtimeStatus: 'ignored', lastDate: '2026-12-07', nextDueDate: '2027-01-07' },
+  ];
+  const salary = { next: '2026-12-28', day: 28, history: ['2026-10-28', '2026-11-26'] };
+  const cal = subscriptionCalendar({ items, salary, yearMonth: '2026-12', today: '2026-12-18' });
+  const cells = cal.weeks.flat();
+  // Décembre 2026 commence un mardi : la grille démarre le lundi 30 novembre.
+  assert.equal(cells[0].date, '2026-11-30');
+  assert.equal(cells.length % 7, 0);
+  assert.equal(cells.find((c) => c.isToday).date, '2026-12-18');
+  const at = (d) => cells.find((c) => c.date === d);
+  assert.deepEqual(at('2026-12-08').items.map((x) => [x.label, x.state]), [['Zwift', 'paid']]);
+  assert.deepEqual(at('2026-12-25').items.map((x) => [x.label, x.state]), [['Engie', 'due']]);
+  assert.deepEqual(cal.salary, { date: '2026-12-28', state: 'estimated' });
+  assert.equal(at('2026-12-28').salary, 'estimated');
+  assert.equal(cal.expenseTotal, 93.99);
+  assert.equal(cal.remainingExpense, 74);
+  // Annuel et trimestriel sans échéance en décembre → liste sous le calendrier ; l'ignoré n'apparaît nulle part.
+  assert.deepEqual(cal.offMonth.map((x) => x.id), [4, 3]);
+
+  // Novembre : salaire reçu le 26, prélèvements passés reconstitués (Engie le 25, Google One le 26).
+  const nov = subscriptionCalendar({ items, salary, yearMonth: '2026-11', today: '2026-12-18' });
+  assert.deepEqual(nov.salary, { date: '2026-11-26', state: 'received' });
+  assert.ok(nov.weeks.flat().find((c) => c.date === '2026-11-26').items.some((x) => x.id === 3));
+  // Zwift n'a que 4 prélèvements connus : rien avant septembre.
+  const aug = subscriptionCalendar({ items, salary, yearMonth: '2026-08', today: '2026-12-18' });
+  assert.ok(!aug.weeks.flat().some((c) => c.items.some((x) => x.id === 2)));
+  // Janvier : salaire estimé au jour habituel (jeudi 28 janvier 2027), trimestriel de retour dans la grille.
+  const jan = subscriptionCalendar({ items, salary, yearMonth: '2027-01', today: '2026-12-18' });
+  assert.deepEqual(jan.salary, { date: '2027-01-28', state: 'estimated' });
+  assert.ok(!jan.offMonth.some((x) => x.id === 4));
 });
 
 test('recurringSummary n’invente pas d’échéance à venir pour une série en retard (late)', () => {

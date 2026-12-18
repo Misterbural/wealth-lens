@@ -5,10 +5,11 @@
 import { budgetCategoryLogoHtml } from '/brand-logos.js';
 import {
   cadenceLabel, cadenceLabels, cycleRange, filterTransactions, formatDueBadge, groupConfirmedRecurring,
-  nextCadenceDate, shiftAnchor, transversalCategoryGroups,
+  nextCadenceDate, shiftAnchor, shiftYearMonth, transversalCategoryGroups,
 } from '/budget-model.js';
 import { tokenizeLabel } from '/budget-normalizer.js';
 import { drawBudgetDonut, renderBudgetDonutHtml } from '/budget-sankey.js';
+import { subscriptionCalendarHtml, subscriptionLogo } from '/subscription-calendar.js';
 import {
   $, api, base, chev, cls, confirmTap, dayShort, dayText, destroyCharts, esc, euro, hooks, labelBudgetCategory, monthName, openSheet, pct, plural, pref,
   refreshSheet, setPref, sheetOpen, signedEuro, srow, state, subtabs, toast, today, tr,
@@ -45,6 +46,9 @@ const local = {
   txData: { total: 0, items: [] },
   opsDisplayLimit: OPS_PAGE_SIZE,
   recurring: null,
+  calMonth: null,
+  calDay: null,
+  recAllOpen: false,
   search: '',
   catFilter: '',
   uncatOnly: false,
@@ -592,7 +596,7 @@ function abosHtml() {
         const cadenceSuffix = x.cadence && x.cadence !== 'monthly' ? ` · ${cadenceLabel(x.cadence)}` : '';
         const metaTxt = `${catLeafName(x.categoryId)}${cadenceSuffix}`;
         return `<button type="button" class="bg-list-row bg-rec-item" data-bg-rec-open="${x.id}">
-          ${catLogo(x.categoryId, { recurring: true })}
+          ${subscriptionLogo(x, catLogo, 'logo', { recurring: true })}
           <span class="bg-row-l">
             <b>${esc(x.label)}</b>
             <small class="bg-sub-meta"><span class="bg-sub-txt">${esc(metaTxt)}</span>${x.priceChangedAt ? `<span class="bg-price-tag">${esc(tr('Price up', 'Hausse'))}</span>` : ''}</small>
@@ -628,14 +632,21 @@ function abosHtml() {
     </div>
     ${suggested.length ? `<h2>${esc(tr('Suggestions', 'Suggestions'))} (${suggested.length})</h2>
       <div class="card flush">${suggested.map((x) => `<div class="bg-list-row static">
-        ${catLogo(x.categoryId, { recurring: true })}
+        ${subscriptionLogo(x, catLogo, 'logo', { recurring: true })}
         <span class="bg-row-l"><b>${esc(x.label)}</b><small>${esc(cadenceLabel(x.cadence))} · ${euro(x.amount, 2)}</small></span>
         <span class="bg-mini-acts">
           <button type="button" class="chip pos" data-bg-rec-op="confirm" data-id="${x.id}">${esc(tr('Confirm', 'Valider'))}</button>
           <button type="button" class="chip" data-bg-rec-op="ignore" data-id="${x.id}">${esc(tr('Ignore', 'Ignorer'))}</button>
         </span>
       </div>`).join('')}</div>` : ''}
-    ${confirmedHtml}`;
+    <div class="card subcal-card" style="margin-top:10px">${subscriptionCalendarHtml({
+      recurring: r, yearMonth: local.calMonth || now.slice(0, 7), selectedDay: local.calDay, today: now,
+      euro, catLogo, maxLogos: 2, openAttr: 'data-bg-rec-open', cadenceLabel,
+    })}</div>
+    <details class="bg-rec-all" data-bg-rec-all${local.recAllOpen || !confirmed.length ? ' open' : ''}>
+      <summary>${esc(tr(`All subscriptions (${confirmed.length})`, `Tous les abonnements (${confirmed.length})`))}</summary>
+      ${confirmedHtml}
+    </details>`;
 }
 
 function envelopesHtml() {
@@ -851,6 +862,11 @@ function navigatePeriodOrFlow() {
   }
   return ensureBudget({ force: false });
 }
+
+// Liste complète des abonnements : reste dépliée d'un rendu à l'autre.
+document.addEventListener('toggle', (e) => {
+  if (e.target?.matches?.('[data-bg-rec-all]')) local.recAllOpen = e.target.open;
+}, true);
 
 document.addEventListener('click', async (e) => {
   const flowEl = e.target.closest('[data-flow-cat]');
@@ -1084,6 +1100,17 @@ document.addEventListener('click', async (e) => {
       toast(`${r.detected} série(s) détectée(s)`);
       return fetchBudget(true);
     } catch (err) { return toast(err.message); }
+  }
+  if (el.dataset.subcalNav !== undefined) {
+    const delta = Number(el.dataset.subcalNav);
+    const cur = local.calMonth || today().slice(0, 7);
+    local.calMonth = delta === 0 ? null : shiftYearMonth(cur, delta);
+    local.calDay = null;
+    return paint();
+  }
+  if (el.dataset.subcalDay) {
+    local.calDay = el.dataset.subcalDay;
+    return paint();
   }
   if (el.dataset.bgRecOpen) {
     const id = Number(el.dataset.bgRecOpen);

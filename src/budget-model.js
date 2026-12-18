@@ -755,30 +755,90 @@ export function recurringRuntimeStatus(series, today = parisDate()) {
   return 'scheduled';
 }
 
+// Jours de fermeture TARGET2 (virements SEPA) : 1er janvier, Vendredi saint, lundi de Pâques, 1er mai, 25 et 26 décembre.
+function easterSunday(y) {
+  const a = y % 19; const b = Math.floor(y / 100); const c = y % 100;
+  const d = Math.floor(b / 4); const e = b % 4; const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3); const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4); const k = c % 4; const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return fmtDate(y, month, day);
+}
+function isBankHoliday(iso) {
+  const p = parseDate(iso);
+  if (!p) return false;
+  const md = iso.slice(5);
+  if (['01-01', '05-01', '12-25', '12-26'].includes(md)) return true;
+  const easter = easterSunday(p.y);
+  return iso === addDays(easter, -2) || iso === addDays(easter, 1);
+}
+/** Dernier jour ouvré (virements SEPA) au plus tard à cette date : un salaire du samedi tombe le vendredi. */
+export function previousBusinessDay(iso) {
+  let d = iso;
+  for (let guard = 0; guard < 10; guard++) {
+    const wd = new Date(`${d}T12:00:00Z`).getUTCDay();
+    if (wd !== 0 && wd !== 6 && !isBankHoliday(d)) return d;
+    d = addDays(d, -1);
+  }
+  return iso;
+}
+
+/** Date de salaire estimée d'un mois donné (AAAA-MM) pour un jour de paie habituel, ramenée au jour ouvré précédent. */
+export function estimateSalaryDate(yearMonth, payDay) {
+  const m = /^(\d{4})-(\d{2})/.exec(String(yearMonth || ''));
+  const day = Math.round(Number(payDay));
+  if (!m || !(day >= 1 && day <= 31)) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  return previousBusinessDay(fmtDate(y, mo, clampDay(y, mo, day)));
+}
+
 /**
- * Prochaine date de salaire estimée (AAAA-MM-JJ, ≥ today) ou null.
+ * Prochaine date de salaire estimée ou null : { date (≥ today), source, day, history }.
  * 1. Échéance d'une série récurrente de revenus confirmée et à jour, rangée en catégorie Salaire.
- * 2. Sinon, principal crédit Salaire des 45 derniers jours + 1 mois (avancé jusqu'à ≥ today).
+ * 2. Sinon, d'après les salaires des mois précédents (jusqu'à 6) : jour de paie habituel (médiane des
+ *    jours de versement du principal crédit Salaire de chaque mois), ramené au jour ouvré précédent
+ *    (week-end, jours fériés bancaires). Il faut un salaire reçu dans les 45 derniers jours.
+ * `history` : dates des salaires reçus (principal crédit de chaque mois), pour les afficher au calendrier.
  */
 export function predictNextSalaryDate({ salarySeries = [], salaryTxs = [], today = parisDate() } = {}) {
+  // Principal crédit de chaque mois (un acompte en milieu de mois ne déplace pas le jour de paie).
+  const txs = (salaryTxs || []).filter((t) => t?.date && parseDate(t.date) && t.date <= today && Number(t.amount) > 0);
+  const top = Math.max(0, ...txs.map((t) => Number(t.amount)));
+  const byMonth = new Map();
+  for (const t of txs) {
+    if (Number(t.amount) < top * 0.5) continue;
+    const k = t.date.slice(0, 7);
+    const cur = byMonth.get(k);
+    if (!cur || Number(t.amount) > Number(cur.amount) || (Number(t.amount) === Number(cur.amount) && t.date > cur.date)) byMonth.set(k, t);
+  }
+  const mains = [...byMonth.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+  const history = mains.map((t) => t.date).sort();
+
   const fromSeries = (salarySeries || [])
     .filter((s) => s && s.status === 'confirmed' && s.direction === 'income' && s.nextDueDate)
     .filter((s) => !['stale', 'late'].includes(recurringRuntimeStatus(s, today)))
     .map((s) => s.nextDueDate)
     .filter((d) => d >= today)
     .sort()[0];
-  if (fromSeries) return { date: fromSeries, source: 'recurring' };
-  // Le plus gros crédit Salaire récent (un acompte en milieu de mois ne déplace pas le jour de paie).
-  const cutoff = addDays(today, -45);
-  const main = (salaryTxs || [])
-    .filter((t) => t?.date && t.date >= cutoff && t.date <= today)
-    .sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0) || b.date.localeCompare(a.date))[0];
-  if (!main) return null;
-  const last = main.date;
-  let next = nextCadenceDate(last, 'monthly');
-  let guard = 0;
-  while (next < today && guard++ < 3) next = nextCadenceDate(next, 'monthly');
-  return { date: next, source: 'transactions' };
+  if (fromSeries) return { date: fromSeries, source: 'recurring', day: parseDate(fromSeries).d, history };
+
+  const last = mains[0]?.date;
+  if (!last || last < addDays(today, -45)) return null;
+  const days = mains.map((t) => parseDate(t.date).d).sort((a, b) => a - b);
+  const day = days[Math.floor(days.length / 2)];
+  // Premier mois dont la date estimée vient après le dernier salaire reçu (≥ 20 jours d'écart) ;
+  // si elle est déjà passée sans salaire reçu, le salaire est attendu aujourd'hui.
+  const t = parseDate(today);
+  for (let i = 0; i < 3; i++) {
+    const ym = addMonthsYM(t.y, t.m, i);
+    const est = estimateSalaryDate(fmtDate(ym.y, ym.m, 1), day);
+    if (est <= addDays(last, 20)) continue;
+    return { date: est < today ? today : est, source: 'transactions', day, history };
+  }
+  return null;
 }
 
 /** Synthèse des abonnements : totaux mensuels normalisés, agenda 30 j, fil d'activité 60 j et reste à payer avant le salaire. */
@@ -864,9 +924,138 @@ export function recurringSummary(list = [], today = parisDate(), { nextSalary = 
     untilSalary: salaryDate
       ? { date: salaryDate, source: nextSalary.source || null, expense: round2(untilSalaryExpense), count: untilSalaryCount }
       : null,
+    salary: salaryDate
+      ? { next: salaryDate, source: nextSalary.source || null, day: nextSalary.day ?? null, history: nextSalary.history || [] }
+      : null,
     items: enriched,
     upcoming,
     activity,
+  };
+}
+
+/** Retire une échéance selon la cadence (inverse de nextCadenceDate, jour d'origine conservé si possible). */
+export function prevCadenceDate(isoDate, cadence, dayOfMonth = null) {
+  const p = parseDate(isoDate);
+  if (!p) return isoDate;
+  if (cadence === 'weekly') return addDays(isoDate, -7);
+  const monthsMap = { monthly: 1, bimonthly: 2, quarterly: 3, semiannual: 6, annual: 12 };
+  const target = addMonthsYM(p.y, p.m, -(monthsMap[cadence] || 1));
+  return fmtDate(target.y, target.m, clampDay(target.y, target.m, dayOfMonth || p.d));
+}
+
+/** Mois AAAA-MM décalé de `delta` mois. */
+export function shiftYearMonth(yearMonth, delta) {
+  const m = /^(\d{4})-(\d{2})/.exec(String(yearMonth || ''));
+  if (!m) return yearMonth;
+  const r = addMonthsYM(Number(m[1]), Number(m[2]), delta);
+  return `${r.y}-${String(r.m).padStart(2, '0')}`;
+}
+
+/**
+ * Calendrier mensuel des abonnements (semaines du lundi au dimanche).
+ * - Échéances des abonnements confirmés (hors « stale ») : prélèvements passés reconstitués depuis le
+ *   dernier (lastDate, au plus `occurrences` en tout), à venir projetés depuis nextDueDate.
+ *   state : 'paid' (passé), 'due' (à venir), 'late' (échéance dépassée sans prélèvement).
+ * - Salaire : versement reçu ce mois (salary.history), sinon date estimée (salary.next, puis jour de paie
+ *   habituel salary.day pour les mois suivants).
+ * - offMonth : abonnements confirmés sans échéance dans le mois (trimestriels, annuels…).
+ */
+export function subscriptionCalendar({ items = [], salary = null, yearMonth = null, today = parisDate() } = {}) {
+  const ym = /^\d{4}-\d{2}$/.test(String(yearMonth || '')) ? yearMonth : today.slice(0, 7);
+  const y = Number(ym.slice(0, 4));
+  const m = Number(ym.slice(5, 7));
+  const first = fmtDate(y, m, 1);
+  const last = fmtDate(y, m, daysInMonth(y, m));
+  const byDate = new Map();
+  const inMonthIds = new Set();
+  let expenseTotal = 0;
+  let incomeTotal = 0;
+  let remainingExpense = 0;
+
+  const active = (items || []).filter((s) => s && s.status === 'confirmed' && s.runtimeStatus !== 'stale' && s.cadence);
+  for (const s of active) {
+    const occ = new Map();
+    const add = (date, state) => { if (date >= first && date <= last && !occ.has(date)) occ.set(date, state); };
+    // Passé : dernier prélèvement puis en arrière (pas avant le premier prélèvement connu).
+    if (s.lastDate && parseDate(s.lastDate)) {
+      const dom = parseDate(s.lastDate).d;
+      let d = s.lastDate;
+      const maxBack = Math.max(0, (Number(s.occurrences) || 1) - 1);
+      for (let i = 0; i <= maxBack && d >= first; i++) {
+        add(d, 'paid');
+        d = prevCadenceDate(d, s.cadence, dom);
+      }
+    }
+    // À venir : depuis la prochaine échéance.
+    if (s.nextDueDate && parseDate(s.nextDueDate)) {
+      let d = s.nextDueDate;
+      for (let guard = 0; d <= last && guard < 120; guard++) {
+        if (!(s.lastDate && d <= s.lastDate)) add(d, d < today ? 'late' : 'due');
+        d = nextCadenceDate(d, s.cadence);
+      }
+    }
+    for (const [date, state] of occ) {
+      if (!byDate.has(date)) byDate.set(date, []);
+      byDate.get(date).push({
+        id: s.id, label: s.label, merchantKey: s.merchantKey || '', amount: Number(s.amount) || 0,
+        direction: s.direction, categoryId: s.categoryId ?? null, cadence: s.cadence, state,
+      });
+      inMonthIds.add(s.id);
+      if (s.direction === 'income') incomeTotal += Number(s.amount) || 0;
+      else {
+        expenseTotal += Number(s.amount) || 0;
+        if (state !== 'paid') remainingExpense += Number(s.amount) || 0;
+      }
+    }
+  }
+
+  let salaryDate = null;
+  let salaryState = null;
+  if (salary) {
+    const got = (salary.history || []).filter((d) => d >= first && d <= last).sort().pop();
+    if (got) { salaryDate = got; salaryState = 'received'; }
+    else if (salary.next && salary.next >= first && salary.next <= last) { salaryDate = salary.next; salaryState = 'estimated'; }
+    else if (salary.next && salary.day && first > salary.next) {
+      salaryDate = estimateSalaryDate(ym, salary.day);
+      salaryState = 'estimated';
+    }
+  }
+
+  const startWd = (new Date(`${first}T12:00:00Z`).getUTCDay() + 6) % 7; // 0 = lundi
+  const cells = [];
+  let d = addDays(first, -startWd);
+  while (cells.length < 42) {
+    const list = (byDate.get(d) || []).sort((a, b) => (a.direction === b.direction ? b.amount - a.amount : a.direction === 'income' ? -1 : 1));
+    cells.push({
+      date: d,
+      day: parseDate(d).d,
+      inMonth: d >= first && d <= last,
+      isToday: d === today,
+      isPast: d < today,
+      salary: d === salaryDate ? salaryState : null,
+      items: list,
+      expense: round2(list.filter((x) => x.direction !== 'income').reduce((a, x) => a + x.amount, 0)),
+      income: round2(list.filter((x) => x.direction === 'income').reduce((a, x) => a + x.amount, 0)),
+    });
+    d = addDays(d, 1);
+    if (cells.length % 7 === 0 && d > last) break;
+  }
+  const weeks = [];
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+
+  const offMonth = active
+    .filter((s) => !inMonthIds.has(s.id))
+    .sort((a, b) => String(a.nextDueDate || '9999').localeCompare(String(b.nextDueDate || '9999')) || b.amount - a.amount);
+
+  return {
+    yearMonth: ym,
+    isCurrentMonth: ym === today.slice(0, 7),
+    weeks,
+    salary: salaryDate ? { date: salaryDate, state: salaryState } : null,
+    expenseTotal: round2(expenseTotal),
+    incomeTotal: round2(incomeTotal),
+    remainingExpense: round2(remainingExpense),
+    offMonth,
   };
 }
 

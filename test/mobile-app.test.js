@@ -15,7 +15,7 @@ test('appli mobile : page, scripts, manifeste et lien de domaine Android', async
     const page = await fetch(`${base}/app`);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /mobile\.js/);
-    for (const f of ['/mobile.js', '/mobile.css', '/mobile-core.js', '/mobile-route.js', '/mobile-portefeuille.js', '/mobile-perf.js', '/mobile-avenir.js', '/mobile-conseils.js', '/mobile-reglages.js', '/mobile-lens.js', '/lens-donut.js', '/logos/societes/alphabet.png', '/fonts/inter.woff2', '/company-logos.js', '/company-logo-index.js', '/countries.js', '/flags/fr.svg', '/brand-logos.js', '/logos/pictos/terre.png', '/logos/etablissements/saxo.png', '/logos/earth.png', '/logos/co-micron.png']) assert.equal((await fetch(base + f)).status, 200, f);
+    for (const f of ['/mobile.js', '/mobile.css', '/mobile-core.js', '/mobile-route.js', '/mobile-portefeuille.js', '/mobile-perf.js', '/mobile-avenir.js', '/mobile-conseils.js', '/mobile-reglages.js', '/mobile-lens.js', '/lens-donut.js', '/logos/societes/alphabet.png', '/fonts/inter.woff2', '/company-logos.js', '/company-logo-index.js', '/countries.js', '/flags/fr.svg', '/brand-logos.js', '/merchant-logos.js', '/subscription-calendar.js', '/logos/marques/zwift.png', '/logos/pictos/terre.png', '/logos/etablissements/saxo.png', '/logos/earth.png', '/logos/co-micron.png']) assert.equal((await fetch(base + f)).status, 200, f);
     const manifest = await (await fetch(`${base}/app.webmanifest`)).json();
     assert.equal(manifest.start_url, '/app');
     const links = await (await fetch(`${base}/.well-known/assetlinks.json`)).json();

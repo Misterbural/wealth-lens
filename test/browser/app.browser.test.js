@@ -797,6 +797,7 @@ test('site & appli (Lots 1, 2 & 3) : Jeux d’argent net dans Entrées, badge/fi
 
       // Abonnements desktop : logo catégorie + badge ↻ en coin.
       await page.click('#subtabs [data-tab="budget-abos"]');
+      await page.click('#tab-budget .b-rec-all > summary');
       await page.locator('#tab-budget .b-table tbody tr .logo.has-badge .lb-rec').first().waitFor({ state: 'visible', timeout: 5000 });
       assert.ok((await page.locator('#tab-budget .b-table tbody tr .logo.has-badge .lb-rec').count()) >= 1, 'logos avec badge ↻ dans Abonnements desktop');
       assert.deepEqual(errors, []);
@@ -858,6 +859,7 @@ test('site & appli (Lots 1, 2 & 3) : Jeux d’argent net dans Entrées, badge/fi
 
       // Onglet Abonnements mobile : logo catégorie + badge ↻ en coin.
       await page.click('#main [data-bg-sub="abos"]');
+      await page.click('#main .bg-rec-all > summary');
       await page.locator('#main .bg-list-row .logo.has-badge .lb-rec').first().waitFor({ state: 'visible', timeout: 10000 });
       assert.ok((await page.locator('#main .bg-list-row .logo.has-badge .lb-rec').count()) >= 1, 'logos avec badge ↻ dans Abonnements mobile');
       assert.deepEqual(errors, []);
@@ -1216,17 +1218,26 @@ test('Budget › Abonnements : dates sans troncature (375 px), regroupement chro
       await page.click('#tabs [data-group="budget"]');
       await page.waitForSelector('#subtabs [data-tab="budget-abos"]', { state: 'visible' });
       await page.click('#subtabs [data-tab="budget-abos"]');
-      await page.waitForSelector('#tab-budget .b-sched-block', { state: 'visible', timeout: 10000 });
+      await page.waitForSelector('#tab-budget .b-subcal-card', { state: 'visible', timeout: 10000 });
 
-      // Échéancier 30 jours : Orange Fibre Optique (24.99 €) + YouTube Premium Abo (0.99 €) cumulés à 25.98 € sur une seule carte date.
-      const schedTxt = await page.locator('#tab-budget .b-sched-block').innerText();
-      assert.match(schedTxt, /Next 30 days schedule/i);
-      const comboCard = page.locator('#tab-budget .b-sched-day', { hasText: 'Orange Fibre Optique' });
-      assert.equal(await comboCard.count(), 1, 'carte date groupée présente dans l’échéancier desktop');
-      const comboTxt = await comboCard.innerText();
-      assert.match(comboTxt, /YouTube Premium Abo/);
-      assert.match(comboTxt, /25[.,]98\s*€/);
+      // Calendrier des prélèvements : Orange Fibre Optique (24.99 €) + YouTube Premium Abo (0.99 €) le même jour.
+      const comboDate = addDaysIso(todayIso, comboOffset);
+      if (comboDate.slice(0, 7) !== todayIso.slice(0, 7)) await page.click('#tab-budget [data-subcal-nav="1"]');
+      await page.click(`#tab-budget [data-subcal-day="${comboDate}"]`);
+      const comboCell = page.locator(`#tab-budget [data-subcal-day="${comboDate}"]`);
+      assert.equal(await comboCell.locator('.subcal-lg').count(), 2, 'deux pastilles le même jour');
+      assert.match(await comboCell.innerText(), /26\s*€/);
+      const detailTxt = await page.locator('#tab-budget .subcal-detail').innerText();
+      assert.match(detailTxt, /Orange Fibre Optique/);
+      assert.match(detailTxt, /YouTube Premium Abo/);
+      // Logos des organismes reconnus (Orange, YouTube).
+      assert.equal(await page.locator('#tab-budget .subcal-detail [data-merchant-logo]').count(), 2);
+      // Le jour courant est marqué.
+      if (comboDate.slice(0, 7) !== todayIso.slice(0, 7)) await page.click('#tab-budget [data-subcal-nav="0"]');
+      assert.equal(await page.locator(`#tab-budget .subcal-cell.today[data-subcal-day="${todayIso}"]`).count(), 1);
 
+      // Liste complète repliée sous le calendrier.
+      await page.click('#tab-budget .b-rec-all > summary');
       // Colonne Prochaine : compte à rebours + dernier prélèvement.
       const engieRow = page.locator('#tab-budget .b-table tbody tr', { hasText: 'Engie Gaz Elec' });
       const engieDueTxt = await engieRow.locator('.b-due-col').innerText();
@@ -1257,6 +1268,15 @@ test('Budget › Abonnements : dates sans troncature (375 px), regroupement chro
       await page.waitForSelector('#main .screen');
       await page.waitForFunction(() => !document.querySelector('#main [aria-busy="true"]'), null, { timeout: 15000 });
       await page.click('#main [data-bg-sub="abos"]');
+      await page.waitForSelector('#main .subcal-card', { state: 'visible', timeout: 10000 });
+      assert.equal(await page.locator(`#main .subcal-cell.today[data-subcal-day="${todayIso}"]`).count(), 1, 'jour courant marqué');
+      // OVHcloud Serveur (trimestriel) : pas d'échéance ce mois-ci s'il tombe le mois suivant → liste sous le calendrier.
+      const ovhDue = addDaysIso(todayIso, 25);
+      const ovhLast = addDaysIso(todayIso, -65);
+      if (ovhDue.slice(0, 7) !== todayIso.slice(0, 7) && ovhLast.slice(0, 7) !== todayIso.slice(0, 7)) {
+        assert.match(await page.locator('#main .subcal-off').innerText(), /OVHcloud Serveur/);
+      }
+      await page.click('#main .bg-rec-all > summary');
       await page.waitForSelector('#main .bg-rec-item', { state: 'visible', timeout: 10000 });
       await settle(page);
 
@@ -1362,7 +1382,7 @@ test('appli mobile (390×844) : finitions UX (Allocation 2 lignes, #conseils, ax
     await page.click('#main [data-bg-sub="ops"]');
     await page.waitForSelector('#bg-ops-list', { state: 'visible', timeout: 10000 });
     await page.click('#main [data-bg-sub="abos"]');
-    await page.waitForSelector('#main .bg-rec-item', { state: 'visible', timeout: 10000 });
+    await page.waitForSelector('#main .subcal-card', { state: 'visible', timeout: 10000 });
     await settle(page);
     assert.equal(budgetOverviewReqs.length, 1, `1 seul appel /budget/overview attendu (reçu : ${budgetOverviewReqs.join(', ')})`);
 

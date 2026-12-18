@@ -1464,3 +1464,67 @@ p .link-btn { padding: 0; font-size: inherit; }
 .updates-changelog a { color: var(--accent); }
 
 
+
+/* ---- Calendrier des abonnements (subscription-calendar.js) ---- */
+.subcal { --subcal-pay: var(--ok); }
+.subcal-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.subcal-title { flex: 1; text-align: center; display: flex; flex-direction: column; gap: 1px; }
+.subcal-title strong { font-size: 15px; }
+.subcal-title small { color: var(--text-3); font-size: 12px; }
+.subcal-nav { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.subcal-nav-sp { width: 0; }
+.subcal-today { border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.subcal-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 11.5px; color: var(--text-3); margin-bottom: 8px; }
+.subcal-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.subcal-legend .lg-today { width: 10px; height: 10px; border-radius: 3px; border: 2px solid var(--accent); display: inline-block; }
+.subcal-legend .lg-pay, .subcal-pay, .subcal-pay-lg { display: inline-grid; place-items: center; border-radius: 50%; background: var(--subcal-pay); color: #fff; font-weight: 800; font-style: normal; }
+.subcal-legend .lg-pay { width: 14px; height: 14px; font-size: 9px; }
+.subcal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.subcal-wd { text-align: center; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); padding: 2px 0 4px; }
+.subcal-cell { position: relative; min-height: 50px; border-radius: 10px; background: var(--surface-2); border: 1.5px solid transparent; padding: 4px 2px 3px; display: flex; flex-direction: column; align-items: center; gap: 3px; color: var(--text); font: inherit; cursor: pointer; min-width: 0; }
+.subcal-cell.out { opacity: .35; cursor: default; background: transparent; }
+.subcal-cell.past .subcal-num { color: var(--text-3); }
+.subcal-cell.today { border-color: var(--accent); }
+.subcal-cell.today .subcal-num { color: var(--accent); font-weight: 800; }
+.subcal-cell.sel { background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--text-3); }
+.subcal-cell.salary { background: color-mix(in srgb, var(--subcal-pay) 14%, var(--surface-2)); }
+.subcal-cell.salary-estimated { border-style: dashed; border-color: var(--subcal-pay); }
+.subcal-cell.salary-estimated.today { border-style: solid; border-color: var(--accent); }
+.subcal-num { font-size: 12px; font-weight: 600; line-height: 1.2; }
+.subcal-pay { width: 17px; height: 17px; font-size: 10px; flex: none; margin-right: 2px; box-shadow: 0 0 0 1.5px var(--surface-2); }
+.subcal-logos { display: flex; align-items: center; justify-content: center; }
+.subcal-lg { display: block; margin-left: -5px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--surface-2); }
+.subcal-lg:first-child { margin-left: 0; }
+.subcal-lg.st-paid { opacity: .55; }
+.subcal-lg.st-late { box-shadow: 0 0 0 1.5px var(--neg, #d43d45); }
+.subcal-lg .logo.sm, .subcal-lg .logo { width: 17px; height: 17px; display: block; }
+.subcal-more { font-size: 9.5px; font-weight: 700; color: var(--text-2); background: var(--surface-3); border-radius: 999px; padding: 0 3px; margin-left: 1px; line-height: 14px; }
+.subcal-amt { font-size: 10.5px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.subcal-amt.pos { color: var(--ok); }
+.subcal-detail { margin-top: 12px; }
+.subcal-detail-h { font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+.subcal-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 2px; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; text-align: left; }
+button.subcal-row { cursor: pointer; }
+.subcal-row:first-of-type { border-top: 0; }
+.subcal-row .logo { width: 28px; height: 28px; }
+.subcal-row-l { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.subcal-row-l b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.subcal-row-l small { color: var(--text-3); font-size: 12px; }
+.subcal-row-l small .st-paid { color: var(--ok); }
+.subcal-row-l small .st-late { color: var(--neg, #d43d45); }
+.subcal-row-r { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; }
+.subcal-row-r small { font-weight: 400; color: var(--text-3); font-size: 11.5px; }
+.subcal-row-r.pos { color: var(--ok); }
+.subcal-pay-lg { width: 28px; height: 28px; font-size: 14px; flex: none; }
+.subcal-empty { font-size: 13px; margin: 4px 0; }
+.subcal-off { margin-top: 16px; }
+.subcal-off h3 { font-size: 14px; margin: 0 0 4px; }
+.b-subcal-wrap { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr); gap: 28px; align-items: start; }
+.b-subcal-wrap > .subcal-off { margin-top: 0; }
+.b-subcal-card .subcal-cell { min-height: 78px; padding: 6px 4px; }
+.b-subcal-card .subcal-lg .logo { width: 22px; height: 22px; }
+.b-subcal-card .subcal-num { font-size: 13px; }
+.b-subcal-card .subcal-pay { width: 22px; height: 22px; font-size: 12px; }
+@media (max-width: 980px) { .b-subcal-wrap { grid-template-columns: 1fr; } }
+.b-rec-all > summary { cursor: pointer; list-style: revert; }
+.b-rec-all > summary h3 { display: inline; }
