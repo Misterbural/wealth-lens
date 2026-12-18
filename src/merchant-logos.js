@@ -1,8 +1,8 @@
 // Logos des organismes derrière les abonnements (Budget > Abos, calendrier des prélèvements).
 // Tracés repris de Simple Icons (https://simpleicons.org, licence CC0) ; les marques absentes de
 // Simple Icons ont l'icône de leur site officiel (public/logos/marques/, via le service de favicons
-// Google, recadrée sur fond plein de 96 px) ou, à défaut, une pastille à leurs couleurs avec leurs
-// initiales ; Engie et Société Générale reprennent les logos déjà fournis (public/logos/).
+// Google, ou fournie par l'utilisateur pour Lemonade, Intervals.icu et Canal+ ; recadrée sur fond plein
+// de 96 px, le dessin tenant dans le rond) ; à défaut, repli sur l'icône de catégorie ; Engie et Société Générale reprennent les logos déjà fournis (public/logos/).
 // Clé : mot (ou début de mot) cherché dans le libellé de l'abonnement ou sa clé marchand, sans
 // accents ni ponctuation. La première règle qui correspond l'emporte (« Netflix / Canal+ » → Netflix).
 // Module pur, partagé par le site /patrimoine et l'appli /app (servi en /merchant-logos.js).
@@ -26,16 +26,11 @@ const icon = (name, bg, fg = '#fff', k = 0.56) => ({
   bg,
   svg: `<path transform="translate(${(12 - 12 * k).toFixed(2)} ${(12 - 12 * k).toFixed(2)}) scale(${k})" fill="${fg}" d="${PATHS[name]}"/>`,
 });
-// Pastille texte aux couleurs de la marque.
-const text = (txt, bg, fg = '#fff', size = 11) => ({
-  bg,
-  svg: `<text x="12" y="${(12 + size * 0.36).toFixed(1)}" text-anchor="middle" font-size="${size}" font-weight="800" fill="${fg}" font-family="Inter,system-ui,Arial,sans-serif" letter-spacing="-0.4">${txt}</text>`,
-});
 
 /** [mots-clés (début de mot, plusieurs mots = suite exacte), logo]. */
 export const MERCHANT_RULES = [
   [['netflix'], icon('netflix', '#000', '#E50914', 0.6)],
-  [['canal plus', 'canalplus', 'mycanal'], text('C+', '#000', '#fff', 10)],
+  [['canal plus', 'canalplus', 'mycanal'], { img: 'marques/canal-plus' }],
   [['youtube'], icon('youtube', '#fff', '#FF0000', 0.66)],
   [['google', 'alphabet'], icon('google', '#4285F4')],
   [['orange', 'sosh'], { img: 'marques/orange' }],
@@ -45,10 +40,10 @@ export const MERCHANT_RULES = [
   [['engie'], { img: 'societes/engie' }],
   [['societe generale', 'sg'], { img: 'etablissements/societe-generale' }],
   [['zwift'], { img: 'marques/zwift' }],
-  [['lemonade'], text('L', '#FF0083', '#fff', 13)],
+  [['lemonade'], { img: 'marques/lemonade' }],
   [['octopus'], { img: 'marques/octopus-energy' }],
   [['ligue 1', 'ligue1'], { img: 'marques/ligue1plus' }],
-  [['intervals'], text('i', '#4A72C7', '#fff', 14)],
+  [['intervals'], { img: 'marques/intervals-icu' }],
 ];
 
 /** Fichiers à servir sous /logos/<nom>.png (lus par le serveur). */

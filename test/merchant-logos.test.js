@@ -10,7 +10,9 @@ test('merchantLogo reconnaît les organismes des abonnements courants', () => {
   assert.equal(kind('Engie'), 'societes/engie');
   assert.equal(kind('Tenue de compte (SG)'), 'etablissements/societe-generale');
   assert.equal(kind('Netflix / Canal+ (Parents)'), '#000'); // Netflix l'emporte (première règle)
-  assert.equal(kind('Abonnement Canal+'), '#000');
+  assert.equal(kind('Abonnement Canal+'), 'marques/canal-plus');
+  assert.equal(kind('Lemonade (Habitation)'), 'marques/lemonade');
+  assert.equal(kind('Intervals.icu'), 'marques/intervals-icu');
   assert.equal(kind('YouTube Premium'), '#fff');
   assert.equal(kind('Orange Fibre'), 'marques/orange');
   assert.equal(kind('OVHcloud (nom de domaine)'), '#123F6D');
