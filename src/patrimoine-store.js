@@ -58,7 +58,7 @@ export const DEFAULT_SETTINGS = {
   },
   contribution: { envelope: '', mode: 'split' },
   alerts: { enabled: true, rules: true, drift: 5, dayDrop: 3, drawdown: 10, drawdownDays: 30, lineDrop: 8, staleDays: 5, closeSummary: false, tasks: true },
-  budget: { cycleStartDay: 1, salaryCarryoverDay: 25, alertPriceChange: true },
+  budget: { cycleStartDay: 1, salaryCarryoverDay: 25, alertPriceChange: true, alertNewRecurring: true },
   profile: {
     birthDate: null,
     household: null,

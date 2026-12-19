@@ -162,6 +162,61 @@ test('détection abonnements : auto-confirmation, hausse > 5 % → alerte, et ig
   }
 });
 
+test('alertes abonnements : baisse de prix, nouveau prélèvement récurrent (pas à la première synchro) et notification push', async () => {
+  const { store, budgetStore, engine } = await setup();
+  try {
+    const loisirs = budgetStore.categoryBySlug('moi', 'loisirs');
+    const courses = budgetStore.categoryBySlug('moi', 'courses');
+    // Historique bancaire depuis janvier ; Netflix présent dès le début.
+    for (const d of ['2026-01-05', '2026-02-05', '2026-03-05', '2026-04-05', '2026-05-05']) {
+      budgetStore.createManualTransaction('moi', { date: d, amount: -61.2 - Number(d.slice(5, 7)) * 7, merchantLabel: 'Carrefour', categoryId: courses.id });
+    }
+    for (const d of ['2026-01-10', '2026-02-10', '2026-03-10']) {
+      budgetStore.createManualTransaction('moi', { date: d, amount: -13.49, merchantLabel: 'Netflix', categoryId: loisirs.id });
+    }
+    engine.detectRecurring('moi', '2026-03-20');
+    // Netflix existe depuis le début de l'historique : jamais signalé comme nouveau.
+    assert.equal(engine.alertConditions('moi', '2026-03-20').length, 0);
+
+    // Baisse Netflix à 10,99 € le 10 avril -> alerte de baisse.
+    budgetStore.createManualTransaction('moi', { date: '2026-04-10', amount: -10.99, merchantLabel: 'Netflix', categoryId: loisirs.id });
+    // Disney+ apparaît en avril, alors que l'historique remonte à janvier.
+    for (const d of ['2026-04-03', '2026-05-03']) {
+      budgetStore.createManualTransaction('moi', { date: d, amount: -8.99, merchantLabel: 'Disney Plus', categoryId: loisirs.id });
+    }
+    engine.detectRecurring('moi', '2026-05-08');
+    const conds = engine.alertConditions('moi', '2026-05-08');
+    const drop = conds.find((c) => c.key.startsWith('budget:price:'));
+    assert.match(drop.title, /Baisse d’abonnement : Netflix \(-18\.5 %\)/);
+    const fresh = conds.find((c) => c.key.startsWith('budget:new:'));
+    assert.equal(fresh.key, 'budget:new:disney plus:2026-04-03');
+    assert.match(fresh.title, /Nouveau prélèvement récurrent : Disney Plus \(8,99 €\/mois\)/);
+    assert.match(fresh.text, /À confirmer/);
+    assert.match(engine.alertConditions('moi', '2026-05-08', 'en').find((c) => c.key.startsWith('budget:new:')).title, /New recurring payment: Disney Plus \(€8\.99\/month\)/);
+
+    // Passées dans le système d'alertes : notifiées en push une seule fois.
+    const { openAlerts } = await import('../src/patrimoine-alerts.js');
+    const alerts = openAlerts(store, { extra: (id, today, lang) => engine.alertConditions(id, today, lang) });
+    const pushed = [];
+    const notify = async (id, list) => { pushed.push(...list.map((a) => a.key)); return true; };
+    await alerts.check('moi', { today: '2026-05-08', notify });
+    assert.deepEqual(pushed.filter((k) => k.startsWith('budget:')).sort(), [drop.key, fresh.key].sort());
+    await alerts.check('moi', { today: '2026-05-09', notify });
+    assert.equal(pushed.filter((k) => k.startsWith('budget:')).length, 2);
+
+    // Réglages : chaque type d'alerte se coupe séparément.
+    store.write('moi', 'settings-patch', { budget: { alertNewRecurring: false } });
+    assert.deepEqual(engine.alertConditions('moi', '2026-05-08').map((c) => c.key), [drop.key]);
+    store.write('moi', 'settings-patch', { budget: { alertNewRecurring: true, alertPriceChange: false } });
+    assert.deepEqual(engine.alertConditions('moi', '2026-05-08').map((c) => c.key), [fresh.key]);
+    // Une fois ignorée, la série n'alerte plus.
+    budgetStore.updateRecurringStatus('moi', budgetStore.listRecurring('moi').find((r) => r.merchantKey === 'disney plus').id, 'ignore');
+    assert.equal(engine.alertConditions('moi', '2026-05-08').length, 0);
+  } finally {
+    store.close();
+  }
+});
+
 test('enveloppes refusent le chevauchement parent/enfant et les transactions refusent une catégorie parente', async () => {
   const { store, budgetStore } = await setup();
   try {

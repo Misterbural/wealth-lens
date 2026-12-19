@@ -601,7 +601,7 @@ function abosHtml() {
           ${subscriptionLogo(x, catLogo, 'logo', { recurring: true })}
           <span class="bg-row-l">
             <b>${esc(x.label)}</b>
-            <small class="bg-sub-meta"><span class="bg-sub-txt">${esc(metaTxt)}</span>${x.priceChangedAt ? `<span class="bg-price-tag">${esc(tr('Price up', 'Hausse'))}</span>` : ''}</small>
+            <small class="bg-sub-meta"><span class="bg-sub-txt">${esc(metaTxt)}</span>${x.priceChangedAt ? `<span class="bg-price-tag">${esc(x.previousAmount !== null && x.amount < x.previousAmount ? tr('Price down', 'Baisse') : tr('Price up', 'Hausse'))}</span>` : ''}</small>
           </span>
           <span class="bg-row-r">
             <b class="${x.direction === 'income' ? 'pos' : ''}">${x.direction === 'income' ? '+' : ''}${euro(x.amount, 2)}</b>
@@ -803,13 +803,14 @@ function recSheet() {
   const lastHtml = x.lastDate
     ? `${esc(dayText(x.lastDate))}${occTxt ? ` · ${esc(occTxt)}` : ''}`
     : (occTxt ? esc(occTxt) : '—');
+  const priceDown = x.previousAmount !== null && x.amount < x.previousAmount;
   const priceAlert = x.priceChangedAt
     ? `<div class="bg-rec-alert">
         <div class="bg-rec-alert-txt">
-          <b>${esc(tr('Price hike detected', 'Hausse détectée'))}</b>
+          <b>${esc(priceDown ? tr('Price drop detected', 'Baisse détectée') : tr('Price hike detected', 'Hausse détectée'))}</b>
           <small>${x.previousAmount !== null ? `${esc(tr('Previous:', 'Avant :'))} ${euro(x.previousAmount, 2)} → ${euro(x.amount, 2)}` : `${esc(tr('Changed on', 'Modifié le'))} ${esc(dayText(x.priceChangedAt))}`}</small>
         </div>
-        <button type="button" class="btn" data-bg-rec-op="ack-price" data-id="${x.id}">${esc(tr('Acknowledge hike', 'Acquitter la hausse'))}</button>
+        <button type="button" class="btn" data-bg-rec-op="ack-price" data-id="${x.id}">${esc(priceDown ? tr('Acknowledge drop', 'Acquitter la baisse') : tr('Acknowledge hike', 'Acquitter la hausse'))}</button>
       </div>`
     : '';
   const isLate = x.runtimeStatus === 'late';

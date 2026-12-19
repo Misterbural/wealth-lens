@@ -63,7 +63,7 @@ These figures are built from the **transaction ledger** (buys, sells, contributi
 > **Don’t feel like typing a transaction?** Just describe it to your AI assistant ("yesterday I bought 12 shares of Amundi MSCI World at €98.40 in my PEA, €1 fee") or hand it your broker’s trade confirmation or statement: through the MCP server (`add_movement` tool, `portefeuille:write` scope) it creates the transactions itself, with a `dry_run` preview first if you want one.
 
 ### 5. Cashflow Budget, Sankey Diagram & Open Banking (PSD2)
-Understand where every euro goes with interactive Sankey cashflow charts (net or gross), automatic internal transfer cancellation, recurring subscription detection, monthly spending envelopes, customizable categorization rules, and optional Open Banking sync via **Enable Banking (PSD2)**.
+Understand where every euro goes with interactive Sankey cashflow charts (net or gross), automatic internal transfer cancellation, recurring subscription detection (with alerts and push notifications when a subscription changes price or a new recurring payment appears), monthly spending envelopes, customizable categorization rules, and optional Open Banking sync via **Enable Banking (PSD2)**.
 
 <table>
   <tr>

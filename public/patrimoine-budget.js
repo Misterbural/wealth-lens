@@ -901,6 +901,7 @@ export function initBudget(ctx) {
     const carryEnabled = rawCarry >= 20 && rawCarry <= 28;
     const carryDay = carryEnabled ? rawCarry : 25;
     const alertPrice = bSettings.alertPriceChange !== false;
+    const alertNewRec = bSettings.alertNewRecurring !== false;
     const manualAccs = st.accounts.filter((a) => a.source === 'manual');
     const parentCats = st.categories.filter((c) => !c.parentId);
 
@@ -926,7 +927,10 @@ export function initBudget(ctx) {
             <input type="number" id="b-cycle-day" min="1" max="28" value="${curDay}" style="width:90px">
           </label>
           <label class="chk-inline" style="margin-bottom:8px">
-            <input type="checkbox" id="b-alert-price" ${alertPrice ? 'checked' : ''}> ${esc(tr('Alert on confirmed subscription price hike (> 5%)', 'Alerter lors d’une hausse d’abonnement confirmé (> 5 %)'))}
+            <input type="checkbox" id="b-alert-price" ${alertPrice ? 'checked' : ''}> ${esc(tr('Alert when a confirmed subscription changes price (> 5%)', 'Alerter quand un abonnement confirmé change de prix (> 5 %)'))}
+          </label>
+          <label class="chk-inline" style="margin-bottom:8px">
+            <input type="checkbox" id="b-alert-new-rec" ${alertNewRec ? 'checked' : ''}> ${esc(tr('Alert on a new recurring payment', 'Alerter lors d’un nouveau prélèvement récurrent'))}
           </label>
         </div>
         <div class="inline-form b-carryover-row">
@@ -1301,10 +1305,11 @@ export function initBudget(ctx) {
     if (btn.hasAttribute('data-b-save-cfg')) {
       const day = Math.max(1, Math.min(28, Math.round(Number($('#b-cycle-day')?.value) || 1)));
       const alertPriceChange = !!$('#b-alert-price')?.checked;
+      const alertNewRecurring = !!$('#b-alert-new-rec')?.checked;
       const carryEnabled = !!$('#b-salary-carryover')?.checked;
       const carryDay = Math.max(20, Math.min(28, Math.round(Number($('#b-salary-carryover-day')?.value) || 25)));
       const salaryCarryoverDay = carryEnabled ? carryDay : 0;
-      ctx.settings().budget = { ...(ctx.settings().budget || {}), cycleStartDay: day, salaryCarryoverDay, alertPriceChange };
+      ctx.settings().budget = { ...(ctx.settings().budget || {}), cycleStartDay: day, salaryCarryoverDay, alertPriceChange, alertNewRecurring };
       try {
         await ctx.saveSettings();
       } catch (err) {
