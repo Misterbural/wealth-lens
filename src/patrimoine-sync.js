@@ -455,6 +455,9 @@ const periodicState = { rebalanceDate: null, rebalanceSlot: null, indexRefreshDa
 /** Time (Europe/Paris) of the daily index download: ETF providers have published the previous day's holdings by then. */
 export const INDEX_REFRESH_TIME = '10:00';
 
+/** Time (Europe/Paris) of the nightly warm-up of index pages (ETF price histories, rebalance history). */
+export const INDEX_WARMUP_TIME = '05:00';
+
 /**
  * Executes Wealth Lens periodic maintenance jobs inside the Node scheduler:
  * - Scheduled physical-ETF / index rebalance check (default: twice a month on the 1st & 15th
@@ -462,13 +465,28 @@ export const INDEX_REFRESH_TIME = '10:00';
  * - Weekly backtest dataset refresh (Saturday from 07:00 Europe/Paris)
  * - Daily active-funds monthly report check (from 06:30 Europe/Paris)
  * - Daily GitHub Release update check (from 09:00 Europe/Paris) + Web Push notification once per new version
+ * - Nightly warm-up of the index pages (from 05:00 Europe/Paris, in the background): ETF price
+ *   histories and profiles of the tracking card, rebalance history, so a page opens at once
  */
 export async function runPeriodicJobs(
   store,
-  { now = new Date(), getRebalances = null, getIndicesData = null, afterIndicesRefresh = null, rebalanceCadence = null, refreshBacktest = null, refreshActiveFunds = null, getUpdates = null, getPush = null, notify = null, log = () => {}, state = periodicState } = {},
+  { now = new Date(), getRebalances = null, getIndicesData = null, afterIndicesRefresh = null, rebalanceCadence = null, refreshBacktest = null, refreshActiveFunds = null, getUpdates = null, getPush = null, notify = null, warmIndexPages = null, log = () => {}, state = periodicState } = {},
 ) {
   const t = parisNow(now);
   const done = [];
+
+  // Préchargement des fiches d'indice, une fois par jour (la nuit, ou au premier passage après un
+  // redémarrage) : il tourne à part, sans retarder les autres tâches du passage.
+  if (warmIndexPages && t.time >= INDEX_WARMUP_TIME && state.warmDate !== t.date && !state.warming) {
+    state.warmDate = t.date;
+    state.warming = true;
+    Promise.resolve()
+      .then(() => warmIndexPages())
+      .then((n) => { if (n) log(`wealth-lens: index pages warmed up (${n})`); })
+      .catch((e) => log(`wealth-lens: index pages warm-up failed (${e.message})`))
+      .finally(() => { state.warming = false; });
+    done.push('index pages warm-up started');
+  }
 
   const notifyChanges = async (changes) => {
     if (!notify || !changes.length) return;
@@ -579,7 +597,7 @@ export async function runPeriodicJobs(
 
 export function startScheduler(
   getStore,
-  { log = console.log, getAlerts = null, notify = null, getReports = null, getBank = null, getToday = null, getRebalances = null, getIndicesData = null, afterIndicesRefresh = null, getUpdates = null, getPush = null, refreshBacktest = null, refreshActiveFunds = null } = {},
+  { log = console.log, getAlerts = null, notify = null, getReports = null, getBank = null, getToday = null, getRebalances = null, getIndicesData = null, afterIndicesRefresh = null, getUpdates = null, getPush = null, refreshBacktest = null, refreshActiveFunds = null, warmIndexPages = null } = {},
 ) {
   const days = String(process.env.WEALTH_LENS_SNAPSHOT_DAYS || process.env.PATRIMOINE_SNAPSHOT_DAYS || SNAPSHOT_DAYS.join(','))
     .split(',')
@@ -595,7 +613,7 @@ export function startScheduler(
       const done = getBank ? await (await getBank()).tick() : [];
       done.push(...await runSchedule(store, { days, log, fetchHistory: defaultFetchHistory, alerts: getAlerts ? await getAlerts() : null, notify, today: getToday ? await getToday() : null }));
       if (getReports) done.push(...(await (await getReports()).tick()));
-      done.push(...await runPeriodicJobs(store, { getRebalances, getIndicesData, afterIndicesRefresh, refreshBacktest, refreshActiveFunds, getUpdates, getPush, notify, log }));
+      done.push(...await runPeriodicJobs(store, { getRebalances, getIndicesData, afterIndicesRefresh, refreshBacktest, refreshActiveFunds, getUpdates, getPush, notify, warmIndexPages, log }));
 
       const saved = store.backup?.({ date: now.date });
       if (saved) done.push(`backup ${saved}`);
