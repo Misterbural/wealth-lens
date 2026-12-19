@@ -1167,6 +1167,50 @@ export function saleTaxSummary(results, totalValue) {
   };
 }
 
+// ------------------------------------------------------------------ plafonds de versements
+
+/** Plafonds légaux de versements (2026) : PEA 150 000 €, PEA + PEA-PME 225 000 € au total. */
+export const CONTRIBUTION_CEILINGS = { PEA: 150000, 'PEA-PME': 225000 };
+
+/**
+ * Remplissage du plafond de versements des PEA et PEA-PME.
+ * Versé = versements avant le journal (saisis dans les réglages de l'enveloppe) + versements du journal.
+ * Les retraits ne libèrent pas de plafond : seuls les versements comptent. Le plafond du PEA-PME est
+ * ce qui reste des 225 000 € une fois les versements des PEA déduits.
+ * Renvoie { [enveloppe]: { kind, ceiling, paid, remaining, pct, incomplete } } ; incomplete quand
+ * l'enveloppe a été ouverte bien avant son premier versement du journal sans versements antérieurs saisis.
+ */
+export function contributionCeilings({ positions, movements, accounts }) {
+  const list = accountList({ positions, movements, accounts }).filter((a) => CONTRIBUTION_CEILINGS[a.kind]);
+  if (!list.length) return {};
+  const byEnv = new Map();
+  for (const m of movements || []) {
+    if (m.type !== 'versement') continue;
+    const k = norm(m.envelope);
+    const e = byEnv.get(k) || { paid: 0, first: m.date };
+    e.paid += num(m.amount) ?? 0;
+    if (m.date < e.first) e.first = m.date;
+    byEnv.set(k, e);
+  }
+  const rows = list.map((a) => {
+    const j = byEnv.get(norm(a.name));
+    const prior = num(a.contributions);
+    const gapDays = a.opened && j?.first ? (Date.parse(j.first) - Date.parse(a.opened)) / 86400000 : null;
+    const incomplete = prior === null && (!j || gapDays === null || gapDays > 31);
+    return { name: a.name, kind: a.kind, paid: (prior ?? 0) + (j?.paid ?? 0), incomplete };
+  });
+  const peaPaid = rows.filter((r) => r.kind === 'PEA').reduce((s, r) => s + r.paid, 0);
+  const out = {};
+  for (const r of rows) {
+    const ceiling = r.kind === 'PEA' ? CONTRIBUTION_CEILINGS.PEA : Math.max(0, CONTRIBUTION_CEILINGS['PEA-PME'] - Math.min(peaPaid, CONTRIBUTION_CEILINGS.PEA));
+    out[r.name] = {
+      kind: r.kind, ceiling, paid: r.paid, remaining: Math.max(0, ceiling - r.paid),
+      pct: ceiling > 0 ? Math.min(100, (r.paid / ceiling) * 100) : 100, incomplete: r.incomplete,
+    };
+  }
+  return out;
+}
+
 const fmtPct = (v) => ui(`${v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`, `${v.toLocaleString('en-GB', { maximumFractionDigits: 1 })}%`);
 const euro = (v) => ui(`${Math.round(v).toLocaleString('fr-FR')} €`, `€${Math.round(v).toLocaleString('en-GB')}`);
 export const frDate = (d) => (d ? d.split('-').reverse().join('/') : '—');
