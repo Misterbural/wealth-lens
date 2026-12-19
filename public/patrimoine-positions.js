@@ -624,6 +624,7 @@ function renderPosDrawer() {
       <div><span>${esc(tr('Avg cost', 'PRU'))}</span><b>${positionCell(p, i, 'pru')}</b></div>
     </div>
     ${tracked && numOrNull(p.quantity) > 0 ? `<button type="button" class="btn-secondary d-move" data-pos-move="${i}">${esc(tr('+ Transaction (buy, sell…)', '+ Mouvement (achat, vente…)'))}</button>` : ''}
+    ${p.indexKey && !isCash(p) ? `<button type="button" class="btn-secondary d-move" data-td-measure="${esc(Number(p.leverage) > 1 ? `${p.indexKey}_x${Number(p.leverage)}` : p.indexKey)}">${esc(tr('Measure the gap vs its index (fees included)', 'Mesurer l’écart à son indice (frais compris)'))}</button>` : ''}
     ${isScpiLine(p) ? priceChangesHtml(p) : ''}
     ${isCash(p) ? pendingBlock(p, i) : ''}
     ${savingsBlock(p, i)}

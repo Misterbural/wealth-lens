@@ -145,3 +145,70 @@ Providers are called once a day per index, not on every view:
 - Rebalance tracking compares two snapshots only when they come from the same source. When the source changes
   (for example MSCI tool → physical ETF), a new baseline is recorded instead of a false rebalance
   ([`src/rebalances.js`](../src/rebalances.js), `sourceChanged`).
+
+## ETF tracking difference (real gap, fees included)
+
+Each index page (Settings → Index Data & Sources, desktop and mobile) has an **ETFs tracking this index** card.
+The **⇄ Compare ETFs** button of the index list and the **Measure the gap vs its index** button of a position
+open it directly. Computed by [`src/tracking-difference.js`](../src/tracking-difference.js)
+(`GET /api/indices/:key/tracking?selected=<ids>`), ETF profiles by [`src/etf-info.js`](../src/etf-info.js),
+shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
+
+- **ETF list**: the profile's lines linked to the index (one per ISIN; a sold line, 0 units, stays shown but is not
+  selected), the index's list, then ETFs added on the card. The list is `tracking_etfs` in
+  [`catalog.yaml`](../catalog.yaml) for a default index (ISIN, name, PEA eligibility, Yahoo symbol, leverage, and
+  the leveraged index's currency when it is not the euro), or the ETF of the composition source for an index you
+  added (ISIN read from its URL). Assets under management and fees are market data, read live (below), not stored
+  in the repository; a fee is written in the catalog only for an ETF justETF does not list yet.
+- **Cards**: one full-width line per ETF (ticker, name, ISIN, assets, unit price with its currency, fees, PEA and
+  ×2 badges), selected by a click (coloured outline, same colour as its curve), grouped PEA
+  eligible / not PEA eligible, by assets under management. Shown: my lines, the 3 largest PEA-eligible and the 3
+  largest other ETFs of the list, and the ETFs I added; an ETF without price history is not shown (unless I added it). **+ Add an ETF** opens the other ETFs of
+  the index (the rest of the list, then every ETF justETF lists for the index, catalog key `justetf`), with a
+  search, or takes any ISIN (check digit verified). An ETF added from there is pinned on the card; added ETFs are
+  stored for the whole instance in the SQLite `meta` table, key `tracking:<index>`, and only those can be removed.
+- **Selection**: my lines are selected by default; without any, the largest non-leveraged ETF only. Selecting or
+  deselecting reloads the comparison over the **longest period shared by the selected ETFs** (the youngest sets the
+  start). Summary: total gap over the period, gap per year, fees (TER) and **beyond fees** = gap per year + fees
+  (negative: the fund lost more than its stated fees; positive: securities lending or withholding-tax gains),
+  tracking error; large figures when one ETF is selected, a table otherwise. Chart: cumulative gap of each selected
+  ETF, same colour as its card. Under it, folded: gap per year over 1, 3, 5, 10 years and since launch of every
+  ETF shown (each over its own periods), and year by year for the selected ETFs.
+- **Leveraged indices**: MSCI World ×2, MSCI USA ×2 and Nasdaq-100 ×2 (`leveraged_indices` in
+  [`catalog.yaml`](../catalog.yaml), key `<base>_x2`) have their own page right after their base index, with their
+  own ETF list (LWLD, CL2, LQQ). Same companies as the base index: the page shows the base composition and sources,
+  with no download or rebalance tracking of its own. A position stays linked to the base index with its leverage
+  (CL2: MSCI USA, ×2) and shows on the ×2 page, not on the base page; its "Measure the gap" button opens the ×2
+  page. MSCI does not publish its leveraged index levels for free (the public end-of-day tool returns nothing for
+  them, e.g. MSCI USA Leveraged 2x, code 137619), so the index is rebuilt from the base series (below).
+- **ETF profiles**: justETF French profile page (`etf-profile.html?isin=`): name, ticker, PEA eligibility, TER,
+  fund size, launch date, replication, distribution, fund currency and listings (exchange, currency, ticker →
+  Yahoo symbol). Cached a week in the SQLite table `etf_info` (stale copy kept when justETF does not answer); the
+  index list page is cached a week in `meta` (`justetf-list:<page>`).
+- **Prices**: Yahoo Finance daily prices adjusted for distributions (cached for the day): the line's symbol, the
+  catalog symbol, then the euro listings of the profile, then a Yahoo search by ISIN. A series must be up to date
+  (last price within 10 days, not frozen) to be used; otherwise justETF's total-return series is used for the
+  measure only (never for valuations: it is forward-adjusted and rounded). Yahoo is preferred because its closes
+  are raw values with full history; justETF covers ETFs Yahoo freezes or lacks. Cleaning before measuring:
+  runs of 5 or more identical prices keep only the first; the first sparse weeks of a listing are skipped; one-day
+  spikes that come back within 3 sessions are dropped; a jump of ×2.5 or more (unit change) and an unconverted
+  dollar → euro quote switch are rescaled. Endpoints use the geometric mean of the ETF / index ratio over the
+  last 5 sessions (10 for a leveraged ETF), because Paris and the index do not close at the same time.
+  Distributing share classes may still lose dividends on Yahoo: prefer accumulating classes.
+- **Index**: the daily backtest series (MSCI net in euros, S&P 500 gross total return, Nasdaq-100 price plus
+  estimated dividend). S&P 500 and Nasdaq-100 are flagged: European ETFs track the net S&P 500, so the gap shown
+  is about 0.2 to 0.3 %/yr worse than the issuer's, but right for the backtest, which uses the same gross series.
+  For a daily leveraged ETF the index is rebuilt day by day: in euros, `L × index return − (L − 1) × €STR ×
+  days/360`; for an ETF whose leveraged index is in dollars (e.g. Amundi PEA MSCI World 2x), the index is
+  converted to dollars (EURUSD=X), leveraged with the 13-week T-bill rate (^IRX) and converted back. The currency
+  comes from the catalog (`leverage_base`) or the fund currency on justETF, else from the one that fits the ETF
+  day by day best. An index without a series (EURO STOXX 50, STOXX Europe 600, FTSE Global All Cap, active funds)
+  compares the ETFs with a reference: the largest accumulating, non-leveraged ETF with 3 years of history.
+- **Figures**: gap = ETF annualised return − index annualised return (negative: the ETF did worse); no gap per
+  year under 6 months, only the total; tracking error = standard deviation of monthly gaps × √12 (6 months
+  minimum).
+- **Use in the backtest**: saves the 5-year gap (else 3 years, else since launch if at least one year) as the
+  tracking difference of the "My target" strategy for this index and leverage (profile setting `backtestTd`, key
+  `index|leverage`). The value saved is the continuous lag `−ln(cumulative ratio) / years`, the form the backtest
+  removes day by day, which is the yearly gap divided by (1 + index return). The backtest still rebuilds leveraged
+  indices in euros.

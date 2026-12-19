@@ -21,9 +21,7 @@ import {
   RENTE_SLIDERS, TAX_SLIDER, mcParams, renderMonteCarlo, renderMonteCarloParams, renderProjection, renderProjectionNumbers, renderRente, renderRenteSliders, scheduleMonteCarlo, setSetting,
 } from '/patrimoine-projection.js';
 import { refreshLensCompany, renderLens, runLens } from '/patrimoine-lens.js';
-import {
-  authUi, backtestUi, historyImportUi, importFile, loadPerson, perf, renderAll, setMasked, showError, showGroup, showOnboarding, showTab,
-} from '/patrimoine.js';
+import { authUi, backtestUi, historyImportUi, importFile, indicesUi, loadPerson, perf, renderAll, setMasked, showError, showGroup, showOnboarding, showTab } from '/patrimoine.js';
 
 export function bindEvents() {
   document.addEventListener('change', async (e) => {
@@ -289,6 +287,11 @@ export function bindEvents() {
     if (el.closest('#tabs')) return showGroup(el.dataset.group);
     if (el.closest('#subtabs')) return showTab(el.dataset.tab);
     if (el.dataset.goto) return showTab(el.dataset.goto);
+    if (el.dataset.tdMeasure) {
+      closePosDrawer();
+      showTab('reglages');
+      return indicesUi.openIndex(el.dataset.tdMeasure, { tracking: true });
+    }
     if (el.id === 'refresh-prices') return refreshQuotes(el);
     if (el.id === 'rente-defaults') {
       Object.assign(state.data.settings.rente, RENTE_DEFAULTS);

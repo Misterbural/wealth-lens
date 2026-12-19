@@ -12,6 +12,7 @@ import {
 import { labelMcpScope, labelSector } from '/i18n-client.js';
 import { drawLensDonuts, lensDonutsHtml, updateLensCompanyCard } from '/lens-donut.js';
 import { projectionSheet } from '/mobile-avenir.js';
+import { bindTracking, drawTrackingChart, loadTracking, trackingHtml } from '/tracking-ui.js';
 import { profileSheet } from '/mobile-indicators.js';
 import {
   createMobileUpdatesClient, detectMobileBrowser, dismissAppInstallBanner, isAppInstallDismissed,
@@ -36,6 +37,7 @@ const local = {
   idxErr: '', idxMsg: '', idxLogos: null, idxOpen: {}, idxFilter: {}, idxSearchOpen: false, idxGeo: 'country',
   idxRebDate: null, idxRebDetail: null, idxRebLoading: false,
   idxFundDate: null, idxFundDetail: null, idxFundLoading: false,
+  idxTd: { key: null, data: null, loading: false, error: '', busy: false, message: '', top: false }, idxTdChart: null, idxTdPick: false,
   idxCmpA: 'msci_world', idxCmpB: 'sp500', idxCmpData: null, idxCmpLoading: false, idxCmpErr: '', idxCmpTab: 'companies', idxCmpQuery: '',
 };
 
@@ -998,7 +1000,32 @@ async function loadMobileIndices() {
   }
 }
 
-async function openMobileIndexDetail(key) {
+let mTdSeq = 0;
+async function loadMobileTd(key, { keep = false } = {}) {
+  local.idxTd = { ...local.idxTd, key, data: keep ? local.idxTd.data : null, error: '', message: keep ? local.idxTd.message : '', selected: keep ? local.idxTd.selected : null, picker: keep ? local.idxTd.picker : null, loading: true };
+  const seq = ++mTdSeq;
+  if (keep && sheetOpen() && local.idxKey === key) refreshSheet();
+  try {
+    const data = await loadTracking(api, key, PERSON, local.idxTd.selected);
+    if (local.idxTd.key === key && seq === mTdSeq) local.idxTd.data = data;
+  } catch (e) {
+    if (local.idxTd.key === key && seq === mTdSeq) local.idxTd.error = e.message;
+  } finally {
+    if (local.idxTd.key === key && seq === mTdSeq) {
+      local.idxTd.loading = false;
+      if (sheetOpen() && local.idxKey === key) refreshSheet();
+    }
+  }
+}
+
+function mobileTdHtml() {
+  const d = local.idxTd;
+  return `<div class="m-td" id="m-td">${trackingHtml(d.data, { mobile: true, loading: d.loading, error: d.error, busy: d.busy, message: d.message, picker: d.picker, usedTd: state.data?.settings?.backtestTd || {}, canUse: !!state.data })}</div>`;
+}
+
+async function openMobileIndexDetail(key, { tracking = false } = {}) {
+  local.idxTd.top = tracking;
+  loadMobileTd(key);
   local.idxKey = key;
   local.idxDetail = null;
   local.idxLoading = true;
@@ -1044,6 +1071,8 @@ function indicesSheet() {
   return `<h3>${esc(t('indicesDataTitle'))}</h3>
     <div class="sub">${esc(mIdxCadenceLabel(local.indicesCadence))} · ${esc(tr('Tap an index to inspect its source, sync date, composition donuts, and rebalances.', 'Touchez un indice pour voir sa source, date de synchro, donuts et rebalancements.'))}</div>
     <button type="button" class="btn block primary" style="margin-top:8px" data-m-idx-compare="">⇄ ${esc(tr('Compare two indices', 'Comparer deux indices'))}</button>
+    <button type="button" class="btn block" style="margin-top:6px" data-m-td-pick aria-expanded="${local.idxTdPick}">⇄ ${esc(tr('Compare ETFs', 'Comparer des ETF'))}</button>
+    ${local.idxTdPick ? `<p class="note" style="margin-top:6px">${esc(tr('Which index do the ETFs track?', 'Quel indice répliquent les ETF ?'))}</p><div class="menu card flush">${(local.indices || []).map((ix) => `<button type="button" class="mrow" data-m-td-open="${esc(ix.key)}"><span class="mt">${esc(ix.label)}</span>${chev}</button>`).join('')}</div>` : ''}
     ${local.indicesErr ? `<p class="errmsg">${esc(local.indicesErr)}</p>` : ''}
     ${local.indicesBusy && !list ? `<p class="note">${esc(t('loading'))}</p>` : ''}
     ${(list || []).length ? `<div class="menu card flush" style="margin-top:8px">${list.map((ix) => {
@@ -1365,7 +1394,9 @@ function indexDetailSheet() {
       ${reb.canWatch ? `<button type="button" class="btn" data-m-idx-watch ${busy}>${esc(reb.watched ? t('rebalancesRemove') : t('rebalancesAddBtn'))}</button>` : ''}
     </div>
     <button type="button" class="btn block" style="margin-top:6px" data-m-idx-compare="${esc(d.key)}">⇄ ${esc(tr('Compare with another index', 'Comparer avec un autre indice'))}</button>
+    ${local.idxTd.top ? mobileTdHtml() : ''}
     ${donutsHtml}
+    ${local.idxTd.top ? '' : mobileTdHtml()}
     ${isActiveFund
       ? `<h3 class="sub-h">${esc(tr('Monthly manager reports', 'Rapports mensuels du gérant'))}</h3>
         <p class="note">${esc(
@@ -1377,7 +1408,9 @@ function indexDetailSheet() {
         ${fhDetailHtml}`
       : `<h3 class="sub-h">${esc(tr('Rebalance history', 'Rebalancements'))}</h3>
         <p class="note">${esc(
-          !reb.watched
+          d.leveragedOf
+            ? tr(`Same companies as ${d.label.replace(/\s*×\d+$/, '')}: its rebalances are on the base index's page.`, `Mêmes sociétés que le ${d.label.replace(/\s*×\d+$/, '')} : ses rebalancements sont sur la fiche de l’indice de base.`)
+            : !reb.watched
             ? tr('Enable tracking above to detect constituent entries, exits, and turnover.', 'Activez le suivi ci-dessus pour détecter les entrées, sorties et rotations.')
             : !reb.latest
               ? t('rebalancesPending')
@@ -1392,6 +1425,24 @@ function indexDetailSheet() {
 onSheetRender((el) => {
   if (el.querySelector('#m-idx-donuts')) {
     drawLensDonuts(M_IDX_GROUP);
+  }
+  try { local.idxTdChart?.destroy(); } catch {}
+  local.idxTdChart = drawTrackingChart(el.querySelector('#m-td-chart'), local.idxTd.data);
+  bindTracking(el.querySelector('#m-td'), {
+    api,
+    st: local.idxTd,
+    render: refreshSheet,
+    reload: () => loadMobileTd(local.idxTd.key, { keep: true }),
+    useInBacktest: state.data
+      ? (key, td) => {
+        state.data.settings.backtestTd = { ...(state.data.settings.backtestTd || {}), [key]: td };
+        save('settings', 0);
+      }
+      : null,
+  });
+  if (local.idxTd.top && local.idxTd.data && el.querySelector('#m-td')) {
+    local.idxTd.top = 'shown';
+    el.querySelector('#m-td').scrollIntoView?.({ block: 'start' });
   }
 });
 
@@ -1511,6 +1562,12 @@ document.addEventListener('click', (e) => {
     local.idxCmpTab = el.dataset.mIdxCmptab;
     return refreshSheet();
   }
+  if (el.hasAttribute('data-m-td-pick')) {
+    local.idxTdPick = !local.idxTdPick;
+    return refreshSheet();
+  }
+  if (el.dataset.mTdOpen) return openMobileIndexDetail(el.dataset.mTdOpen, { tracking: true });
+  if (el.dataset.mTdMeasure) return openMobileIndexDetail(el.dataset.mTdMeasure, { tracking: true });
   if (el.hasAttribute('data-m-idx-back')) {
     local.idxKey = null;
     loadMobileIndices();

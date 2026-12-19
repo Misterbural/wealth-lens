@@ -390,8 +390,33 @@ export function openIndicesData(
       });
     }
 
+    // Indices à levier quotidien (MSCI USA ×2…) : juste après leur indice de base, dont ils reprennent
+    // la composition ; ni téléchargement ni suivi des rebalancements propres.
+    const levDefs = Object.values(catalog.leveraged || {});
+    if (levDefs.length) {
+      const ordered = new Map();
+      for (const [k, e] of entries) {
+        ordered.set(k, e);
+        for (const d of levDefs.filter((x) => x.base === k)) {
+          ordered.set(d.key, { ...e, key: d.key, label: d.label, etfs: '', leveragedOf: k, leverage: d.leverage, watch: null, canWatch: false });
+        }
+      }
+      return { entries: ordered, reb, cadence: watchesPayload.cadence || 'daily', hidden };
+    }
     return { entries, reb, cadence: watchesPayload.cadence || 'daily', hidden };
   }
+
+  /** Fiche d'un indice à levier : celle de son indice de base, sous son nom, sans rebalancements. */
+  const asLeveraged = (entry, d) => ({
+    ...d,
+    key: entry.key,
+    label: entry.label,
+    etfs: '',
+    leveragedOf: entry.leveragedOf,
+    leverage: entry.leverage,
+    removable: false,
+    rebalance: { ...d.rebalance, watched: false, canWatch: false, since: null, latest: null, sourceUrl: null, events: [] },
+  });
 
   /** Stores downloaded holdings (same shape as sources.js fetchHoldings) for the look-through. */
   function saveFund(key, live) {
@@ -668,8 +693,10 @@ export function openIndicesData(
     async listIndices() {
       const { entries, reb, cadence, hidden } = await buildEntriesMap();
       const list = [];
-      for (const entry of entries.values()) {
-        const local = resolveLocalState(entry, reb, { withComposition: false });
+      for (const item of entries.values()) {
+        // Indice à levier : l'état (source, date, nombre de lignes) de son indice de base.
+        const entry = item.leveragedOf ? { ...(entries.get(item.leveragedOf) || item), key: item.key, label: item.label, etfs: '', watch: null, canWatch: false, leveragedOf: item.leveragedOf, leverage: item.leverage } : item;
+        const local = resolveLocalState(item.leveragedOf ? entries.get(item.leveragedOf) || item : entry, reb, { withComposition: false });
         const primary = entry.sources[0] || null;
         const usedLabel = local?.sourceLabel || entry.watch?.sourceLabel || (primary ? safeDescribeSource(primary, fetchOpts) : '');
         const usedKind = local?.sourceKind || (primary ? classifySourceKind(primary) : 'etf');
@@ -693,8 +720,9 @@ export function openIndicesData(
           count: local?.count ?? entry.watch?.latest?.count ?? null,
           estimated: local ? local.estimated : entry.kind === 'active',
           configuredSourcesCount: entry.sources.length,
-          removable: entry.kind !== 'custom' || Boolean(entry.userDefined),
+          removable: !entry.leveragedOf && (entry.kind !== 'custom' || Boolean(entry.userDefined)),
           userDefined: Boolean(entry.userDefined),
+          ...(entry.leveragedOf ? { leveragedOf: entry.leveragedOf, leverage: entry.leverage } : {}),
           ...(entry.kind === 'active' ? { reportsCount } : {}),
           rebalance: {
             watched: Boolean(entry.watch),
@@ -759,6 +787,7 @@ export function openIndicesData(
         err.status = 404;
         throw err;
       }
+      if (entry.leveragedOf) throw new Error('A leveraged index follows its base index: hide the base index instead.');
       if (entry.kind === 'custom' && !entry.userDefined) {
         throw new Error('This index comes from rebalance tracking: remove it from Rebalances.');
       }
@@ -791,6 +820,7 @@ export function openIndicesData(
         err.status = 404;
         throw err;
       }
+      if (entry.leveragedOf) return asLeveraged(entry, await this.getIndex(entry.leveragedOf, { fetchIfMissing }));
 
       let state = resolveLocalState(entry, reb, { withComposition: true });
       let syncError = null;
@@ -841,7 +871,7 @@ export function openIndicesData(
       const results = [];
       let first = true;
       for (const entry of entries.values()) {
-        if (!entry.sources.length) continue;
+        if (!entry.sources.length || entry.leveragedOf) continue;
         if (!first && pauseMs > 0) await new Promise((r) => setTimeout(r, pauseMs));
         first = false;
         try {
@@ -880,6 +910,7 @@ export function openIndicesData(
         err.status = 404;
         throw err;
       }
+      if (entry.leveragedOf) return asLeveraged(entry, await this.syncIndex(entry.leveragedOf));
 
       let rebalanceCheck = null;
       if (entry.watch) {
