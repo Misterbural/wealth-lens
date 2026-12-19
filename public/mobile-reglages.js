@@ -1408,7 +1408,9 @@ function indexDetailSheet() {
         ${fhDetailHtml}`
       : `<h3 class="sub-h">${esc(tr('Rebalance history', 'Rebalancements'))}</h3>
         <p class="note">${esc(
-          !reb.watched
+          d.leveragedOf
+            ? tr(`Same companies as ${d.label.replace(/\s*×\d+$/, '')}: its rebalances are on the base index's page.`, `Mêmes sociétés que le ${d.label.replace(/\s*×\d+$/, '')} : ses rebalancements sont sur la fiche de l’indice de base.`)
+            : !reb.watched
             ? tr('Enable tracking above to detect constituent entries, exits, and turnover.', 'Activez le suivi ci-dessus pour détecter les entrées, sorties et rotations.')
             : !reb.latest
               ? t('rebalancesPending')

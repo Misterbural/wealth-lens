@@ -172,7 +172,9 @@ export function trackingHtml(r, { mobile = false, busy = false, error = '', load
   // Sans historique de cours : pas de fiche (sauf un ETF que j'ai ajouté, pour pouvoir le retirer).
   const featured = r.etfs.filter((e) => e.featured && (!e.error || e.extra));
   const missing = r.etfs.filter((e) => e.featured && e.error && !e.extra).length;
-  const intro = r.benchmark
+  const intro = r.benchmark && r.leveraged
+    ? tr(`Each ETF vs the ${r.benchmark.label} ×${r.leveraged.leverage} daily, rebuilt day by day from the ${r.benchmark.label} net (MSCI does not publish its leveraged index levels for free), financing cost deducted. Select the ETFs to compare.`, `Chaque ETF face au ${r.benchmark.label} ×${r.leveraged.leverage} quotidien, reconstitué jour par jour à partir du ${r.benchmark.label} net (MSCI ne publie pas gratuitement les niveaux de ses indices à levier), coût de financement déduit. Sélectionnez les ETF à comparer.`)
+    : r.benchmark
     ? tr(`Each ETF vs the ${r.benchmark.label} net, in euros, dividends reinvested. Select the ETFs to compare.`, `Chaque ETF face au ${r.benchmark.label} net, en euros, dividendes réinvestis. Sélectionnez les ETF à comparer.`)
     : tr('No series for this index: the ETFs are compared with the reference. Select the ETFs to compare.', 'Pas de série pour cet indice : les ETF sont comparés à la référence. Sélectionnez les ETF à comparer.');
   const group = (label, list) => (list.length
@@ -192,7 +194,7 @@ export function trackingHtml(r, { mobile = false, busy = false, error = '', load
     if (!canUse || !r.benchmark) return '';
     const td = backtestTd(e);
     if (td === null) return '';
-    const used = usedTd[tdKey(r.indexKey, e.leverage)];
+    const used = usedTd[tdKey(r.benchmarkKey || r.indexKey, e.leverage)];
     return used !== undefined && used !== null && Math.abs(used - td) < 0.005
       ? `<span class="td-used">${esc(tr('In the backtest', 'Dans le backtest'))}</span>`
       : `<button type="button" class="td-link" data-td-use="${esc(e.id)}" title="${esc(tr(`Backtest tracking difference for ${r.benchmark.label} ×${e.leverage}: ${num(td)} %/yr`, `Écart de suivi du backtest pour ${r.benchmark.label} ×${e.leverage} : ${num(td)} %/an`))}">${esc(tr('Use in the backtest', 'Utiliser dans le backtest'))}</button>`;
@@ -387,7 +389,7 @@ export function bindTracking(box, { api, st, render, reload, useInBacktest = nul
       const row = r?.etfs.find((x) => x.id === b.dataset.tdUse);
       const td = backtestTd(row);
       if (!row || td === null || !useInBacktest) return;
-      useInBacktest(tdKey(r.indexKey, row.leverage), td);
+      useInBacktest(tdKey(r.benchmarkKey || r.indexKey, row.leverage), td);
       st.message = tr(`The backtest now uses ${td.toLocaleString(locale())} %/yr for ${r.benchmark.label} ×${row.leverage} (strategy “My target”).`, `Le backtest utilise maintenant ${td.toLocaleString(locale())} %/an pour ${r.benchmark.label} ×${row.leverage} (stratégie « Ma cible »).`);
       onUse?.();
       render();

@@ -116,7 +116,15 @@ test('ISIN : clé de contrôle, ISIN des sources d’un indice ajouté, liste du
     for (const x of e.trackingEtfs) assert.ok(isinChecksumOk(x.isin) && x.name, `${key} ${x.isin}`);
     assert.equal(new Set(e.trackingEtfs.map((x) => x.isin)).size, e.trackingEtfs.length, `${key} : doublon`);
   }
-  assert.deepEqual(indices.nasdaq100.trackingEtfs.filter((x) => x.leverage === 2).map((x) => x.isin), ['FR0010342592']);
+  // ETF ×2 sur la fiche de leur indice à levier, plus sur celle de l'indice de base.
+  const { leveraged } = loadCatalog();
+  assert.deepEqual(Object.values(leveraged).map((d) => [d.key, d.base, d.leverage, d.trackingEtfs.map((x) => x.isin)]), [
+    ['msci_world_x2', 'msci_world', 2, ['FR0014010HV4']],
+    ['msci_usa_x2', 'msci_usa', 2, ['FR0010755611']],
+    ['nasdaq100_x2', 'nasdaq100', 2, ['FR0010342592']],
+  ]);
+  assert.ok(leveraged.msci_world_x2.trackingEtfs.every((x) => x.leverage === 2 && x.leverageBase === 'USD'));
+  for (const e of Object.values(indices)) assert.ok(e.trackingEtfs.every((x) => x.leverage === 1), `${e.key} : pas d'ETF à levier`);
 });
 
 test('mise en avant : 3 plus gros PEA + 3 plus gros hors PEA + levier ; sélection et période commune', () => {
@@ -284,6 +292,43 @@ test('service : mes lignes (vendues comprises), liste de l’indice, ajouts épi
   assert.equal(lr.etfs.find((e) => e.isin === 'FR0014017NX3').source, 'justetf');
   // Indice du catalogue sans série (EURO STOXX 50) : pas d'indice de référence.
   assert.equal((await t.report('euro_stoxx_50', { person: pid })).hasSeries, false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('indice à levier (MSCI USA ×2) : ses lignes ×2, sa liste, la série de base mise à levier', async () => {
+  const store = await openStore(':memory:');
+  const pid = store.createPerson({ name: 'Test' }).id;
+  store.write(pid, 'positions', [
+    { label: 'Amundi MSCI USA 2x', envelope: 'PEA', isin: 'FR0010755611', indexKey: 'msci_usa', leverage: 2, assetClass: 'Actions', quantity: 3, price: 30 },
+    { label: 'Xtrackers MSCI USA', envelope: 'CTO', isin: 'IE00BJ0KDR00', indexKey: 'msci_usa', assetClass: 'Actions', quantity: 1, price: 100 },
+  ]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-lev-'));
+  const usa = series('2018-01-01', '2026-12-01', 10);
+  const rate = { dates: ['2017-12-29'], levels: [2] };
+  fs.writeFileSync(path.join(dir, 'msci_usa.json'), JSON.stringify({ id: 'msci_usa', ...usa }));
+  fs.writeFileSync(path.join(dir, 'eur_rate.json'), JSON.stringify({ id: 'eur_rate', ...rate }));
+  const lev = leveragedSeries(usa, 2, rate);
+  const fetchHistory = async (symbol) => (symbol === 'CL2.PA'
+    ? lev.dates.map((date, i) => ({ date, price: lev.levels[i] * (1 - 0.005) ** ((Date.parse(date) - Date.parse(lev.dates[0])) / (365.25 * DAY)) }))
+    : rowsOf(series('2018-01-01', '2026-12-01', 10)));
+  const { leveraged } = loadCatalog();
+  const t = openTracking({
+    store, backtestDirs: [dir], fetchHistory, searchIsin: async (isin) => ({ symbol: `${isin}.PA` }),
+    listed: async (k) => (leveraged[k]?.trackingEtfs || loadCatalog().indices[k]?.trackingEtfs || []),
+    leveragedIndices: () => Object.values(leveraged),
+    fetchRaw: async () => [], fetchTotalReturn: async () => { throw new Error('réseau interdit'); }, now: () => new Date('2026-12-02T12:00:00Z'),
+  });
+  const base = await t.report('msci_usa', { person: pid });
+  assert.equal(base.etfs.some((e) => e.isin === 'FR0010755611'), false, 'CL2 n’est plus sur la fiche du MSCI USA');
+  assert.deepEqual(base.selection.ids, ['IE00BJ0KDR00']);
+  const x2 = await t.report('msci_usa_x2', { person: pid });
+  assert.deepEqual([x2.benchmarkKey, x2.leveraged, x2.benchmark.label], ['msci_usa', { base: 'msci_usa', leverage: 2 }, 'MSCI USA']);
+  assert.deepEqual(x2.etfs.map((e) => [e.isin, e.mine, e.leverage, e.leverageBase]), [['FR0010755611', true, 2, 'EUR']]);
+  const row = x2.selection.rows[0];
+  assert.ok(Math.abs(row.diff - -0.5 * (1 + row.indexAnnual / 100)) < 0.05, `${row.diff}`);
+  // Un ISIN ajouté sur la fiche ×2 est un ETF ×2.
+  await t.addEtf('msci_usa_x2', { isin: 'IE00B4L5Y983' });
+  assert.equal(t.extras('msci_usa_x2')[0].leverage, 2);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

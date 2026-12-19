@@ -2853,19 +2853,22 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
         await page.locator('tr[data-pos-open]', { hasText: 'iShares MSCI World Swap PEA' }).first().click();
         await page.click('[data-td-measure="msci_world"]');
         await page.waitForSelector('#idx-td-card .td-card', { state: 'visible', timeout: 15000 });
-        await page.waitForSelector('#idx-td-card .td-sum', { state: 'visible', timeout: 15000 });
+        await page.waitForSelector('#idx-td-card .td-kpis', { state: 'visible', timeout: 15000 });
         const card = page.locator('#idx-td-card');
         const txt = await card.innerText();
-        // Mini fiches : ticker, ISIN, encours, frais, PEA ; mes deux lignes cochées d'office.
+        // Fiches : ticker, ISIN, encours, frais, PEA ; ma ligne sélectionnée d'office. La ligne ×2 (Nasdaq-100
+        // Daily 2x, rattachée au MSCI World avec un levier 2 dans les données de démo) est sur la fiche MSCI World ×2.
         assert.match(txt, /WPEA/);
         assert.match(txt, /IE0002XZSHO1/);
         assert.match(txt, /€2\.4bn/);
         assert.match(await card.locator('.td-card', { hasText: 'WPEA' }).innerText(), /\d €/, 'prix de la part avec sa devise');
         assert.match(txt, /Mine/);
-        assert.match(txt, /×2/);
+        assert.doesNotMatch(txt, /Nasdaq-100 Daily 2x|×2/);
         assert.match(txt, /PEA eligible/i);
         assert.match(txt, /Not PEA eligible/i);
-        assert.equal(await pressed(page, '#idx-td-card'), 2);
+        assert.equal(await pressed(page, '#idx-td-card'), 1);
+        // Un ETF seul : chiffres en grand (écart total, par an, frais, hors frais).
+        assert.match(await card.locator('.td-kpis').innerText(), /Total gap[\s\S]*Per year[\s\S]*−0\.3\d %[\s\S]*Fees[\s\S]*0\.25 %[\s\S]*Beyond fees/i);
         // Ma ligne (WPEA), puis les 3 plus gros PEA (CW8, DCAM, EWLD) et hors PEA (EUNL, XDWD, SPPW) ;
         // MWRD (4e hors PEA) reste à ajouter.
         for (const t of ['CW8', 'DCAM', 'EWLD', 'EUNL', 'XDWD', 'SPPW']) assert.equal(await card.locator(`.td-card .td-tk:text-is("${t}")`).count(), 1, t);
@@ -2873,7 +2876,10 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
         assert.equal(await card.locator('.td-card .td-tk:text-is("LWLD")').count(), 0);
         assert.doesNotMatch(txt, /No price history/);
         assert.equal(await card.locator('.td-card .td-tk:text-is("MWRD")').count(), 0);
-        // Résumé sur la période commune : écart total, par an, frais et écart hors frais.
+        // Deux ETF : tableau sur la plus longue période commune (EUNL : depuis 2024).
+        await card.locator('.td-card', { hasText: 'EUNL' }).click();
+        await page.waitForFunction(() => document.querySelectorAll('#idx-td-card .td-sum tbody tr').length === 2, { timeout: 15000 });
+        assert.match(await card.locator('.td-period').innerText(), /2024/, 'plus longue période commune : depuis le lancement d’EUNL');
         const sum = await card.locator('.td-sum').innerText();
         assert.match(sum, /Total gap/i);
         assert.match(sum, /Beyond fees/i);
@@ -2889,13 +2895,6 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
         assert.ok(await page.locator('#td-chart').count());
         await shot(page, 'desktop-tracking-difference');
         if (SHOTS) await card.screenshot({ path: path.join(SHOTS, 'desktop-tracking-card.png') });
-        // Un ETF seul : chiffres en grand. On décoche le ×2 (EUNL coché ensuite : période commune depuis 2024).
-        await card.locator('.td-card', { hasText: 'Amundi Nasdaq-100 Daily 2x' }).click();
-        await page.waitForSelector('#idx-td-card .td-kpis', { state: 'visible', timeout: 15000 });
-        assert.match(await card.locator('.td-kpis').innerText(), /Total gap[\s\S]*Per year[\s\S]*Fees[\s\S]*0\.25 %[\s\S]*Beyond fees/i);
-        await card.locator('.td-card', { hasText: 'EUNL' }).click();
-        await page.waitForFunction(() => document.querySelectorAll('#idx-td-card .td-sum tbody tr').length === 2, { timeout: 15000 });
-        assert.match(await card.locator('.td-period').innerText(), /2024/, 'plus longue période commune : depuis le lancement d’EUNL');
         // Ajouter un ETF de la liste (MWRD) depuis la fenêtre d'ajout : épinglé et coché.
         await card.locator('[data-td-picker]').click();
         await page.waitForSelector('#idx-td-card .td-picker', { state: 'visible' });
@@ -2930,6 +2929,15 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
         await page.click('#idx-back');
         await page.waitForSelector('#idx-td-pick', { state: 'visible' });
         await page.click('#idx-td-pick');
+        // Fiche MSCI World ×2 : la ligne ×2, face à l'indice ×2 quotidien reconstitué ; même composition que le World.
+        await page.click('[data-idx-td-open="msci_world_x2"]');
+        await page.waitForFunction(() => /Nasdaq-100 Daily 2x/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
+        assert.match(await card.innerText(), /×2 daily, rebuilt day by day/);
+        assert.equal(await pressed(page, '#idx-td-card'), 1);
+        assert.match(await page.locator('#index-detail-page').innerText(), /same companies/i);
+        await page.click('#idx-back');
+        await page.waitForSelector('#idx-td-pick', { state: 'visible' });
+        if (!(await page.locator('[data-idx-td-open="msci_world_momentum"]').count())) await page.click('#idx-td-pick');
         await page.click('[data-idx-td-open="msci_world_momentum"]');
         await page.waitForFunction(() => /No price history for the ETFs of this index yet/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'pas de débordement horizontal');
@@ -2955,22 +2963,22 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
         await page.waitForSelector('[data-m-td-pick]', { state: 'visible', timeout: 10000 });
         await page.click('[data-m-td-pick]');
         await page.click('[data-m-td-open="msci_world"]');
-        await page.waitForSelector('#m-td .td-sum', { state: 'visible', timeout: 15000 });
+        await page.waitForSelector('#m-td .td-kpis', { state: 'visible', timeout: 15000 });
         const txt = await page.locator('#m-td').innerText();
         assert.match(txt, /WPEA/);
         assert.match(txt, /−0\.3\d %/);
         assert.match(await page.locator('#m-td').textContent(), /In the backtest/, 'réglage enregistré depuis le site');
-        assert.equal(await pressed(page, '#m-td'), 2);
+        assert.equal(await pressed(page, '#m-td'), 1);
         assert.ok(await page.locator('#m-td-chart').count());
         await shot(page, 'mobile-tracking-difference');
         if (SHOTS) {
           await page.evaluate(() => document.querySelector('#m-td').scrollIntoView({ block: 'start' }));
           await page.screenshot({ path: path.join(SHOTS, 'mobile-tracking-card.png') });
         }
-        // Décocher le ×2 : une seule ligne, chiffres en grand.
-        await page.locator('#m-td .td-card', { hasText: 'Amundi Nasdaq-100 Daily 2x' }).click();
-        await page.waitForSelector('#m-td .td-kpis', { state: 'visible', timeout: 15000 });
-        assert.equal(await pressed(page, '#m-td'), 1);
+        // Sélectionner un deuxième ETF : tableau.
+        await page.locator('#m-td .td-card', { hasText: 'EUNL' }).click();
+        await page.waitForSelector('#m-td .td-sum', { state: 'visible', timeout: 15000 });
+        assert.equal(await pressed(page, '#m-td'), 2);
         assert.doesNotMatch(await page.locator('#m-td').innerText(), /undefined|NaN|\[object/);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'pas de débordement horizontal (mobile)');
         assert.deepEqual(errs, []);

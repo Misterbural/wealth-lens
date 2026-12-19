@@ -555,6 +555,9 @@ export function openTracking({
   etfInfo = null,
   justetfList = null,
   listed = async () => [],
+  // Indices à levier du catalogue ([{ key, base, leverage, leverageBase }]) : un ETF ×2 du MSCI USA
+  // est sur la fiche « MSCI USA ×2 », pas sur celle du MSCI USA.
+  leveragedIndices = () => [],
   now = () => new Date(),
 } = {}) {
   const histCache = new Map(); // symbol → { day, rows } ou { day, error }
@@ -673,7 +676,25 @@ export function openTracking({
   }
 
   /** Mes lignes reliées à l'indice (une par ISIN), la liste de l'indice, puis les ISIN ajoutés. */
+  const levDefs = () => {
+    try {
+      return leveragedIndices() || [];
+    } catch {
+      return [];
+    }
+  };
+  const levOf = (indexKey) => levDefs().find((d) => d.key === indexKey) || null;
+  /** Une ligne du profil va-t-elle sur cette fiche ? (indice de base et levier, ou indice à levier.) */
+  const belongs = (p, indexKey) => {
+    const L = Number(p.leverage) || 1;
+    const lev = levOf(indexKey);
+    if (lev) return p.indexKey === indexKey || (p.indexKey === lev.base && L === lev.leverage);
+    if (p.indexKey !== indexKey) return false;
+    return L === 1 || !levDefs().some((d) => d.base === indexKey && d.leverage === L);
+  };
+
   async function candidates(indexKey, person) {
+    const lev = levOf(indexKey);
     const out = [];
     const seen = new Set();
     let positions = [];
@@ -683,7 +704,7 @@ export function openTracking({
       positions = [];
     }
     for (const p of positions) {
-      if (p.indexKey !== indexKey) continue;
+      if (!belongs(p, indexKey)) continue;
       const isin = String(p.isin || '').trim().toUpperCase();
       const key = isin || `sym:${p.quoteSymbol || p.label}`;
       if (!isin && !p.quoteSymbol) continue;
@@ -696,7 +717,7 @@ export function openTracking({
         continue;
       }
       seen.add(key);
-      out.push({ id: key, isin: isin || null, label: p.label || isin, symbol: p.quoteSymbol || null, leverage: Number(p.leverage) || 1, mine: held, sold: !held, envelopes: held && p.envelope ? [p.envelope] : [] });
+      out.push({ id: key, isin: isin || null, label: p.label || isin, symbol: p.quoteSymbol || null, leverage: lev ? lev.leverage : Number(p.leverage) || 1, ...(lev?.leverageBase && { leverageBase: lev.leverageBase }), mine: held, sold: !held, envelopes: held && p.envelope ? [p.envelope] : [] });
     }
     for (const x of await defaults(indexKey)) {
       const row = out.find((r) => r.id === x.isin);
@@ -715,7 +736,7 @@ export function openTracking({
         continue;
       }
       seen.add(x.isin);
-      out.push({ id: x.isin, isin: x.isin, label: x.label || x.isin, symbol: null, leverage: Number(x.leverage) || 1, extra: true, envelopes: [] });
+      out.push({ id: x.isin, isin: x.isin, label: x.label || x.isin, symbol: null, leverage: lev ? lev.leverage : Number(x.leverage) || 1, ...(lev?.leverageBase && { leverageBase: lev.leverageBase }), extra: true, envelopes: [] });
     }
     return out;
   }
@@ -748,13 +769,17 @@ export function openTracking({
           return { ...e, ...card, label, leverage, leverageBase, rows: [], error: err.message };
         }
       });
-      const meta = SERIES.find((s) => s.id === indexKey);
-      const raw = meta ? readBench(indexKey) : null;
-      const benchmark = raw ? { id: indexKey, label: meta.label, dates: raw.dates, levels: raw.levels } : null;
+      // Indice à levier : la série de son indice de base, mise à levier jour par jour (MSCI ne publie pas
+      // gratuitement les niveaux de ses indices à levier).
+      const lev = levOf(indexKey);
+      const benchKey = lev?.base || indexKey;
+      const meta = SERIES.find((s) => s.id === benchKey);
+      const raw = meta ? readBench(benchKey) : null;
+      const benchmark = raw ? { id: benchKey, label: meta.label, dates: raw.dates, levels: raw.levels } : null;
       const rate = readBench(RATE.id);
       // EUR/USD (et taux US) : indices à levier en dollars, et cotations passées du dollar à l'euro.
       const usd = await usdData();
-      return { indexKey, hasSeries: !!meta, ...trackingReport({ etfs, benchmark, rate, usd, selected, lang }) };
+      return { indexKey, benchmarkKey: benchKey, ...(lev && { leveraged: { base: lev.base, leverage: lev.leverage } }), hasSeries: !!meta, ...trackingReport({ etfs, benchmark, rate, usd, selected, lang }) };
     },
     /** Liste complète des ETF de l'indice (justETF), pour en ajouter un. */
     async universe(indexKey) {
@@ -772,7 +797,8 @@ export function openTracking({
       const id = String(isin || '').trim().toUpperCase();
       if (!ISIN_RE.test(id)) throw new Error('ISIN invalide.');
       if (!isinChecksumOk(id)) throw new Error('ISIN invalide : la clé de contrôle ne correspond pas (faute de frappe ?).');
-      const L = [1, 2, 3].includes(Number(leverage)) ? Number(leverage) : 1;
+      const lev = levOf(indexKey);
+      const L = lev ? lev.leverage : [1, 2, 3].includes(Number(leverage)) ? Number(leverage) : 1;
       const list = extras(indexKey).filter((x) => x.isin !== id);
       const info = etfInfo ? await etfInfo.profile(id).catch(() => null) : null;
       const name = info?.name || (await lookup(id))?.name || null;

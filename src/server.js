@@ -292,7 +292,9 @@ function indexStillListed(db, key) {
 
 /** ETF listés par défaut dans la carte d'écart de suivi : catalogue, sinon l'ETF source d'un indice ajouté. */
 function trackingDefaults(key, customEntries = []) {
-  const entry = loadCatalog().indices[key];
+  const catalog = loadCatalog();
+  if (catalog.leveraged?.[key]) return catalog.leveraged[key].trackingEtfs;
+  const entry = catalog.indices[key];
   if (entry?.trackingEtfs?.length) return entry.trackingEtfs;
   const custom = (customEntries || []).find((e) => e.key === key) || entry;
   return sourceEtfIsins(custom?.sources || []).map((isin) => ({ isin, name: null, leverage: 1 }));
@@ -880,6 +882,7 @@ export function createAppServer({
     ...((trackingFetchRaw || fetchHistory) && { fetchRaw: trackingFetchRaw || (async () => []) }),
     etfInfo: openEtfInfo({ store, ...((etfFetchText || fetchHistory) && { fetchText: etfFetchText || (async () => null) }) }),
     listed: async (key) => trackingDefaults(key, await (await getIndicesData()).customEntries()),
+    leveragedIndices: () => Object.values(loadCatalog().leveraged || {}),
     justetfList: async (key) => loadCatalog().indices[key]?.justetf || null,
   })));
   const getIndicesData = () => (indicesDataPromise ||= getStore().then((store) => openIndicesData(store, {
@@ -1329,7 +1332,10 @@ export function createAppServer({
       {
         const mIdx = /^\/api\/indices\/([^/]+?)(?:\/(sync|history|tracking|tracking-universe))?$/.exec(url.pathname);
         if (mIdx) {
-          const idxKey = decodeURIComponent(mIdx[1]);
+          let idxKey = decodeURIComponent(mIdx[1]);
+          // « <indice>_x2 » sans fiche à levier dans le catalogue (raccourci d'une ligne ×2) : l'indice de base.
+          const levKey = /^(.+)_x([23])$/.exec(idxKey);
+          if (levKey && !loadCatalog().leveraged?.[idxKey]) idxKey = levKey[1];
           const idxAct = mIdx[2] || null;
           if (req.method === 'GET' && !idxAct) {
             const fetchIfMissing = url.searchParams.get('cached') !== '1';

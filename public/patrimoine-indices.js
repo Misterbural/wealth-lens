@@ -883,7 +883,8 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     const fhReports = fh?.reports || [];
     const isActiveFund = d.kind === 'active';
 
-    const rebStatusText = !reb.canWatch
+    const levNote = d.leveragedOf ? tr(`Daily ×${d.leverage} version of ${d.label.replace(/\s*×\d+$/, '')}: same companies, so its composition and rebalances are those of the base index.`, `Version ×${d.leverage} quotidienne du ${d.label.replace(/\s*×\d+$/, '')} : mêmes sociétés, donc même composition et mêmes rebalancements que l’indice de base.`) : '';
+    const rebStatusText = levNote || (!reb.canWatch
       ? tr('Active funds are updated from monthly manager reports rather than index rebalance snapshots.', 'Les fonds actifs sont mis à jour depuis les rapports mensuels du gérant.')
       : !reb.watched
         ? tr('Rebalance tracking is not enabled for this index yet. Enable it above to track entries, exits, and turnover automatically.', 'Le suivi des rebalancements n’est pas encore activé pour cet indice. Activez-le ci-dessus pour enregistrer automatiquement les entrées, sorties et rotations.')
@@ -891,7 +892,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
           ? t('rebalancesPending')
           : !(reb.events || []).length
             ? t('rebalancesNoEvents', { since: fmtDate(reb.since, true), count: reb.latest.count, date: fmtDate(reb.latest.date, true) })
-            : t('rebalancesEventsCount', { since: fmtDate(reb.since, true), count: reb.events.length });
+            : t('rebalancesEventsCount', { since: fmtDate(reb.since, true), count: reb.events.length }));
 
     const evListHtml = (reb.events || [])
       .map((e) => {

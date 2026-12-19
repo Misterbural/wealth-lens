@@ -35,7 +35,14 @@
 #   (and the currency the leveraged index is computed in, when known: the Amundi MSCI World 2x is
 #   leveraged in dollars, the MSCI USA 2x in euros), TER only for a fund justETF does not list yet.
 #   The card shows the 3 largest PEA-eligible and the 3 largest others by assets (read live on justETF,
-#   never stored here: market data), the leveraged ones, your own lines and the ETFs you add.
+#   never stored here: market data), your own lines and the ETFs you add.
+#
+# leveraged_indices: daily leveraged versions of a default index (key `<base>_x<leverage>`), each with its
+#   own index page and ETF list. Same composition as the base index (no download, no rebalance tracking
+#   of their own). MSCI does not publish the levels of its leveraged indices for free, so the
+#   tracking-difference card rebuilds them day by day from the base series (financing rate deducted),
+#   in euros, or in dollars when the ETF's index is leveraged in dollars (`leverage_base: USD`).
+#   A position stays linked to the base index with its leverage; it shows on the matching page.
 #   Prices come from Yahoo Finance, so an iShares ETF is fine here (the server ban above only
 #   concerns holdings files).
 # justetf: justETF page listing every ETF of the index (https://www.justetf.com/fr/how-to/<page>.html),
@@ -58,7 +65,6 @@ indices:
       - { isin: IE00BJ0KDQ92, name: "Xtrackers MSCI World 1C (XDWD)", pea: false, yahoo: "XDWD.DE" }
       - { isin: IE00BFY0GT14, name: "SPDR MSCI World (SPPW / SWRD)", pea: false, yahoo: "SPPW.DE" }
       - { isin: IE000BI8OT95, name: "Amundi Core MSCI World (MWRD)", pea: false, yahoo: "MWRD.PA" }
-      - { isin: FR0014010HV4, name: "Amundi MSCI World (2x) Leveraged (LWLD)", pea: true, yahoo: "LVWC.DE", leverage: 2, leverage_base: USD }
     sources:
       - type: http
         exact: false
@@ -139,7 +145,6 @@ indices:
     etfs: Xtrackers MSCI USA (XD9U), iShares MSCI USA UCITS (CSUS / CU1), Amundi MSCI USA Daily 2x (CL2)
     justetf: msci-usa-etfs
     tracking_etfs:
-      - { isin: FR0010755611, name: "Amundi MSCI USA Daily (2x) Leveraged (CL2)", pea: true, yahoo: "CL2.PA", leverage: 2, leverage_base: EUR }
       - { isin: IE00BJ0KDR00, name: "Xtrackers MSCI USA 1C (XD9U)", pea: false, yahoo: "XD9U.DE" }
       - { isin: IE0002W8NB38, name: "iShares MSCI USA Swap (MUSA)", pea: false, yahoo: "MUSA.PA" }
       - { isin: IE00B60SX170, name: "Invesco MSCI USA (SC0H)", pea: false, yahoo: "SC0H.DE" }
@@ -185,7 +190,6 @@ indices:
       - { isin: IE0032077012, name: "Invesco EQQQ Nasdaq-100 (EQQQ)", pea: false, yahoo: "EQQQ.DE" }
       - { isin: LU1829221024, name: "Amundi Core Nasdaq-100 Swap (UST)", pea: false, yahoo: "UST.PA" }
       - { isin: IE00BFZXGZ54, name: "Invesco EQQQ Nasdaq-100 Acc (EQQB)", pea: false, yahoo: "EQQB.DE" }
-      - { isin: FR0010342592, name: "Amundi Nasdaq-100 Daily (2x) Leveraged (LQQ)", pea: true, yahoo: "LQQ.PA", leverage: 2 }
     sources:
       - type: http
         label: Xtrackers Nasdaq 100 UCITS ETF 1C (XNAS, daily holdings)
@@ -290,6 +294,29 @@ indices:
 # on boot, or manually via `node src/cli.js reference` (also accepts downloaded files).
 # Order matters: `classification: msci` sources first, then the others (S&P 500,
 # STOXX Europe 600) that only fill what MSCI does not cover.
+
+leveraged_indices:
+  msci_world_x2:
+    label: MSCI World ×2
+    base: msci_world
+    leverage: 2
+    leverage_base: USD
+    tracking_etfs:
+      - { isin: FR0014010HV4, name: "Amundi MSCI World (2x) Leveraged (LWLD)", pea: true, yahoo: "LVWC.DE" }
+  msci_usa_x2:
+    label: MSCI USA ×2
+    base: msci_usa
+    leverage: 2
+    leverage_base: EUR
+    tracking_etfs:
+      - { isin: FR0010755611, name: "Amundi MSCI USA Daily (2x) Leveraged (CL2)", pea: true, yahoo: "CL2.PA" }
+  nasdaq100_x2:
+    label: Nasdaq-100 ×2
+    base: nasdaq100
+    leverage: 2
+    tracking_etfs:
+      - { isin: FR0010342592, name: "Amundi Nasdaq-100 Daily (2x) Leveraged (LQQ)", pea: true, yahoo: "LQQ.PA" }
+
 reference:
   - type: http
     classification: msci

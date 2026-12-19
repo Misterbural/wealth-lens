@@ -163,7 +163,7 @@ shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
 - **Cards**: one full-width line per ETF (ticker, name, ISIN, assets, unit price with its currency, fees, PEA and
   ×2 badges), selected by a click (coloured outline, same colour as its curve), grouped PEA
   eligible / not PEA eligible, by assets under management. Shown: my lines, the 3 largest PEA-eligible and the 3
-  largest other ETFs of the list, the leveraged ones and the ETFs I added; an ETF without price history is not shown (unless I added it). **+ Add an ETF** opens the other ETFs of
+  largest other ETFs of the list, and the ETFs I added; an ETF without price history is not shown (unless I added it). **+ Add an ETF** opens the other ETFs of
   the index (the rest of the list, then every ETF justETF lists for the index, catalog key `justetf`), with a
   search, or takes any ISIN (check digit verified). An ETF added from there is pinned on the card; added ETFs are
   stored for the whole instance in the SQLite `meta` table, key `tracking:<index>`, and only those can be removed.
@@ -174,6 +174,13 @@ shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
   tracking error; large figures when one ETF is selected, a table otherwise. Chart: cumulative gap of each selected
   ETF, same colour as its card. Under it, folded: gap per year over 1, 3, 5, 10 years and since launch of every
   ETF shown (each over its own periods), and year by year for the selected ETFs.
+- **Leveraged indices**: MSCI World ×2, MSCI USA ×2 and Nasdaq-100 ×2 (`leveraged_indices` in
+  [`catalog.yaml`](../catalog.yaml), key `<base>_x2`) have their own page right after their base index, with their
+  own ETF list (LWLD, CL2, LQQ). Same companies as the base index: the page shows the base composition and sources,
+  with no download or rebalance tracking of its own. A position stays linked to the base index with its leverage
+  (CL2: MSCI USA, ×2) and shows on the ×2 page, not on the base page; its "Measure the gap" button opens the ×2
+  page. MSCI does not publish its leveraged index levels for free (the public end-of-day tool returns nothing for
+  them, e.g. MSCI USA Leveraged 2x, code 137619), so the index is rebuilt from the base series (below).
 - **ETF profiles**: justETF French profile page (`etf-profile.html?isin=`): name, ticker, PEA eligibility, TER,
   fund size, launch date, replication, distribution, fund currency and listings (exchange, currency, ticker →
   Yahoo symbol). Cached a week in the SQLite table `etf_info` (stale copy kept when justETF does not answer); the

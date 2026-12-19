@@ -180,7 +180,7 @@ fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tr
 - **Fiches** : une ligne pleine largeur par ETF (ticker, nom, ISIN, encours, prix de la part avec sa devise, frais,
   badges PEA et ×2), sélectionnée d'un clic (contour de la couleur de sa courbe),
   groupées éligibles au PEA / hors PEA, par encours. Affichées : mes lignes, les 3 plus gros ETF éligibles au PEA
-  et les 3 plus gros autres de la liste, ceux à levier et ceux que j'ai ajoutés ; un ETF sans historique de cours n'est pas affiché (sauf si je l'ai ajouté). **+ Ajouter un ETF** propose les
+  et les 3 plus gros autres de la liste, et ceux que j'ai ajoutés ; un ETF sans historique de cours n'est pas affiché (sauf si je l'ai ajouté). **+ Ajouter un ETF** propose les
   autres ETF de l'indice (le reste de la liste, puis tous ceux que justETF référence pour l'indice, clé `justetf`
   du catalogue), avec une recherche, ou n'importe quel ISIN (clé de contrôle vérifiée). Un ETF ajouté depuis là est
   épinglé sur la carte ; les ajouts sont enregistrés pour toute l'instance dans la table SQLite `meta`, clé
@@ -192,6 +192,14 @@ fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tr
   plus favorable), tracking error ; en grand quand un seul ETF est sélectionné, en tableau sinon. Courbe : écart cumulé
   de chaque ETF sélectionné, de la couleur de sa fiche. Dessous, repliés : écart par an sur 1, 3, 5, 10 ans et depuis le
   lancement de chaque ETF affiché (chacun sur ses propres périodes), et année par année pour les ETF sélectionnés.
+- **Indices à levier** : MSCI World ×2, MSCI USA ×2 et Nasdaq-100 ×2 (`leveraged_indices` dans
+  [`catalog.yaml`](../../catalog.yaml), clé `<base>_x2`) ont leur propre fiche, juste après leur indice de base, avec
+  leur liste d'ETF (LWLD, CL2, LQQ). Mêmes sociétés que l'indice de base : la fiche reprend sa composition et ses
+  sources, sans téléchargement ni suivi des rebalancements propres. Une ligne reste rattachée à l'indice de base avec
+  son levier (CL2 : MSCI USA, ×2) et apparaît sur la fiche ×2, plus sur celle de base ; son bouton « Mesurer
+  l'écart » ouvre la fiche ×2. MSCI ne publie pas gratuitement les niveaux de ses indices à levier (l'outil public de
+  fin de journée ne renvoie rien pour eux, ex. MSCI USA Leveraged 2x, code 137619) : l'indice est reconstitué à
+  partir de la série de base (plus bas).
 - **Fiches ETF** : page justETF en français (`etf-profile.html?isin=`) : nom, ticker, éligibilité PEA, TER, taille
   du fonds, date de lancement, réplication, distribution, devise du fonds et cotations (place, devise, ticker →
   symbole Yahoo). En cache une semaine dans la table SQLite `etf_info` (l'ancienne copie reste servie si justETF ne
