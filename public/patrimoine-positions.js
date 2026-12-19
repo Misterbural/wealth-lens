@@ -518,9 +518,10 @@ function openPosDrawer(i) {
 function closePosDrawer() {
   if ($('#pos-drawer').hidden) return;
   state.pcDraft = null;
-  const wasAlloc = !!state.allocOpen;
+  const wasAlloc = !!state.allocOpen || !!state.planDraft;
   state.posOpen = null;
   state.allocOpen = null;
+  state.planDraft = null;
   const d = $('#pos-drawer');
   d.classList.remove('in');
   d.hidden = true;

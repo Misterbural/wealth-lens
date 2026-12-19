@@ -21,6 +21,7 @@ import {
 import { loadToday, renderKpis, renderPersonSwitch, renderProfilesCard, renderSynthese, renderWidgetCard } from '/patrimoine-overview.js';
 import { autoRefreshPrices, loadPriceChanges, renderPositions } from '/patrimoine-positions.js';
 import { renderAllocation } from '/patrimoine-allocation.js';
+import { initTargetPlan } from '/patrimoine-target-plan.js';
 import { renderConseils, renderGoals, renderTodos } from '/patrimoine-goals-ui.js';
 import { renderProjection, renderRente, renderRenteSliders } from '/patrimoine-projection.js';
 import { renderAnalyse } from '/patrimoine-lens.js';
@@ -274,6 +275,7 @@ async function loadPerson(id) {
 // ------------------------------------------------------------------ événements
 
 bindEvents();
+initTargetPlan();
 
 async function importFile(file, { fromOnboarding = false } = {}) {
   try {

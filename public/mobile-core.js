@@ -287,7 +287,7 @@ export function goalMonth() {
 export function curve() {
   const d = state.data;
   const until = [goalMonth(), TODAY].sort((a, b) => monthIndex(b) - monthIndex(a))[0];
-  return buildCurve(d.settings, d.targets, d.history, until);
+  return buildCurve(d.settings, d.targets, d.history, until, d.targetPlan);
 }
 export function getSetting(path) {
   return path.split('.').reduce((o, k) => o?.[k], state.data.settings);

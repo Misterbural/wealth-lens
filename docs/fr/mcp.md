@@ -131,7 +131,7 @@ Chaque outil accepte un argument facultatif `personne` (identifiant du profil ; 
 - `list_profiles` — Patrimoines suivis (un profil = un foyer indépendant) avec leur total et la date des cours
 - `get_summary` — Vue d’ensemble : total, portefeuille long terme / épargne, répartition par classe, enveloppe et liquidités, exposition actions effective (levier compris), écart à la courbe attendue et projection à l’objectif
 - `get_positions` — Lignes détenues : enveloppe, ISIN, classe, poche, quantité, cours, valeur, poids, PRU et plus-values latentes / réalisées d’après le journal (filtres facultatifs)
-- `get_target_allocation` — Répartition actuelle contre la cible à trois niveaux (classes, poches actions, poche obligations) avec fourchettes, écarts en points et en euros et règles non respectées
+- `get_target_allocation` — Répartition actuelle contre la cible à trois niveaux (classes, poches actions, poche obligations) avec fourchettes, écarts en points et en euros, règles non respectées et changements de cible programmés (`changementsProgrammes` : date ou âge d’effet, nouvelles parts et fourchettes)
 - `get_history` — Historique du patrimoine (relevés mensuels et points quotidiens) par jour, semaine ou mois
 - `get_movements` — Journal des opérations (achats, ventes, versements, dividendes, frais…), du plus récent au plus ancien, avec filtres
 - `get_daily_change` — Variation de la séance en cours (ou de la dernière séance) des lignes cotées, ligne par ligne et au total
@@ -163,7 +163,7 @@ Chaque outil accepte un argument facultatif `personne` (identifiant du profil ; 
 
 - **Budget (`budget:write`) :** `categorize_transactions`, `update_transactions`, `create_budget_rule`, `manage_budget_rule`, `manage_budget_category`, `create_manual_transaction`, `manage_budget_envelope`, `manage_subscription`
 - **Suivi (`suivi:write`) :** `manage_task`, `manage_note`
-- **Portefeuille (`portefeuille:write`) :** `add_movement`, `update_position`, `update_profile`, `record_monthly_statement`
+- **Portefeuille (`portefeuille:write`) :** `add_movement`, `update_position`, `update_profile`, `record_monthly_statement`, `plan_target_change` (programmer un changement de cible à une date ou à un âge ; appliqué tout seul le jour venu)
 - **Synchro (`sync:trigger`) :** `sync_banks`, `refresh_quotes`
 
 La plupart des outils d’écriture acceptent `dry_run=true` pour prévisualiser. Chaque écriture est journalisée dans l’audit visible dans **Réglages → Accès IA (MCP)**.

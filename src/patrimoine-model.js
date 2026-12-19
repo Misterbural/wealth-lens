@@ -359,6 +359,96 @@ export function contributionBySupport(positions, targets, opts = {}) {
   return out.filter((x) => x.amount >= 0.5);
 }
 
+// ------------------------------------------------------------------ cible dans le temps
+
+/*
+ * Changements de cible programmés (collection targetPlan) : à une date, ou à un âge (calculé
+ * depuis la date de naissance du profil), certaines lignes de la cible prennent une nouvelle part
+ * visée et une nouvelle fourchette. Le jour venu, le serveur les reporte dans la cible
+ * (store.applyTargetPlan) ; avant, la projection, le Monte Carlo et le graphique de la cible dans
+ * le temps les prennent en compte.
+ * Entrée : { date: 'AAAA-MM-JJ' | null, age: nombre | null, note, changes: [{ kind, name, pct, min, max }], appliedAt }.
+ */
+const DAY_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+/** Date de naissance du profil (AAAA-MM-JJ), ou le 1er de son mois de naissance, ou null. */
+export function birthDateOf(settings) {
+  const d = settings?.profile?.birthDate;
+  if (DAY_RE.test(String(d || ''))) return d;
+  const m = settings?.rente?.birthMonth;
+  return isMonth(m) ? `${m}-01` : null;
+}
+
+/** Date d'un changement programmé : sa date, ou l'anniversaire de l'âge choisi (null sans date de naissance). */
+export function planEntryDate(entry, settings) {
+  if (DAY_RE.test(String(entry?.date || ''))) return entry.date;
+  const age = Number(entry?.age);
+  const birth = birthDateOf(settings);
+  if (!birth || !Number.isFinite(age) || age <= 0) return null;
+  const y = Number(birth.slice(0, 4)) + Math.floor(age);
+  const md = birth.slice(5);
+  // Né un 29 février : le 1er mars les années non bissextiles.
+  return md === '02-29' && !(y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? `${y}-03-01` : `${y}-${md}`;
+}
+
+/** Changements pas encore appliqués, avec leur date, dans l'ordre chronologique (sans date : à la fin). */
+export function pendingPlan(plan, settings) {
+  return (plan || [])
+    .map((e, i) => ({ ...e, index: i, when: planEntryDate(e, settings) }))
+    .filter((e) => !e.appliedAt && Array.isArray(e.changes) && e.changes.length)
+    .sort((a, b) => (a.when && b.when ? a.when.localeCompare(b.when) : a.when ? -1 : b.when ? 1 : a.index - b.index));
+}
+
+/** Cible après un changement : part et fourchette des lignes visées (une ligne absente est ajoutée, une part à 0 reste : tout est à vendre). */
+export function applyTargetChanges(targets, changes) {
+  const out = (targets || []).map((t) => ({ ...t }));
+  for (const c of changes || []) {
+    const i = out.findIndex((t) => t.kind === c.kind && t.name === c.name);
+    const next = { pct: num(c.pct), min: c.min ?? null, max: c.max ?? null };
+    if (i >= 0) Object.assign(out[i], next);
+    else out.push({ kind: c.kind, name: c.name, comment: null, indexKey: null, leverage: null, ...next });
+  }
+  return out;
+}
+
+/** Cible en vigueur à une date (AAAA-MM-JJ ou AAAA-MM) : la cible actuelle plus les changements programmés d'ici là. */
+export function targetsAt(targets, plan, settings, date) {
+  const day = isMonth(date) ? `${date}-01` : String(date || '');
+  let out = targets || [];
+  for (const e of pendingPlan(plan, settings)) {
+    if (!e.when || e.when > day) continue;
+    out = applyTargetChanges(out, e.changes);
+  }
+  return out;
+}
+
+/** Prochain changement programmé d'une ligne de la cible : { when, age, pct, min, max } ou null. */
+export function nextTargetChange(plan, settings, kind, name) {
+  for (const e of pendingPlan(plan, settings)) {
+    const c = e.changes.find((x) => x.kind === kind && x.name === name);
+    if (c) return { when: e.when, age: e.age ?? null, pct: num(c.pct), min: c.min ?? null, max: c.max ?? null };
+  }
+  return null;
+}
+
+/**
+ * Cible année par année pour un niveau (class, pocket, bond) : un point au départ, un à chaque
+ * changement programmé, et un à la fin. Renvoie { names, points: [{ date, values: { nom: % } }] }.
+ */
+export function targetTimeline(targets, plan, settings, kind, { from, years = 20 } = {}) {
+  const start = DAY_RE.test(String(from || '')) ? from : parisDate();
+  const end = `${Number(start.slice(0, 4)) + years}${start.slice(4)}`;
+  const steps = pendingPlan(plan, settings).filter((e) => e.when && e.when > start && e.when <= end);
+  const dates = [start, ...new Set(steps.map((e) => e.when)), end];
+  const names = [];
+  const points = dates.map((date) => {
+    const tg = targetsAt(targets, plan, settings, date).filter((t) => t.kind === kind);
+    for (const t of tg) if (!names.includes(t.name)) names.push(t.name);
+    return { date, values: Object.fromEntries(tg.map((t) => [t.name, num(t.pct)])) };
+  });
+  return { names, points };
+}
+
 // ------------------------------------------------------------------ courbe et projection
 
 /** Rendement annuel attendu, pondéré par la cible par classe d'actifs (en %). */
@@ -388,10 +478,19 @@ export function contributionFor(settings, m) {
  * le dernier relevé réel (mêmes apports, même rendement).
  * history : [{ month, total }] ; renvoie { annualReturn, rows: [{ month, contribution, theoretical, real, projection }] }.
  */
-export function buildCurve(settings, targets, history, until) {
+export function buildCurve(settings, targets, history, until, plan = null) {
   const p = settings?.projection || {};
   const annualReturn = weightedReturn(settings, targets);
-  const r = monthlyRate(annualReturn);
+  const r0 = monthlyRate(annualReturn);
+  // Cible programmée (classes d'actifs) : le rendement de chaque mois suit la cible en vigueur.
+  const steps = pendingPlan(plan, settings).filter((e) => e.when && e.changes.some((c) => c.kind === 'class'));
+  const rateCache = new Map();
+  const rateAt = (m) => {
+    if (!steps.length) return r0;
+    const key = steps.filter((e) => e.when <= `${m}-31`).length;
+    if (!rateCache.has(key)) rateCache.set(key, key ? monthlyRate(weightedReturn(settings, targetsAt(targets, plan, settings, steps[key - 1].when))) : r0);
+    return rateCache.get(key);
+  };
   const hist = [...(history || [])].filter((h) => isMonth(h.month)).sort((a, b) => monthIndex(a.month) - monthIndex(b.month));
   const realBy = new Map(hist.map((h) => [h.month, num(h.total)]));
   const start = isMonth(p.startMonth) ? p.startMonth : hist[0]?.month;
@@ -405,6 +504,7 @@ export function buildCurve(settings, targets, history, until) {
   for (let i = monthIndex(start); i <= monthIndex(end); i++) {
     const m = monthFrom(i);
     const contribution = i === monthIndex(start) ? 0 : contributionFor(settings, m);
+    const r = rateAt(m);
     if (i > monthIndex(start)) theoretical = theoretical * (1 + r) + contribution;
     if (last && m === last.month) projection = num(last.total);
     else if (projection !== null) projection = projection * (1 + r) + contribution;
@@ -1000,26 +1100,16 @@ export function defaultMonteCarlo(targets) {
  *           inflation (thresholdGrowth, %/an), unit: 'courants' }.
  */
 export function monteCarlo({
-  settings, targets, startMonth, startCapital, endMonth, paths, seed = 42, threshold = null, thresholdGrowth = 0, equityHistory = null,
+  settings, targets, startMonth, startCapital, endMonth, paths, seed = 42, threshold = null, thresholdGrowth = 0, equityHistory = null, plan = null,
 }) {
   const mc = settings?.monteCarlo || {};
   const returns = settings?.projection?.returns || {};
   const vols = { ...DEFAULT_VOLATILITY, ...(mc.volatility || {}) };
   const rho = Math.max(-0.5, Math.min(1, num(mc.correlation ?? 0.4)));
-  const annualReturn = weightedReturn(settings, targets);
   const n = Math.max(100, Math.min(10000, Math.round(paths || mc.paths || 10000)));
   const months = Math.max(1, monthsBetween(startMonth, endMonth));
   const hist = Array.isArray(equityHistory) && equityHistory.length >= 24 ? equityHistory : null;
   const method = hist && mc.method !== 'normale' ? 'historique' : 'normale';
-
-  // Poids de la cible par classe (sans cible : tout en actions).
-  const cls = (targets || []).filter((t) => t.kind === 'class' && num(t.pct) > 0);
-  const sum = cls.reduce((a, t) => a + num(t.pct), 0);
-  const weights = sum ? cls.map((t) => ({ name: t.name, w: num(t.pct) / sum })) : [{ name: 'Actions', w: 1 }];
-  const classParams = weights.map(({ name, w }) => {
-    const sigma = num(vols[name]) / 100 / Math.sqrt(12);
-    return { name, w, sigma, mu: Math.log(1 + num(returns[name]) / 100) / 12, corr: isValueClass(name) ? 0 : rho };
-  });
 
   // Série historique des actions : recentrage (espérance mensuelle = rendement attendu) et z-scores.
   let eq = null;
@@ -1030,6 +1120,78 @@ export function monteCarlo({
     const shift = mc.recenter === false ? 0 : Math.log(1 + num(returns.Actions) / 100) / 12 - meanLog;
     eq = { block, shifted: hist.map((h) => h + shift), z: hist.map((h) => (h - meanLog) / sd), histAnnual: (Math.exp(meanLog * 12) - 1) * 100 };
   }
+  const expEq = eq ? Float64Array.from(eq.shifted, Math.exp) : null;
+
+  // Paramètres d'une cible : poids par classe (sans cible : tout en actions), dérive et volatilité.
+  // Pour les autres classes : c.mu + a·z_actions + b·aléa (a = σ·corr, b = σ·√(1 − corr²)).
+  const paramsFor = (tg) => {
+    const cls = (tg || []).filter((t) => t.kind === 'class' && num(t.pct) > 0);
+    const sum = cls.reduce((a, t) => a + num(t.pct), 0);
+    const weights = sum ? cls.map((t) => ({ name: t.name, w: num(t.pct) / sum })) : [{ name: 'Actions', w: 1 }];
+    const classParams = weights.map(({ name, w }) => {
+      const sigma = num(vols[name]) / 100 / Math.sqrt(12);
+      return { name, w, sigma, mu: Math.log(1 + num(returns[name]) / 100) / 12, corr: isValueClass(name) ? 0 : rho };
+    });
+    const act = classParams.find((c) => c.name === 'Actions');
+    const portVol = portfolioVolatility(settings, tg);
+    return {
+      annualReturn: weightedReturn(settings, tg),
+      portVol,
+      sigmaP: portVol / 100 / Math.sqrt(12),
+      target: Math.log(1 + weightedReturn(settings, tg) / 100) / 12,
+      actW: act ? act.w : 0,
+      others: eq ? classParams.filter((c) => c !== act).map((c) => ({ w: c.w, mu: c.mu, a: c.sigma * c.corr, b: c.sigma * Math.sqrt(1 - c.corr * c.corr) })) : [],
+      adj: 0,
+    };
+  };
+  // Croissance d'un mois historique idx, avec les aléas zs des autres classes (scale = exp(adj)).
+  const growthAt = (sp, idx, zs, sign, scale) => {
+    let g = sp.actW * expEq[idx];
+    const z = eq.z[idx];
+    for (let j = 0; j < sp.others.length; j++) {
+      const o = sp.others[j];
+      g += o.w * Math.exp(o.mu + o.a * z + sign * o.b * zs[j]);
+    }
+    return g * scale;
+  };
+  // Le rééquilibrage mensuel entre classes très volatiles (crypto) ajoute du rendement :
+  // la dérive du portefeuille est recalée pour que la médiane suive le rendement attendu
+  // de la cible, comme la courbe sans aléa. Le tirage par blocs (avec retour au début)
+  // donne la même chance à chaque mois de l'historique : la dérive moyenne se calcule
+  // donc sur tous les mois, avec des aléas antithétiques pour les autres classes, au lieu
+  // d'un échantillon de trajectoires (dont l'erreur décalait toutes les trajectoires).
+  const calibrate = (sp) => {
+    if (!eq || mc.recenter === false) return sp;
+    const draws = sp.others.length ? 128 : 1;
+    const { normal } = randomSource(0x5eed);
+    const zs = new Float64Array(sp.others.length);
+    let total = 0;
+    for (let idx = 0; idx < eq.shifted.length; idx++) {
+      for (let m = 0; m < draws; m++) {
+        for (let j = 0; j < zs.length; j++) zs[j] = normal();
+        total += Math.log(growthAt(sp, idx, zs, 1, 1)) + Math.log(growthAt(sp, idx, zs, -1, 1));
+      }
+    }
+    sp.adj = sp.target - total / (2 * draws * eq.shifted.length);
+    return sp;
+  };
+  // Cible programmée (classes d'actifs) : un jeu de paramètres par période, du mois du changement.
+  const segments = [{ from: 1, ...calibrate(paramsFor(targets)) }];
+  for (const e of pendingPlan(plan, settings)) {
+    if (!e.when || !e.changes.some((c) => c.kind === 'class')) continue;
+    const from = Math.max(1, monthsBetween(startMonth, e.when.slice(0, 7)));
+    if (from > months) continue;
+    const sp = calibrate(paramsFor(targetsAt(targets, plan, settings, e.when)));
+    if (segments.at(-1).from === from) segments[segments.length - 1] = { from, ...sp };
+    else segments.push({ from, ...sp });
+  }
+  const segOf = new Int32Array(months + 1);
+  for (let i = 1, k = 0; i <= months; i++) {
+    while (k + 1 < segments.length && segments[k + 1].from <= i) k++;
+    segOf[i] = k;
+  }
+  const { annualReturn, portVol } = segments[0];
+  const maxOthers = Math.max(...segments.map((sp) => sp.others.length));
 
   const contrib = [];
   for (let i = 1; i <= months; i++) contrib.push(contributionFor(settings, addMonths(startMonth, i)));
@@ -1038,30 +1200,11 @@ export function monteCarlo({
   for (let i = 0; i <= months; i += step) sampled.push(i);
   if (sampled.at(-1) !== months) sampled.push(months);
   const values = sampled.map(() => new Float64Array(n));
-  const portVol = portfolioVolatility(settings, targets);
-  const sigmaP = portVol / 100 / Math.sqrt(12);
-  const target = Math.log(1 + annualReturn / 100) / 12;
-  // Constantes de la boucle : exp des rendements historiques des actions, et pour les
-  // autres classes c.mu + a·z_actions + b·aléa (a = σ·corr, b = σ·√(1 − corr²)).
-  const expEq = eq ? Float64Array.from(eq.shifted, Math.exp) : null;
-  const act = classParams.find((c) => c.name === 'Actions');
-  const others = eq ? classParams.filter((c) => c !== act).map((c) => ({ w: c.w, mu: c.mu, a: c.sigma * c.corr, b: c.sigma * Math.sqrt(1 - c.corr * c.corr) })) : [];
-  const actW = act ? act.w : 0;
-  // Croissance d'un mois historique idx, avec les aléas zs des autres classes (scale = exp(adj)).
-  const growthAt = (idx, zs, sign, scale) => {
-    let g = actW * expEq[idx];
-    const z = eq.z[idx];
-    for (let j = 0; j < others.length; j++) {
-      const o = others[j];
-      g += o.w * Math.exp(o.mu + o.a * z + sign * o.b * zs[j]);
-    }
-    return g * scale;
-  };
-  // Une passe de tirages (même graine) ; adj : correction mensuelle de la dérive.
-  const run = (count, adj, record) => {
+  // Une passe de tirages (même graine).
+  const run = (count, record) => {
     const { normal, uniform } = randomSource(seed);
-    const scale = Math.exp(adj);
-    const zs = new Float64Array(others.length);
+    const scales = segments.map((sp) => Math.exp(sp.adj));
+    const zs = new Float64Array(maxOthers);
     const len = eq ? eq.shifted.length : 0;
     let sumG = 0;
     let sumG2 = 0;
@@ -1072,6 +1215,7 @@ export function monteCarlo({
       let left = 0;
       if (record) values[0][k] = v;
       for (let i = 1; i <= months; i++) {
+        const sp = segments[segOf[i]];
         let growth;
         if (eq) {
           if (left === 0) {
@@ -1081,10 +1225,10 @@ export function monteCarlo({
           const idx = pos % len;
           pos++;
           left--;
-          for (let j = 0; j < zs.length; j++) zs[j] = normal();
-          growth = growthAt(idx, zs, 1, scale);
+          for (let j = 0; j < sp.others.length; j++) zs[j] = normal();
+          growth = growthAt(sp, idx, zs, 1, scales[segOf[i]]);
         } else {
-          growth = Math.exp(target + sigmaP * normal());
+          growth = Math.exp(sp.target + sp.sigmaP * normal());
         }
         const lg = Math.log(growth);
         sumG += lg;
@@ -1098,28 +1242,8 @@ export function monteCarlo({
     }
     return { sumG, sumG2, count: count * months };
   };
-  // Le rééquilibrage mensuel entre classes très volatiles (crypto) ajoute du rendement :
-  // la dérive du portefeuille est recalée pour que la médiane suive le rendement attendu
-  // de la cible, comme la courbe sans aléa. Le tirage par blocs (avec retour au début)
-  // donne la même chance à chaque mois de l'historique : la dérive moyenne se calcule
-  // donc sur tous les mois, avec des aléas antithétiques pour les autres classes, au lieu
-  // d'un échantillon de trajectoires (dont l'erreur décalait toutes les trajectoires).
-  let adj = 0;
-  if (eq && mc.recenter !== false) {
-    const draws = others.length ? 128 : 1;
-    const { normal } = randomSource(0x5eed);
-    const zs = new Float64Array(others.length);
-    let total = 0;
-    for (let idx = 0; idx < eq.shifted.length; idx++) {
-      for (let m = 0; m < draws; m++) {
-        for (let j = 0; j < zs.length; j++) zs[j] = normal();
-        total += Math.log(growthAt(idx, zs, 1, 1)) + Math.log(growthAt(idx, zs, -1, 1));
-      }
-    }
-    adj = target - total / (2 * draws * eq.shifted.length);
-  }
   const finals = new Float64Array(n);
-  const { sumG, sumG2 } = run(n, adj, true);
+  const { sumG, sumG2 } = run(n, true);
   const count = n * months;
   const volatility = method === 'historique' ? Math.sqrt(Math.max(0, sumG2 / count - (sumG / count) ** 2)) * Math.sqrt(12) * 100 : portVol;
   const q = (arr, p) => arr[Math.min(arr.length - 1, Math.max(0, Math.round(p * (arr.length - 1))))];

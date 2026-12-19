@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { normalizeAssetClass, normalizeMovementType, SUPPORTED_LANGS } from './i18n.js';
-import { ASSET_CLASSES, RENTE_DEFAULTS, currentMonth, parisDate, EURO_FUND_RE, isMonth, normalizeScope, positionValue, totals } from './patrimoine-model.js';
+import { ASSET_CLASSES, RENTE_DEFAULTS, applyTargetChanges, currentMonth, parisDate, EURO_FUND_RE, isMonth, normalizeScope, pendingPlan, positionValue, totals } from './patrimoine-model.js';
 import { TODO_KINDS, TODO_REPEATS } from './patrimoine-todos.js';
 import { ACCOUNT_KINDS, FEE_PERIODS, managementFees, MOVEMENT_TYPES, positionKey, PRICE_CHANGE_SOURCE } from './patrimoine-ledger.js';
 
@@ -35,10 +35,10 @@ export function peopleFromEnv(value = process.env.WEALTH_LENS_PEOPLE ?? process.
 }
 
 /** Collections protected against stale-tab overwrites (optimistic revisions). */
-const REVISED = ['positions', 'movements', 'history', 'points', 'goals', 'targets', 'todos', 'notes', 'accounts'];
+const REVISED = ['positions', 'movements', 'history', 'points', 'goals', 'targets', 'targetPlan', 'todos', 'notes', 'accounts'];
 const REVISED_LABELS = {
   positions: 'Positions', movements: 'Transactions', history: 'History', points: 'Dated points', goals: 'Goals',
-  targets: 'Targets', todos: 'Tasks', notes: 'Notes', accounts: 'Accounts',
+  targets: 'Targets', targetPlan: 'Planned target changes', todos: 'Tasks', notes: 'Notes', accounts: 'Accounts',
 };
 
 export const DEFAULT_SETTINGS = {
@@ -100,6 +100,9 @@ CREATE TABLE IF NOT EXISTS history (
 CREATE TABLE IF NOT EXISTS targets (
   person TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, pct REAL NOT NULL, comment TEXT, sort INTEGER NOT NULL DEFAULT 0,
   min_pct REAL, max_pct REAL, index_key TEXT, leverage REAL, PRIMARY KEY (person, kind, name));
+CREATE TABLE IF NOT EXISTS target_plan (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0,
+  date TEXT, age REAL, note TEXT, changes TEXT NOT NULL, applied_at TEXT);
 CREATE TABLE IF NOT EXISTS points (
   person TEXT NOT NULL, date TEXT NOT NULL, total REAL NOT NULL, invested REAL, source TEXT, PRIMARY KEY (person, date));
 CREATE TABLE IF NOT EXISTS todos (
@@ -269,6 +272,26 @@ function cleanTarget(t) {
   const leverage = t.kind === 'pocket' ? optNum(t.leverage) : null;
   if (leverage !== null && (leverage <= 0 || leverage > 10)) throw new Error(`Target ${name}: leverage must be between 0 and 10.`);
   return { kind: t.kind, name, pct, comment: str(t.comment, 2000), min, max, indexKey, leverage };
+}
+/** Changement de cible programmé : une date (AAAA-MM-JJ) ou un âge, et les nouvelles parts visées. */
+function cleanTargetChange(e) {
+  const date = str(e.date, 10);
+  if (date && !DATE_RE.test(date)) throw new Error(`Planned target change: invalid date "${date}" (YYYY-MM-DD expected).`);
+  const age = optNum(e.age);
+  if (age !== null && !(age > 0 && age < 130)) throw new Error('Planned target change: age must be between 0 and 130.');
+  if (!date && age === null) throw new Error('Planned target change: a date or an age is required.');
+  if (!Array.isArray(e.changes) || !e.changes.length) throw new Error('Planned target change: at least one target line is required.');
+  if (e.changes.length > 60) throw new Error('Planned target change: too many lines.');
+  const seen = new Set();
+  const changes = e.changes.map((c) => {
+    const t = cleanTarget({ ...c, comment: null, indexKey: null, leverage: null });
+    const key = `${t.kind}|${t.name}`;
+    if (seen.has(key)) throw new Error(`Planned target change: ${t.name} is listed twice.`);
+    seen.add(key);
+    return { kind: t.kind, name: t.name, pct: t.pct, min: t.min, max: t.max };
+  });
+  const appliedAt = str(e.appliedAt, 10);
+  return { date: date || null, age: date ? null : age, note: str(e.note, 500), changes, appliedAt: appliedAt && DATE_RE.test(appliedAt) ? appliedAt : null };
 }
 function cleanPoint(p) {
   if (!DATE_RE.test(p.date || '')) throw new Error(`Invalid date: "${p.date}" (YYYY-MM-DD expected).`);
@@ -480,6 +503,9 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
       targets: db.prepare('SELECT * FROM targets WHERE person = ? ORDER BY kind, sort').all(id).map((r) => ({
         kind: r.kind, name: r.name, pct: r.pct, comment: r.comment, min: r.min_pct, max: r.max_pct, indexKey: r.index_key || null, leverage: r.leverage ?? null,
       })),
+      targetPlan: db.prepare('SELECT * FROM target_plan WHERE person = ? ORDER BY sort, id').all(id).map((r) => ({
+        id: r.id, date: r.date || null, age: r.age ?? null, note: r.note || null, changes: JSON.parse(r.changes || '[]'), appliedAt: r.applied_at || null,
+      })),
       points: db.prepare('SELECT date, total, invested, source FROM points WHERE person = ? ORDER BY date').all(id).map((r) => ({ ...r })),
       todos: db.prepare('SELECT * FROM todos WHERE person = ? ORDER BY sort, id').all(id).map((r) => ({
         id: r.id, text: r.text, amount: r.amount, due: r.due, repeat: r.repeat || null, kind: r.kind || null, done: !!r.done, doneAt: r.done_at, createdAt: r.created_at,
@@ -554,6 +580,12 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
       db.prepare('DELETE FROM targets WHERE person = ?').run(id);
       const ins = db.prepare('INSERT OR REPLACE INTO targets (person, kind, name, pct, comment, sort, min_pct, max_pct, index_key, leverage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
       rows.forEach((t, i) => ins.run(id, t.kind, t.name, t.pct, t.comment, i, t.min, t.max, t.indexKey, t.leverage));
+    },
+    targetPlan(id, items) {
+      const rows = list(items, 'Planned target changes', 100).map(cleanTargetChange);
+      db.prepare('DELETE FROM target_plan WHERE person = ?').run(id);
+      const ins = db.prepare('INSERT INTO target_plan (person, sort, date, age, note, changes, applied_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+      rows.forEach((e, i) => ins.run(id, i, e.date, e.age, e.note, JSON.stringify(e.changes), e.appliedAt));
     },
     points(id, items) {
       const rows = list(items, 'Points', 20000).map(cleanPoint);
@@ -659,7 +691,7 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
     deletePerson(id) {
       const existing = person(id);
       tx(() => {
-        for (const tbl of ['positions', 'history', 'targets', 'points', 'todos', 'notes', 'movements', 'accounts', 'prices', 'day_quotes', 'goals']) {
+        for (const tbl of ['positions', 'history', 'targets', 'target_plan', 'points', 'todos', 'notes', 'movements', 'accounts', 'prices', 'day_quotes', 'goals']) {
           db.prepare(`DELETE FROM ${tbl} WHERE person = ?`).run(id);
         }
         const existingTables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name));
@@ -689,7 +721,7 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
     readPositions,
     read,
     /**
-     * Remplace une collection (positions, history, targets, todos, notes, points, goals, movements, accounts) ou les réglages d'une personne.
+     * Remplace une collection (positions, history, targets, targetPlan, todos, notes, points, goals, movements, accounts) ou les réglages d'une personne.
      * Positions : les cours synchronisés plus récents que ceux de la page sont gardés (keepQuotes),
      * sauf pour la mise à jour des cours elle-même (quotes: true).
      */
@@ -736,6 +768,26 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
         writers.positions(id, keepQuotes(current.positions, positions));
       });
       return read(id);
+    },
+    /**
+     * Changements de cible programmés arrivés à échéance (date ≤ today, AAAA-MM-JJ) : reportés dans
+     * la cible (part visée et fourchette des lignes visées) et marqués appliqués, dans une même
+     * transaction. Rien à faire : rien n'est écrit. Renvoie les changements appliqués [{ when, age, note, changes }].
+     */
+    applyTargetPlan(id, today = parisDate()) {
+      person(id);
+      const data = readRaw(id);
+      const due = pendingPlan(data.targetPlan, data.settings).filter((e) => e.when && e.when <= today);
+      if (!due.length) return [];
+      let targets = data.targets;
+      for (const e of due) targets = applyTargetChanges(targets, e.changes);
+      const done = new Set(due.map((e) => e.index));
+      const plan = data.targetPlan.map((e, i) => (done.has(i) ? { ...e, appliedAt: today } : e));
+      tx(() => {
+        writers.targets(id, targets);
+        writers.targetPlan(id, plan);
+      });
+      return due.map((e) => ({ when: e.when, age: e.age ?? null, note: e.note || null, changes: e.changes }));
     },
     /**
      * Frais de gestion du mois (« AAAA-MM ») des enveloppes qui ont un taux : un mouvement
@@ -881,7 +933,7 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
             const name = str(p?.person?.name, 80) || id.charAt(0).toUpperCase() + id.slice(1);
             db.prepare('INSERT INTO persons (id, name, settings, is_default) VALUES (?, ?, ?, ?)').run(id, name, '{}', isFirst ? 1 : 0);
           }
-          for (const c of ['positions', 'history', 'targets', 'todos', 'notes', 'points', 'goals', 'movements', 'accounts', 'prices', 'settings']) if (p[c] !== undefined) writers[c](id, p[c]);
+          for (const c of ['positions', 'history', 'targets', 'targetPlan', 'todos', 'notes', 'points', 'goals', 'movements', 'accounts', 'prices', 'settings']) if (p[c] !== undefined) writers[c](id, p[c]);
         }
       });
       return this.exportAll();

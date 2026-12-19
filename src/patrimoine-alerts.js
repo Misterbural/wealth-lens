@@ -5,7 +5,8 @@
 // - forte baisse du portefeuille sur une séance ;
 // - baisse depuis le plus haut des N derniers jours ;
 // - forte baisse d'une ligne sur une séance ;
-// - cours non mis à jour depuis plusieurs jours.
+// - cours non mis à jour depuis plusieurs jours ;
+// - changement de cible programmé entré en vigueur (avec les achats et ventes pour s'y conformer).
 //
 // La baisse est mesurée sur les cours seulement (quantités du jour valorisées aux
 // cours de la veille et du jour) : un apport, une vente ou une quantité corrigée
@@ -130,7 +131,7 @@ export function marketMove(positions, prevPrices) {
  * de la séance (marketMove) ou null s'il n'y a pas de séance de référence.
  * Renvoie [{ key, kind: 'state'|'event', level: 'alert'|'warn', title, text }].
  */
-export function evaluateAlerts({ positions, targets, settings, today, todos = [], marks = [], move = null, idx = null, lang = 'en' }) {
+export function evaluateAlerts({ positions, targets, settings, today, todos = [], marks = [], move = null, idx = null, lang = 'en', targetPlan = [] }) {
   LANG = lang === 'fr' ? 'fr' : 'en';
   const s = alertSettings(settings);
   if (!s.enabled) return [];
@@ -147,6 +148,23 @@ export function evaluateAlerts({ positions, targets, settings, today, todos = []
           `${fmtPct(a.pct)} (cible ${fmtPct(a.targetPct)}, fourchette ${a.min === null ? '–' : fmtPct(a.min)} à ${a.max === null ? '–' : fmtPct(a.max)}). Revenir à la cible maintenant : ${rebalanceHow(a, 'fr')}.`),
       });
     }
+  }
+  // Changement de cible programmé appliqué ces 7 derniers jours : un évènement qui dit quoi faire.
+  for (const e of targetPlan || []) {
+    if (!e?.appliedAt || daysBetween(e.appliedAt, today) > 7 || daysBetween(e.appliedAt, today) < 0) continue;
+    const lines = (e.changes || []).map((c) => {
+      const r = allocation(positions, targets, c.kind).rows.find((x) => x.name === c.name);
+      const band = c.min !== null || c.max !== null ? ` (${c.min ?? 0}–${c.max ?? 100} %)` : '';
+      const how = !r || r.gap === null || Math.abs(r.gap) < 1 ? '' : r.gap > 0 ? L(`, buy ~${fmtEur(r.gap)}`, `, acheter environ ${fmtEur(r.gap)}`) : L(`, sell ~${fmtEur(-r.gap)}`, `, vendre environ ${fmtEur(-r.gap)}`);
+      return `${c.name} ${fmtPct(c.pct)}${band}${r ? L(` — now ${fmtPct(r.pct)}`, ` — actuellement ${fmtPct(r.pct)}`) : ''}${how}`;
+    });
+    out.push({
+      key: `plan:${e.appliedAt}:${(e.changes || []).map((c) => c.name).join(',').slice(0, 100)}`,
+      kind: 'event',
+      level: 'warn',
+      title: L(`Planned target change in force${e.age ? ` (age ${e.age})` : ''}`, `Changement de cible en vigueur${e.age ? ` (${e.age} ans)` : ''}`),
+      text: `${lines.join(' ; ')}.${e.note ? ` ${e.note}` : ''} ${L('See Allocation.', 'Voir Allocation.')}`,
+    });
   }
   if (on(s.drift)) {
     for (const kind of ALLOC_KINDS) {

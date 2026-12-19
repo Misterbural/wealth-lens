@@ -359,6 +359,17 @@ export async function runSchedule(store, { days = SNAPSHOT_DAYS, now = new Date(
   for (const { id } of store.people()) {
     // Rattrapage : relevé du mois précédent à partir de son dernier point.
     if (store.closeMonth(id, previousMonth(t.month))) done.push(`${id}: relevé ${previousMonth(t.month)}`);
+    // Changements de cible programmés arrivés à échéance : reportés dans la cible, avec une alerte
+    // (achats et ventes pour s'y conformer).
+    try {
+      const applied = store.applyTargetPlan?.(id, t.date) || [];
+      if (applied.length) {
+        done.push(`${id}: cible programmée appliquée (${applied.map((e) => e.when).join(', ')})`);
+        if (alerts) await alerts.check(id, { today: t.date, now, notify });
+      }
+    } catch (e) {
+      log(`patrimoine ${id} : cible programmée non appliquée (${e.message})`);
+    }
     const data = store.read(id);
     if (!afterClose || !data.positions.length) continue;
     const pointDue = (days.includes(t.weekday) || t.lastDayOfMonth) && !data.points.some((p) => p.date === t.date && p.source === 'auto');

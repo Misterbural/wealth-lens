@@ -19,7 +19,7 @@
 // Un patrimoine à la fois : chaque outil prend la personne en paramètre, jamais de vue combinée
 // (chaque personne est un foyer distinct).
 
-import { ALLOC_KINDS, allocation, buildCurve, currentMonth, equityExposure, isLongTerm, kindBase, normalizeScope, pendingCash, positionValue, realSeries, repartitionLabel, ruleAlerts, SCOPES, status, totals } from './patrimoine-model.js';
+import { ALLOC_KINDS, allocation, buildCurve, currentMonth, equityExposure, isLongTerm, kindBase, normalizeScope, pendingCash, planEntryDate, positionValue, realSeries, repartitionLabel, ruleAlerts, SCOPES, status, totals } from './patrimoine-model.js';
 import { goalsOverview } from './patrimoine-goals.js';
 import { ledger, MOVEMENT_TYPES, positionKey } from './patrimoine-ledger.js';
 import { computeIndicators } from './patrimoine-indicators.js';
@@ -87,7 +87,7 @@ export function toolDefinitions(people) {
     {
       name: 'get_target_allocation',
       title: 'Répartition contre la cible',
-      description: 'Répartition actuelle du portefeuille long terme contre la cible, à trois niveaux : classes d’actifs, poches de la partie actions, poche obligations (par durée : fonds euros, court, moyen, long terme). Pour chaque ligne : %, cible, fourchette min–max, écart en points et en euros, et règles de fourchette non respectées.',
+      description: 'Répartition actuelle du portefeuille long terme contre la cible, à trois niveaux : classes d’actifs, poches de la partie actions, poche obligations (par durée : fonds euros, court, moyen, long terme). Pour chaque ligne : %, cible, fourchette min–max, écart en points et en euros, règles de fourchette non respectées, et changements de cible programmés (date ou âge, nouvelles parts visées).',
       inputSchema: obj(),
     },
     {
@@ -254,7 +254,7 @@ function synthese(data) {
   const pos = data.positions.filter((p) => Number.isFinite(positionValue(p)));
   const t = totals(pos);
   const exp = equityExposure(pos);
-  const curve = buildCurve(data.settings, data.targets, data.history, data.settings?.projection?.goalMonth || undefined);
+  const curve = buildCurve(data.settings, data.targets, data.history, data.settings?.projection?.goalMonth || undefined, data.targetPlan);
   const st = status(curve, data.settings?.projection?.goalMonth);
   const cash = pos.filter((p) => p.assetClass === 'Liquidités');
   const pending = pendingCash(pos);
@@ -373,6 +373,15 @@ function allocationTool(data) {
     seuilDeDeriveEnPoints: data.settings?.driftThreshold ?? null,
     niveaux: levels,
     reglesNonRespectees: rules,
+    // Changements de cible programmés (dans l'ordre de saisie : index pour plan_target_change).
+    changementsProgrammes: (data.targetPlan || []).map((e, i) => ({
+      index: i,
+      dateEffet: planEntryDate(e, data.settings),
+      ...(e.age ? { age: e.age } : {}),
+      ...(e.note ? { note: e.note } : {}),
+      appliqueLe: e.appliedAt || null,
+      lignes: e.changes.map((c) => ({ niveau: c.kind, nom: c.name, cible: c.pct, min: c.min, max: c.max })),
+    })),
   };
 }
 

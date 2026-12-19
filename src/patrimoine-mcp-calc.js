@@ -275,7 +275,7 @@ export function projectionTool(data, args) {
   const today = currentMonth();
   const settings = whatIfSettings(data.settings, args);
   const goal = goalMonthOf(settings, args.moisObjectif);
-  const curve = buildCurve(settings, data.targets, data.history, goal);
+  const curve = buildCurve(settings, data.targets, data.history, goal, data.targetPlan);
   const st = status(curve, goal);
   const review = yearlyReview(curve);
   const out = {
@@ -307,7 +307,7 @@ export function projectionTool(data, args) {
   const hist = equityHistory();
   const inflation = numOr(settings.rente?.inflation, 0);
   let res = monteCarlo({
-    settings: { ...settings, monteCarlo: mc }, targets: data.targets, startMonth: today, startCapital: totals(data.positions).total, endMonth: goal,
+    settings: { ...settings, monteCarlo: mc }, targets: data.targets, plan: data.targetPlan, startMonth: today, startCapital: totals(data.positions).total, endMonth: goal,
     threshold: needs.needed, thresholdGrowth: inflation, equityHistory: hist?.returns || null,
   });
   const unit = args.euros === 'aujourdhui' ? 'aujourdhui' : 'courants';
@@ -338,7 +338,7 @@ export function renteTool(data, args) {
   if (args.rendement !== undefined) rente.returnNominal = Number(args.rendement);
   const settings = { ...data.settings, rente };
   const fi = goalMonthOf(settings, args.moisDeDepart);
-  const curve = buildCurve(settings, data.targets, data.history, fi);
+  const curve = buildCurve(settings, data.targets, data.history, fi, data.targetPlan);
   const atFi = curve.rows.find((r) => r.month === fi);
   const scenarios = [
     { key: 'theoretical', label: 'Courbe attendue', capital: atFi?.theoretical },
