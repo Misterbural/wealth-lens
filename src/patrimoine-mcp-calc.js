@@ -13,7 +13,7 @@ import {
   taxGroup, toTodayEuros, totals, weightedReturn, withdrawalTax, yearlyReview,
 } from './patrimoine-model.js';
 import {
-  ACCOUNT_KINDS, accountList, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, contributionsByEnvelope, CRYPTO_BENCHMARK, groupKeys,
+  ACCOUNT_KINDS, accountList, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, contributionCeilings, contributionsByEnvelope, CRYPTO_BENCHMARK, groupKeys,
   isBondKey, isCryptoKey, isEquityKey, keyAssetClass, ledger, orderGroups, performance, perfMovements, PERIODS, positionKey, priceIndex, saleTax,
 } from './patrimoine-ledger.js';
 import { readMsciMonthly } from './backtest-data.js';
@@ -87,7 +87,7 @@ export function calcToolDefinitions(person) {
     {
       name: 'estimate_account_taxes',
       title: 'Enveloppes et fiscalité',
-      description: 'Enveloppes (PEA, CTO, assurance-vie, PEE, SCPI…) : type, date d’ouverture, ancienneté, versements nets, valeur, plus-value et impôt estimé si tout était vendu aujourd’hui, avec les dates qui réduisent l’impôt. Estimation selon les règles françaises, pas un conseil fiscal.',
+      description: 'Enveloppes (PEA, CTO, assurance-vie, PEE, SCPI…) : type, date d’ouverture, ancienneté, versements nets, valeur, plus-value et impôt estimé si tout était vendu aujourd’hui, avec les dates qui réduisent l’impôt et, pour les PEA et PEA-PME, le remplissage du plafond de versements (150 000 €, 225 000 € à eux deux). Estimation selon les règles françaises, pas un conseil fiscal.',
       inputSchema: obj(),
     },
   ];
@@ -424,9 +424,11 @@ export function taxTool(data) {
   const list = accountList({ positions, movements, accounts: data.accounts });
   const allowance = numOr(data.settings?.rente?.avAllowance, 4600);
   const contrib = contributionsByEnvelope(movements);
+  const ceilings = contributionCeilings({ positions, movements, accounts: data.accounts });
   const rows = list.map((a) => {
     const t = saleTax({ account: a, positions: positions.filter((p) => (p.envelope || 'Sans enveloppe') === a.name), movements, avAllowance: allowance });
     const c = contrib[a.name];
+    const cap = ceilings[a.name];
     return {
       enveloppe: a.name,
       type: ACCOUNT_KINDS[t.kind] || t.kind,
@@ -445,6 +447,7 @@ export function taxTool(data) {
       ...(t.notes?.length && { notes: t.notes }),
       ...(t.missing?.length && { donneesManquantes: t.missing }),
       ...(a.fee !== null && { fraisDeGestionPct: a.fee }),
+      ...(cap && { plafondDeVersements: { plafond: r0(cap.ceiling), verse: r0(cap.paid), reste: r0(cap.remaining), rempliPct: r2(cap.pct), ...(cap.incomplete && { aCompleter: 'Versements avant le journal non saisis : le total versé est sans doute sous-estimé.' }) } }),
     };
   }).sort((a, b) => (b.valeur ?? 0) - (a.valeur ?? 0));
   const known = rows.filter((r) => r.impotSiVenduAujourdhui !== null);
