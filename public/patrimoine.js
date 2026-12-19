@@ -25,6 +25,7 @@ import { initAuthUi } from '/patrimoine-auth-ui.js';
 import { initDesktopUpdatesUi } from '/updates-ui.js';
 import { askConfirm, confirmDelete } from '/confirm-dialog.js';
 import { allocLines, parisDate, EURO_FUND_RE, repartitionLabel, looksLikeCurrentAccount, isValueClass, bondSleeve, BOND_SLEEVES, isClosedLine, isLongTerm, kindBase, linkToGoal, monthsBetween, normalizeScope, SCOPES, sortPocketsByClass } from '/patrimoine-model.js';
+import { activeTodos, hasTaxReminder, isUpcoming, taxPrompt, taxReminderTodo, toggleTodo } from '/patrimoine-todos.js';
 import { describeRequired, goalAllocation, goalAllocationAdvice, goalsOverview, requiredReturn } from '/patrimoine-goals.js';
 import {
   adoptServerLang, applyStaticI18n, getLang, labelBondSleeve, labelClass, labelCountry, labelRepartition, labelScope, labelSector, locale, setLang, t, tr,
@@ -498,7 +499,7 @@ function renderKpis() {
   $('#kpis').innerHTML = kpis
     .map(([label, value, sub, cls = '']) => `<div class="k"><div class="l">${esc(label)}</div><div class="v ${cls}">${esc(value)}</div><div class="s" title="${esc(sub)}">${esc(sub)}</div></div>`)
     .join('');
-  const open = d.todos.filter((x) => !x.done).length;
+  const open = activeTodos(d.todos, isoDay()).length;
   $('#todo-count').textContent = open ? String(open) : '';
   renderGoalsCount();
   renderRuleAlerts();
@@ -959,7 +960,7 @@ function renderSynthese() {
   renderEvolution();
   renderClassesDonut();
   renderExposure();
-  const open = state.data.todos.filter((x) => !x.done);
+  const open = activeTodos(state.data.todos, isoDay());
   $('#next-todos').innerHTML = open.length
     ? open.slice(0, 5).map((x) => todoItem(x, state.data.todos.indexOf(x), true)).join('')
     : `<li class="todo-empty">${esc(t('nothingTodo'))}</li>`;
@@ -2213,12 +2214,15 @@ function refreshGoalResult(i) {
 
 function todoItem(t, i, mini = false) {
   const late = t.due && !t.done && t.due < isoDay();
-  return `<li class="todo ${t.done ? 'done' : ''}">
+  const upcoming = isUpcoming(t, isoDay());
+  const yearly = t.repeat === 'yearly' ? `<span class="todo-repeat-badge" title="${esc(tr('Comes back every year: ticking it creates next year’s one', 'Revient chaque année : la cocher crée celle de l’an prochain'))}">↻ ${esc(tr('yearly', 'chaque année'))}</span>` : '';
+  const prompt = t.kind === 'tax-ifu' && !t.done && !mini ? ` <button type="button" class="link-btn todo-prompt" data-todo-prompt="${i}">${esc(tr('Copy the AI prompt', 'Copier la consigne pour l’IA'))}</button>` : '';
+  return `<li class="todo ${t.done ? 'done' : ''} ${upcoming ? 'upcoming' : ''}">
     <input type="checkbox" ${t.done ? 'checked' : ''} data-todo-done="${i}" aria-label="${tr('Done', 'Fait')}">
     <input class="todo-text" value="${esc(t.text)}" data-todo-text="${i}" aria-label="${tr('Task', 'Tâche')}" ${mini ? 'readonly' : ''}>
     ${mini ? `<span class="todo-amount">${t.amount ? euro(t.amount) : ''}</span>` : `
     <span class="todo-amount">${t.amount ? euro(t.amount) : ''}</span>
-    <span class="todo-due ${late ? 'late' : ''}">${t.due ? `${late ? tr('Late · ', 'En retard · ') : ''}${new Date(t.due).toLocaleDateString(locale())}` : t.done && t.doneAt ? `${tr('Done on', 'Fait le')} ${new Date(t.doneAt).toLocaleDateString(locale())}` : ''}</span>
+    <span class="todo-due ${late ? 'late' : ''}">${t.done && t.doneAt && t.repeat === 'yearly' ? `${tr('Done on', 'Fait le')} ${new Date(t.doneAt).toLocaleDateString(locale())}` : t.due ? `${late ? tr('Late · ', 'En retard · ') : ''}${new Date(t.due).toLocaleDateString(locale())}` : t.done && t.doneAt ? `${tr('Done on', 'Fait le')} ${new Date(t.doneAt).toLocaleDateString(locale())}` : ''}${yearly}${prompt}</span>
     <span class="todo-tools">
       <button type="button" class="icon-btn" data-todo-move="${i}|-1" aria-label="${tr('Move up', 'Monter')}">↑</button>
       <button type="button" class="icon-btn" data-todo-move="${i}|1" aria-label="${tr('Move down', 'Descendre')}">↓</button>
@@ -2227,18 +2231,30 @@ function todoItem(t, i, mini = false) {
   </li>`;
 }
 
+let todoMsgTimer = null;
+/** Message court sous la liste des tâches (prochaine occurrence, consigne copiée). */
+function todoMsg(text) {
+  const el = $('#todo-msg');
+  if (!el) return;
+  el.textContent = text;
+  clearTimeout(todoMsgTimer);
+  todoMsgTimer = setTimeout(() => { el.textContent = ''; }, 6000);
+}
+
 function renderTodos() {
   const filter = document.querySelector('input[name="todo-filter"]:checked').value;
   const todos = state.data.todos;
   const items = todos.map((t, i) => [t, i]).filter(([t]) => filter === 'all' || (filter === 'done' ? t.done : !t.done));
   $('#todo-list').innerHTML = items.length ? items.map(([t, i]) => todoItem(t, i)).join('') : `<li class="todo-empty">${filter === 'done' ? tr('No completed task.', 'Aucune tâche terminée.') : tr('No open task.', 'Aucune tâche en cours.')}</li>`;
-  const open = todos.filter((t) => !t.done);
+  const open = activeTodos(todos, isoDay());
+  const later = todos.filter((t) => isUpcoming(t, isoDay())).length;
   const amount = open.reduce((s, t) => s + (Number(t.amount) || 0), 0);
-  const doneCount = todos.length - open.length;
+  const doneCount = todos.filter((t) => t.done).length;
   $('#todo-summary').textContent = tr(
-    `${open.length} open${amount ? ` · ${euro(amount)} of transactions` : ''} · ${doneCount} completed`,
-    `${open.length} en cours${amount ? ` · ${euro(amount)} de mouvements` : ''} · ${doneCount} terminée${doneCount > 1 ? 's' : ''}`,
+    `${open.length} open${amount ? ` · ${euro(amount)} of transactions` : ''}${later ? ` · ${later} yearly later on` : ''} · ${doneCount} completed`,
+    `${open.length} en cours${amount ? ` · ${euro(amount)} de mouvements` : ''}${later ? ` · ${later} annuelle${later > 1 ? 's' : ''} plus tard` : ''} · ${doneCount} terminée${doneCount > 1 ? 's' : ''}`,
   );
+  $('#todo-tax').hidden = hasTaxReminder(todos);
 }
 
 // ------------------------------------------------------------------ conseils
@@ -3116,10 +3132,9 @@ document.addEventListener('change', async (e) => {
     return;
   }
   if (el.matches('[data-todo-done]')) {
-    const t = state.data.todos[el.dataset.todoDone];
-    t.done = el.checked;
-    t.doneAt = el.checked ? new Date().toISOString() : null;
+    const { next } = toggleTodo(state.data.todos, Number(el.dataset.todoDone), el.checked, { today: isoDay() });
     save('todos', 0);
+    if (next) todoMsg(tr(`Done. Next one on ${new Date(next.due).toLocaleDateString(locale())}.`, `Fait. Prochaine le ${new Date(next.due).toLocaleDateString(locale())}.`));
     return renderAll();
   }
   if ((el.id === 'class-add' || el.id === 'bond-add') && el.value) {
@@ -3399,6 +3414,20 @@ document.addEventListener('click', async (e) => {
     renderTodos();
     return $(`[data-todo-move="${j}|${dir}"]`)?.focus();
   }
+  if (el.dataset.todoPrompt !== undefined) {
+    const t = state.data.todos[el.dataset.todoPrompt];
+    if (!t) return;
+    navigator.clipboard.writeText(taxPrompt(t.due, document.documentElement.lang))
+      .then(() => todoMsg(tr('Prompt copied: paste it into your AI assistant with every IFU attached.', 'Consigne copiée : collez-la dans votre assistant IA avec tous les IFU en pièces jointes.')))
+      .catch(() => todoMsg(tr('Copy failed.', 'Copie impossible.')));
+    return;
+  }
+  if (el.id === 'todo-tax') {
+    if (hasTaxReminder(state.data.todos)) return;
+    state.data.todos.unshift(taxReminderTodo(isoDay(), document.documentElement.lang));
+    save('todos', 0);
+    return renderAll();
+  }
   if (el.id === 'todo-clear') {
     const done = state.data.todos.filter((t) => t.done).length;
     if (!done || !(await confirmDelete(`${done} tâche${done > 1 ? 's' : ''} terminée${done > 1 ? 's' : ''}`))) return;
@@ -3673,7 +3702,14 @@ document.querySelector('#todo-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const text = $('#todo-text').value.trim();
   if (!text) return;
-  state.data.todos.unshift({ text, amount: numOrNull($('#todo-amount').value), due: $('#todo-due').value || null, done: false, createdAt: new Date().toISOString() });
+  const due = $('#todo-due').value || null;
+  const repeat = $('#todo-repeat').checked ? 'yearly' : null;
+  if (repeat && !due) {
+    $('#todo-due').setCustomValidity(tr('A yearly task needs a due date.', 'Une tâche annuelle a besoin d’une échéance.'));
+    $('#todo-due').reportValidity();
+    return $('#todo-due').addEventListener('input', () => $('#todo-due').setCustomValidity(''), { once: true });
+  }
+  state.data.todos.unshift({ text, amount: numOrNull($('#todo-amount').value), due, repeat, done: false, createdAt: new Date().toISOString() });
   e.target.reset();
   save('todos', 0);
   renderAll();

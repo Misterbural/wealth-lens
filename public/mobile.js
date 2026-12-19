@@ -10,6 +10,7 @@ import {
 } from '/patrimoine-model.js';
 import { classLogo, logoHtml, pocketLogo } from '/brand-logos.js';
 import { mergeRefreshedPrices } from '/patrimoine-ledger.js';
+import { activeTodos, toggleTodo } from '/patrimoine-todos.js';
 import {
   $, $$, adaptAlertText, api, base, bindChartTouch, chartDefaults, clearPeopleCache, closeSheet, compact, confirmTap, css, curve,
   dateTime, dayLabel, deName, destroyCharts, DAY, esc, euro, edits, getLang, goalMonth, hooks, labelBondSleeve, labelClass,
@@ -565,8 +566,8 @@ function repartitionCard() {
 
 function todosHtml() {
   const todos = state.data.todos;
-  const open = todos.filter((tItem) => !tItem.done && tItem.text?.trim());
   const now = today();
+  const open = activeTodos(todos, now);
   const items = open.slice(0, 5).map((tItem) => {
     const late = tItem.due && tItem.due < now;
     const meta = [tItem.amount ? euro(tItem.amount) : '', tItem.due ? `${late ? tr('Overdue · ', 'En retard · ') : ''}${new Date(tItem.due).toLocaleDateString(locale())}` : ''].filter(Boolean).join(' · ');
@@ -963,12 +964,11 @@ document.addEventListener('click', (e) => {
   if (el.dataset.addTarget) return addTarget(el.dataset.addTarget);
   if (el.hasAttribute('data-add-pocket')) return addTarget($('#new-pocket')?.value.trim());
   if (el.dataset.todo !== undefined) {
-    const tItem = state.data.todos[el.dataset.todo];
-    if (!tItem) return;
-    tItem.done = true;
-    tItem.doneAt = new Date().toISOString();
+    const i = Number(el.dataset.todo);
+    if (!state.data.todos[i]) return;
+    const { next } = toggleTodo(state.data.todos, i, true, { today: today() });
     save('todos', 0);
-    toast(tr('Task completed', 'Tâche faite'));
+    toast(next ? tr(`Done. Next one on ${new Date(next.due).toLocaleDateString(locale())}`, `Faite. Prochaine le ${new Date(next.due).toLocaleDateString(locale())}`) : tr('Task completed', 'Tâche faite'));
     return ($('#todos').innerHTML = todosHtml());
   }
   if (el.hasAttribute('data-hist-all')) {

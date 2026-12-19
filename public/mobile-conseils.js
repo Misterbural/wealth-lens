@@ -1,6 +1,7 @@
 // Page Conseils de l'appli mobile (cloche, lien « Conseils » de la Synthèse) : alertes,
 // tâches, ce que disent les chiffres, règles notées et historique des alertes.
 import { adviceFor } from '/patrimoine-model.js';
+import { activeTodos, hasTaxReminder, isUpcoming, taxPrompt, taxReminderTodo, toggleTodo } from '/patrimoine-todos.js';
 import {
   $, adaptAlertText, api, base, confirmTap, dateTime, esc, euro, hooks, locale, maskText, num, openSheet, plural, pref, save, seg, setPref, state, today, toast, TODAY, tr,
 } from '/mobile-core.js';
@@ -18,9 +19,11 @@ export function render() {
   const past = state.alerts.filter((a) => !live.some((l) => l.id === a.id) && !a.key.startsWith('rule:'));
   const todos = d.todos;
   const shown = todos.map((t, i) => [t, i]).filter(([t]) => local.filter === 'all' || (local.filter === 'done' ? t.done : !t.done));
-  const open = todos.filter((t) => !t.done);
-  const amount = open.reduce((s, t) => s + (Number(t.amount) || 0), 0);
   const now = today();
+  const open = activeTodos(todos, now);
+  const later = todos.filter((t) => isUpcoming(t, now)).length;
+  const doneCount = todos.filter((t) => t.done).length;
+  const amount = open.reduce((s, t) => s + (Number(t.amount) || 0), 0);
   $('#main').innerHTML = `<section class="screen">
     <h2>${esc(tr('Active alerts', 'Alertes en cours'))} <span class="muted">${live.length || ''}</span></h2>
     <div class="alist">${live.map((a) => item(a.level === 'alert' ? 'alert-red' : 'warn', a.title, a.text)).join('') || `<div class="card empty">${esc(tr('No active alerts.', 'Aucune alerte en cours.'))}</div>`}</div>
@@ -30,12 +33,14 @@ export function render() {
     ${seg('data-todo-filter', [['open', tr('Open', 'En cours')], ['done', tr('Done', 'Terminées')], ['all', tr('All', 'Toutes')]], local.filter)}
     <div class="card" style="margin-top:8px">${shown.map(([t, i]) => {
       const late = t.due && !t.done && t.due < now;
-      const meta = [t.amount ? euro(t.amount) : '', t.due ? `${late ? tr('Overdue · ', 'En retard · ') : ''}${new Date(t.due).toLocaleDateString(locale())}` : t.done && t.doneAt ? `${tr('Done', 'Fait le')} ${new Date(t.doneAt).toLocaleDateString(locale())}` : ''].filter(Boolean).join(' · ');
-      return `<div class="todo ${t.done ? 'done' : ''}"><button type="button" class="box" data-todo-toggle="${i}" aria-label="${esc(t.done ? tr('Reopen', 'Remettre en cours') : tr('Mark done', 'Marquer comme faite'))}"></button>
+      const doneOn = t.done && t.doneAt ? `${tr('Done', 'Fait le')} ${new Date(t.doneAt).toLocaleDateString(locale())}` : '';
+      const meta = [t.amount ? euro(t.amount) : '', t.repeat === 'yearly' && doneOn ? doneOn : t.due ? `${late ? tr('Overdue · ', 'En retard · ') : ''}${new Date(t.due).toLocaleDateString(locale())}` : doneOn, t.repeat === 'yearly' ? `↻ ${tr('yearly', 'chaque année')}` : ''].filter(Boolean).join(' · ');
+      return `<div class="todo ${t.done ? 'done' : ''} ${isUpcoming(t, now) ? 'upcoming' : ''}"><button type="button" class="box" data-todo-toggle="${i}" aria-label="${esc(t.done ? tr('Reopen', 'Remettre en cours') : tr('Mark done', 'Marquer comme faite'))}"></button>
         <button type="button" class="txt" data-todo-edit="${i}">${esc(t.text)}${meta ? `<small class="${late ? 'late' : ''}">${meta}</small>` : ''}</button></div>`;
     }).join('') || `<p class="empty">${esc(local.filter === 'done' ? tr('No completed tasks.', 'Aucune tâche terminée.') : tr('No open tasks.', 'Aucune tâche en cours.'))}</p>`}</div>
-    <p class="note">${open.length} ${esc(tr('open', 'en cours'))}${amount ? ` · ${euro(amount)}` : ''} · ${plural(todos.length - open.length, tr('completed', 'terminée'), tr('completed', 'terminées'))}.
-      ${todos.length > open.length ? `<button type="button" class="link" data-todo-clear>${esc(tr('Clear completed', 'Effacer les terminées'))}</button>` : ''}</p>
+    <p class="note">${open.length} ${esc(tr('open', 'en cours'))}${amount ? ` · ${euro(amount)}` : ''}${later ? ` · ${esc(tr(`${later} yearly later on`, `${later} annuelle${later > 1 ? 's' : ''} plus tard`))}` : ''} · ${plural(doneCount, tr('completed', 'terminée'), tr('completed', 'terminées'))}.
+      ${doneCount ? `<button type="button" class="link" data-todo-clear>${esc(tr('Clear completed', 'Effacer les terminées'))}</button>` : ''}</p>
+    ${hasTaxReminder(todos) ? '' : `<button type="button" class="btn block ghost" data-todo-tax>${esc(tr('+ Yearly tax-return reminder (IFU)', '+ Rappel annuel de la déclaration (IFU)'))}</button>`}
 
     <h2>${esc(tr('What the numbers say', 'Ce que disent les chiffres'))}</h2>
     <div class="alist">${advice.map((a) => item(a.level === 'bad' || a.level === 'alert' ? 'alert-red' : a.level === 'warn' ? 'warn' : a.level === 'ok' ? 'ok' : '', a.title, a.text)).join('') || item('ok', tr('Everything on target', 'Tout est aligné'), tr('No notable drift from target.', 'Aucun écart notable à la cible.'))}</div>
@@ -54,12 +59,15 @@ export function render() {
 
 function todoSheet() {
   const isNew = local.todo === null;
-  const t = isNew ? { text: '', amount: null, due: null } : state.data.todos[local.todo];
+  const t = isNew ? { text: '', amount: null, due: null, repeat: null } : state.data.todos[local.todo];
   if (!t) return `<p class="empty">${esc(tr('Task not found.', 'Tâche introuvable.'))}</p>`;
   return `<h3>${esc(isNew ? tr('New task', 'Nouvelle tâche') : tr('Task', 'Tâche'))}</h3>
     <label class="field">${esc(tr('Task', 'Tâche'))}<textarea rows="2" id="todo-text" placeholder="${esc(tr('e.g. Buy MSCI World ETF', 'Ex. Acheter ETF MSCI World'))}">${esc(t.text)}</textarea></label>
     <label class="field">${esc(tr('Amount (€)', 'Montant (€)'))}<input type="number" inputmode="decimal" step="any" id="todo-amount" value="${t.amount ?? ''}" placeholder="—"></label>
     <label class="field">${esc(tr('Due date', 'Échéance'))}<input type="date" id="todo-due" value="${t.due || ''}"></label>
+    <label class="switch-row"><span>${esc(tr('Every year', 'Chaque année'))}<small>${esc(tr('Ticking it creates next year’s one, same date.', 'La cocher crée celle de l’an prochain, à la même date.'))}</small></span><input type="checkbox" class="switch" id="todo-repeat" ${t.repeat === 'yearly' ? 'checked' : ''}></label>
+    ${t.kind === 'tax-ifu' && !t.done ? `<button type="button" class="btn block" data-todo-prompt>${esc(tr('Copy the AI prompt', 'Copier la consigne pour l’IA'))}</button>
+      <p class="note">${esc(tr('Paste it into your AI assistant with every IFU attached. The app computes no tax.', 'À coller dans votre assistant IA avec tous les IFU en pièces jointes. L’app ne calcule aucun impôt.'))}</p>` : ''}
     ${isNew ? `<button type="button" class="btn block primary" data-todo-save>${esc(tr('Add task', 'Ajouter la tâche'))}</button>` : `
       <div class="btn-row"><button type="button" class="btn" data-todo-move="-1">${esc(tr('Move up', 'Monter'))}</button><button type="button" class="btn" data-todo-move="1">${esc(tr('Move down', 'Descendre'))}</button></div>
       <button type="button" class="btn block primary" data-todo-save>${esc(tr('Save', 'Enregistrer'))}</button>
@@ -78,7 +86,8 @@ function noteSheet() {
 function saveTodo() {
   const text = $('#todo-text').value.trim();
   if (!text) return toast(tr('Task description required', 'Texte de la tâche manquant'));
-  const fields = { text, amount: num($('#todo-amount').value), due: $('#todo-due').value || null };
+  const fields = { text, amount: num($('#todo-amount').value), due: $('#todo-due').value || null, repeat: $('#todo-repeat').checked ? 'yearly' : null };
+  if (fields.repeat && !fields.due) return toast(tr('A yearly task needs a due date', 'Une tâche annuelle a besoin d’une échéance'));
   if (local.todo === null) state.data.todos.unshift({ ...fields, done: false, createdAt: new Date().toISOString() });
   else Object.assign(state.data.todos[local.todo], fields);
   save('todos', 0);
@@ -106,12 +115,30 @@ document.addEventListener('click', (e) => {
     return hooks.render();
   }
   if (el.dataset.todoToggle !== undefined) {
-    const t = state.data.todos[el.dataset.todoToggle];
-    t.done = !t.done;
-    t.doneAt = t.done ? new Date().toISOString() : null;
+    const i = Number(el.dataset.todoToggle);
+    const t = state.data.todos[i];
+    if (!t) return;
+    const { done, next } = toggleTodo(state.data.todos, i, !t.done, { today: today() });
     save('todos', 0);
-    if (t.done) toast(tr('Task completed', 'Tâche faite'));
+    if (next) toast(tr(`Done. Next one on ${new Date(next.due).toLocaleDateString(locale())}`, `Faite. Prochaine le ${new Date(next.due).toLocaleDateString(locale())}`));
+    else if (done) toast(tr('Task completed', 'Tâche faite'));
     return hooks.render();
+  }
+  if (el.hasAttribute('data-todo-tax')) {
+    if (!hasTaxReminder(state.data.todos)) {
+      state.data.todos.unshift(taxReminderTodo(today(), document.documentElement.lang));
+      save('todos', 0);
+      toast(tr('Reminder added', 'Rappel ajouté'));
+    }
+    return hooks.render();
+  }
+  if (el.hasAttribute('data-todo-prompt')) {
+    const t = state.data.todos[local.todo];
+    if (!t) return;
+    navigator.clipboard.writeText(taxPrompt(t.due, document.documentElement.lang))
+      .then(() => toast(tr('Prompt copied', 'Consigne copiée')))
+      .catch(() => toast(tr('Copy failed', 'Copie impossible')));
+    return;
   }
   if (el.hasAttribute('data-todo-new')) {
     local.todo = null;

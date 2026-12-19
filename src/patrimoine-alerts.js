@@ -16,6 +16,7 @@
 // reste ouverte tant que la condition dure et n'est notifiée qu'à son ouverture ;
 // une alerte « évènement » (baisse d'une séance) est notifiée une fois.
 
+import { dueReminders, REMINDER_DAYS } from './patrimoine-todos.js';
 import { ALLOC_KINDS, allocation, isLongTerm, kindBase, positionValue, rebalanceHow, ruleAlerts, totals } from './patrimoine-model.js';
 
 export const DEFAULT_ALERT_SETTINGS = {
@@ -28,6 +29,7 @@ export const DEFAULT_ALERT_SETTINGS = {
   drawdownDays: 30, // fenêtre du plus haut (jours)
   lineDrop: 8, // baisse d'une ligne sur une séance (%), null = désactivé
   staleDays: 5, // cours non mis à jour depuis (jours), null = désactivé
+  tasks: true, // rappel des tâches datées (onglet Conseils), une semaine avant l'échéance
 };
 
 const SCHEMA = `
@@ -128,7 +130,7 @@ export function marketMove(positions, prevPrices) {
  * de la séance (marketMove) ou null s'il n'y a pas de séance de référence.
  * Renvoie [{ key, kind: 'state'|'event', level: 'alert'|'warn', title, text }].
  */
-export function evaluateAlerts({ positions, targets, settings, today, marks = [], move = null, idx = null, lang = 'en' }) {
+export function evaluateAlerts({ positions, targets, settings, today, todos = [], marks = [], move = null, idx = null, lang = 'en' }) {
   LANG = lang === 'fr' ? 'fr' : 'en';
   const s = alertSettings(settings);
   if (!s.enabled) return [];
@@ -217,6 +219,24 @@ export function evaluateAlerts({ positions, targets, settings, today, marks = []
         text: L(
           `No update for more than ${s.staleDays} days: ${old.map((p) => `${p.label} (${dateFr(p.priceDate)})`).join(', ')}. Check ticker in Portfolio.`,
           `Pas de mise à jour depuis plus de ${s.staleDays} jours : ${old.map((p) => `${p.label} (${dateFr(p.priceDate)})`).join(', ')}. Vérifier le code de cotation dans Portefeuille.`),
+      });
+    }
+  }
+  if (s.tasks !== false) {
+    for (const t of dueReminders(todos, today, REMINDER_DAYS)) {
+      const due = String(t.due).slice(0, 10);
+      const late = due < today;
+      out.push({
+        // Une clé par tâche et par échéance : l'occurrence de l'an prochain rouvre une alerte.
+        key: `todo:${due}:${t.text.slice(0, 120)}`,
+        kind: 'state',
+        level: late ? 'alert' : 'warn',
+        title: t.repeat === 'yearly' ? L(`Yearly reminder: ${t.text}`, `Rappel annuel : ${t.text}`) : L(`Task due: ${t.text}`, `Tâche à faire : ${t.text}`),
+        text: late
+          ? L(`Was due on ${dateFr(due)}. Tick it in Advice › Tasks once done.`, `Échéance dépassée (${dateFr(due)}). À cocher dans Conseils › Tâches une fois faite.`)
+          : due === today
+            ? L('Due today. Tick it in Advice › Tasks once done.', 'Pour aujourd’hui. À cocher dans Conseils › Tâches une fois faite.')
+            : L(`Due on ${dateFr(due)}. Tick it in Advice › Tasks once done.`, `Pour le ${dateFr(due)}. À cocher dans Conseils › Tâches une fois faite.`),
       });
     }
   }

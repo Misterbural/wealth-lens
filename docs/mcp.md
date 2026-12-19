@@ -20,7 +20,7 @@ Wealth Lens includes a built-in **Model Context Protocol (MCP)** server over Str
 | Scope | Capabilities |
 | :--- | :--- |
 | `budget:write` | Categorize transactions, rename merchants, create auto-rules, manage envelopes, categories, and recurring bills |
-| `suivi:write` | Add/complete tasks (todos), update personal strategy notes, update goals |
+| `suivi:write` | Add/complete tasks (todos, one-off or yearly with `repetition: annuelle`), update personal strategy notes, update goals |
 | `portefeuille:write` | Log portfolio movements (buy/sell/dividend/deposit), update positions |
 | `sync:trigger` | Trigger quote refresh or Open Banking sync on demand |
 

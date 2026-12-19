@@ -381,11 +381,14 @@
         <label class="grow"><span data-i18n="stNewTask">New task</span> <input id="todo-text" placeholder="e.g. Monthly ETF purchase" required data-i18n-placeholder="stEGMonthlyEtfPurchase"></label>
         <label><span data-i18n="stAmount">Amount (€)</span> <input type="number" class="money" id="todo-amount" step="any" placeholder="—"></label>
         <label><span data-i18n="stDueDate">Due date</span> <input type="date" id="todo-due"></label>
+        <label class="todo-repeat"><span data-i18n="stRepeat">Repeat</span> <span class="todo-repeat-box"><input type="checkbox" id="todo-repeat"> <span data-i18n="stEveryYear">Every year</span></span></label>
         <button type="submit" class="btn-primary" data-i18n="add">Add</button>
       </form>
       <ul class="todo-list" id="todo-list"></ul>
       <div class="todo-foot">
         <span class="muted small" id="todo-summary"></span>
+        <span class="small todo-msg" id="todo-msg" role="status" aria-live="polite"></span>
+        <button type="button" class="link-btn" id="todo-tax" data-i18n="stAddTaxReminder" hidden>+ Yearly tax-return reminder (IFU)</button>
         <button type="button" class="link-btn" id="todo-clear" data-i18n="stClearCompletedTasks">Clear completed tasks</button>
       </div>
     </div>

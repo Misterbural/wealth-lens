@@ -94,6 +94,7 @@ export function initAlerts(ctx) {
     box.innerHTML = `<label class="check"><input type="checkbox" data-alert-setting="enabled" ${s.enabled !== false ? 'checked' : ''}> ${L('Alerts enabled for this profile', 'Alertes actives pour ce profil')}</label>
       <label class="check"><input type="checkbox" data-alert-setting="rules" ${s.rules !== false ? 'checked' : ''}> ${L('Allocation band rules (min/max thresholds)', 'Règles d’allocation (seuils bas et haut)')}</label>
       <label class="check"><input type="checkbox" data-alert-setting="emailRules" ${s.emailRules !== false ? 'checked' : ''}> ${L('Email alert when a target breaches its band', 'Email quand une cible sort de sa fourchette')}</label>
+      <label class="check"><input type="checkbox" data-alert-setting="tasks" ${s.tasks !== false ? 'checked' : ''}> ${L('Remind dated tasks a week before they are due', 'Rappeler les tâches datées une semaine avant l’échéance')}</label>
       <label class="check"><input type="checkbox" data-alert-setting="closeSummary" ${s.closeSummary ? 'checked' : ''}> ${L('End-of-session summary push (~17:40 Paris)', 'Notification récapitulatif de séance (~17 h 40 Paris)')}</label>
       <div class="alert-thresholds">${items.map(
         ([k, label, unit, step]) => `<label><span>${label}</span><span class="with-unit"><input type="number" min="0" step="${step}" value="${s[k] ?? ''}" placeholder="${esc(tr('off', 'désactivée'))}" data-alert-setting="${k}"> ${unit}</span></label>`,
