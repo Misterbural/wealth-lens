@@ -12,7 +12,7 @@ import { setupRebalances } from '/patrimoine-rebalances.js';
 import { setupIndicesSettings } from '/patrimoine-indices.js';
 import { setupHistoryImport } from '/patrimoine-history-import.js';
 import { runMonteCarlo } from '/mc-run.js';
-import { mergeRefreshedPrices, positionKey } from '/patrimoine-ledger.js';
+import { contributionCeilings, mergeRefreshedPrices, positionKey } from '/patrimoine-ledger.js';
 import { buildModel, exposure, shifts } from '/target.js';
 import { classLogo, groupLogo, lineLogo, logoHtml, pocketLogo } from '/brand-logos.js';
 import { allocDonutHtml, drawAllocDonut, drawLensDonuts, lensDonutsHtml, revealLensCard, updateLensCompanyCard } from '/lens-donut.js';
@@ -1343,6 +1343,18 @@ function groupGoalNote(key) {
   return `<span class="pos-group-goal" data-group-goal="${esc(key)}" data-target="${target}"></span>`;
 }
 
+/** Jauge de remplissage du plafond de versements (PEA, PEA-PME) sous l'en-tête de l'enveloppe. */
+function ceilingGauge(c) {
+  if (!c) return '';
+  const level = c.pct >= 100 ? 'full' : c.pct >= 90 ? 'near' : '';
+  const pctText = tr(`${Math.round(c.pct)}%`, `${Math.round(c.pct)} %`);
+  const hint = c.incomplete ? ` · ${tr('enter contributions made before the ledger in Settings → Accounts', 'saisissez les versements avant le journal dans Réglages → Enveloppes')}` : '';
+  return `<div class="pos-ceiling ${level}" title="${esc(tr('Withdrawals do not free up the ceiling: only deposits count.', 'Les retraits ne libèrent pas de plafond : seuls les versements comptent.'))}">
+    <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(c.pct)}" aria-label="${esc(tr('Contribution ceiling used', 'Plafond de versements utilisé'))}"><div class="fill" style="width:${c.pct.toFixed(1)}%"></div></div>
+    <div class="legend"><span>${esc(tr('Contribution ceiling:', 'Plafond de versements :'))} <b>${euro(c.paid)}</b> ${esc(tr('of', 'sur'))} ${euro(c.ceiling)} (${pctText})${esc(hint)}</span><span>${c.remaining > 0 ? `${esc(tr('Room left', 'Reste'))} ${euro(c.remaining)}` : esc(tr('Ceiling reached', 'Plafond atteint'))}</span></div>
+  </div>`;
+}
+
 function renderPositions() {
   renderFilters();
   state.book = perf.book();
@@ -1378,6 +1390,7 @@ function renderPositions() {
   const multi = !!POS_GROUPS[posView.group];
   const total = totals(ps).total;
   const accounts = state.data.accounts || [];
+  const ceilings = posView.group === 'envelope' ? contributionCeilings(state.data) : {};
   const classValue = (c) => groups.filter((g) => g.key !== '' && g.cls === c).reduce((s, g) => s + g.rows.reduce((s2, [p]) => s2 + positionValue(p), 0), 0);
   const blocks = groups.map((g, gi) => {
     const id = `${posView.group}:${g.key}`;
@@ -1406,6 +1419,7 @@ function renderPositions() {
           <span class="pos-group-pct muted" data-group-pct="${esc(g.key)}"></span>
           ${posView.group === 'envelope' ? `<button type="button" class="link-btn" data-pos-move-env="${esc(g.key)}" title="${esc(tr('Add transaction in this account', 'Nouveau mouvement dans cette enveloppe'))}">${esc(t('addMovement'))}</button>` : ''}
         </div>
+        ${ceilingGauge(ceilings[g.key])}
       </div>
       ${open ? `<div class="table-wrap pos-table-wrap"><table class="edit-table pos-table${tableStyle.fixed ? ' sized' : ''}" style="${tableStyle.css}">${colgroup}${head}<tbody>${body}</tbody></table></div>` : ''}
     </section>`;
