@@ -9,6 +9,25 @@ import { isMsciCode, PROJECT_ROOT } from './sources.js';
 
 export const CATALOG_PATH = process.env.PORTFOLIO_CATALOG || path.join(PROJECT_ROOT, 'catalog.yaml');
 
+function trackingList(list) {
+  return (list || [])
+    .filter((x) => x && /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(String(x.isin || '')))
+    .map((x) => ({
+      isin: String(x.isin),
+      name: x.name ? String(x.name) : null,
+      pea: x.pea === true ? true : x.pea === false ? false : null,
+      yahoo: x.yahoo ? String(x.yahoo) : null,
+      leverage: [2, 3].includes(Number(x.leverage)) ? Number(x.leverage) : 1,
+      leverageBase: x.leverage_base === 'USD' || x.leverage_base === 'EUR' ? x.leverage_base : null,
+      ter: Number.isFinite(Number(x.ter)) && x.ter !== undefined ? Number(x.ter) : null,
+    }));
+}
+
+/** Indice à levier du catalogue d'après sa clé (ou null). */
+export function leveragedIndex(key, catalog = loadCatalog()) {
+  return catalog.leveraged?.[key] || null;
+}
+
 export function loadCatalog(file = CATALOG_PATH) {
   const data = YAML.parse(fs.readFileSync(file, 'utf8')) || {};
   const indices = {};
@@ -18,6 +37,10 @@ export function loadCatalog(file = CATALOG_PATH) {
       label: value.label,
       kind: value.kind || 'index',
       etfs: value.etfs || '',
+      // ETF offered in the tracking-difference card: [{ isin, name, pea, yahoo, leverage, leverageBase, ter }].
+      trackingEtfs: trackingList(value.tracking_etfs),
+      // justETF page listing every ETF of the index (https://www.justetf.com/fr/how-to/<page>.html).
+      justetf: typeof value.justetf === 'string' && /^[a-z0-9-]{3,80}$/.test(value.justetf) ? value.justetf : null,
       sources: value.sources || [],
       watchRebalances: value.watch_rebalances === true,
       // Rebalance alerts: `changes` (smart beta: significant changes, detail) or `entries`
@@ -27,7 +50,24 @@ export function loadCatalog(file = CATALOG_PATH) {
       isDefault: value.default !== false,
     };
   }
-  return { indices, reference: data.reference || [] };
+  // Versions à levier quotidien d'un indice par défaut : leur propre fiche et leur liste d'ETF, la
+  // composition de l'indice de base (clé « <base>_x<levier> »).
+  const leveraged = {};
+  for (const [key, value] of Object.entries(data.leveraged_indices || {})) {
+    const base = indices[value?.base];
+    const leverage = [2, 3].includes(Number(value?.leverage)) ? Number(value.leverage) : null;
+    if (!base || !leverage || key !== `${base.key}_x${leverage}`) continue;
+    const leverageBase = value.leverage_base === 'USD' || value.leverage_base === 'EUR' ? value.leverage_base : null;
+    leveraged[key] = {
+      key,
+      label: value.label || `${base.label} ×${leverage}`,
+      base: base.key,
+      leverage,
+      leverageBase,
+      trackingEtfs: trackingList(value.tracking_etfs).map((x) => ({ ...x, leverage, leverageBase: x.leverageBase || leverageBase })),
+    };
+  }
+  return { indices, leveraged, reference: data.reference || [] };
 }
 
 /** Indice MSCI saisi à la volée par son code. */

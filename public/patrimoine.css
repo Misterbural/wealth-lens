@@ -1542,3 +1542,82 @@ button.subcal-row { cursor: pointer; }
 @media (max-width: 980px) { .b-subcal-wrap { grid-template-columns: 1fr; } }
 .b-rec-all > summary { cursor: pointer; list-style: revert; }
 .b-rec-all > summary h3 { display: inline; }
+
+/* Écart de suivi des ETF (fiche d'un indice) : public/tracking-ui.js */
+.td-title { margin: 0 0 4px; }
+.td-note { color: var(--text-3); font-size: 0.82rem; margin: 4px 0 8px; }
+.td-small { font-size: 0.82rem; }
+.td-warn, .td-err, .td-info { border: 1px solid var(--warn-border); border-left-width: 3px; background: var(--warn-bg); padding: 8px 12px; border-radius: var(--radius-sm); margin: 8px 0; font-size: 0.85rem; }
+.td-err { border-color: var(--error-border); background: var(--error-bg); }
+.td-info { border-color: var(--accent); background: var(--accent-soft); }
+.td-pos { color: var(--ok); }
+.td-neg { color: var(--error-border); }
+.td-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.td-table th, .td-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.td-table th { color: var(--text-3); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.02em; }
+.td-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.td-tag { display: inline-block; font-size: 0.72rem; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); }
+.td-tag.mine { background: var(--accent-soft); color: var(--accent); }
+.td-actions { white-space: nowrap; }
+.td-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: 0.82rem; cursor: pointer; }
+.td-link:hover { text-decoration: underline; }
+.td-link + .td-link { margin-left: 10px; }
+.td-used { font-size: 0.78rem; color: var(--ok); }
+.td-chart { position: relative; height: 240px; margin: 14px 0 6px; }
+.td-years { margin-top: 8px; }
+.td-add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.td-add input { width: 210px; text-transform: uppercase; }
+
+/* Écart de suivi : mini fiches ETF, résumé et fenêtre d'ajout. */
+.td-group { margin-top: 12px; }
+.td-group-h, .td-card { display: grid; grid-template-columns: 196px minmax(0, 1fr) 90px 90px 64px; column-gap: 12px; align-items: center; }
+.td-group-h { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); padding: 0 13px 5px; }
+.td-group-h > span:first-child { grid-column: 1 / 3; }
+.td-card-wrap.has-x .td-card, .td-group-h { padding-right: 38px; }
+.td-cards { display: flex; flex-direction: column; gap: 6px; }
+.td-card-wrap { position: relative; min-width: 0; }
+.td-card { --td-c: var(--accent); width: 100%; text-align: left; padding: 9px 12px; padding-right: 38px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; transition: border-color .12s, box-shadow .12s; }
+.td-card:hover:not(:disabled) { border-color: color-mix(in srgb, var(--td-c) 55%, var(--border)); }
+.td-card.is-sel { border-color: var(--td-c); box-shadow: inset 0 0 0 1px var(--td-c); }
+.td-card.is-off { opacity: 0.6; cursor: default; }
+.td-card:focus-visible { outline: 2px solid var(--td-c); outline-offset: 2px; }
+.td-c-id { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.td-tk { font-size: 14px; letter-spacing: 0.01em; }
+.td-badges { display: flex; gap: 4px; flex-wrap: nowrap; }
+.td-c-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.td-card-name { font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.td-card-isin { flex: none; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.td-c-v { text-align: right; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.td-group-h .td-c-v { font-size: 11px; font-weight: 650; }
+.td-c-err { grid-column: 3 / -1; text-align: right; font-size: 12px; color: var(--text-3); }
+.td-card-x { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); width: 22px; height: 22px; border: 0; border-radius: 6px; background: none; color: var(--text-3); font-size: 15px; line-height: 1; cursor: pointer; }
+.td-card-x:hover { background: var(--surface-2); color: var(--text); }
+.td-tag.pea { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+.td-tag.lev { background: var(--warn-bg); color: var(--warn-border); }
+.td-add-btn { margin-top: 10px; background: none; border: 1px dashed var(--border); border-radius: 10px; padding: 7px 12px; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; width: 100%; }
+.td-add-btn:hover { border-color: var(--accent); }
+.td-picker { margin-top: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.td-pk-q { width: 100%; box-sizing: border-box; }
+.td-pk-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 280px; overflow: auto; }
+.td-pk-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 2px; border-bottom: 1px solid var(--border); }
+.td-pk-row[hidden] { display: none; }
+.td-pk-main { display: flex; flex-direction: column; min-width: 0; font-size: 13px; }
+.td-pk-main b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.td-pk-main .td-note { margin: 0; }
+.td-compare { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.td-period { margin: 0 0 8px; font-size: 13.5px; }
+.td-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; border-left: 3px solid var(--td-c, var(--accent)); padding-left: 10px; }
+.td-kpi { display: flex; flex-direction: column; min-width: 0; }
+.td-kpi > span { font-size: 11.5px; color: var(--text-3); }
+.td-kpi > b { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.td-kpi > em { font-style: normal; font-size: 11.5px; color: var(--text-3); }
+.td-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
+.td-sum td, .td-sum th { vertical-align: middle; }
+.td-more { margin-top: 10px; }
+.td-more summary { font-size: 13px; color: var(--accent); cursor: pointer; margin: 6px 0; }
+.td-updating { margin-left: 6px; }
+
+@media (max-width: 720px) { .td-group-h, .td-card { grid-template-columns: 120px minmax(0, 1fr) 76px 76px 52px; } .td-card-isin { display: none; } .td-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; } }
+.td-add input { width: 230px; }
+.td-pick { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+.td-pick .chip { border: 1px solid var(--border); cursor: pointer; font-family: inherit; }

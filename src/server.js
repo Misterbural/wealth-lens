@@ -45,6 +45,8 @@ import { loadSnapshot } from './reference.js';
 import { authConfigFromEnv, clientIp, openAuth, safeNextPath } from './auth.js';
 import { authorizationServerMetadata, openOAuthMcp, protectedResourceMetadata, publicOrigin } from './oauth-mcp.js';
 import { openUpdates, readPackageVersion } from './updates.js';
+import { openEtfInfo } from './etf-info.js';
+import { openTracking, sourceEtfIsins } from './tracking-difference.js';
 
 const MAX_BODY = 25 * 1024 * 1024;
 
@@ -124,6 +126,7 @@ const STATIC = {
   '/brand-logos.js': ['src/brand-logos.js', 'text/javascript; charset=utf-8'],
   '/merchant-logos.js': ['src/merchant-logos.js', 'text/javascript; charset=utf-8'],
   '/subscription-calendar.js': ['public/subscription-calendar.js', 'text/javascript; charset=utf-8'],
+  '/tracking-ui.js': ['public/tracking-ui.js', 'text/javascript; charset=utf-8'],
   '/data/sp500-eur-tr-monthly-1971-2000.json': ['data/sp500-eur-tr-monthly-1971-2000.json', 'application/json; charset=utf-8'],
   '/backtest-engine.js': ['src/backtest-engine.js', 'text/javascript; charset=utf-8'],
   '/vendor/chart.js': ['node_modules/chart.js/dist/chart.umd.min.js', 'text/javascript; charset=utf-8'],
@@ -285,6 +288,16 @@ function indexStillListed(db, key) {
   } catch {
     return false;
   }
+}
+
+/** ETF listés par défaut dans la carte d'écart de suivi : catalogue, sinon l'ETF source d'un indice ajouté. */
+function trackingDefaults(key, customEntries = []) {
+  const catalog = loadCatalog();
+  if (catalog.leveraged?.[key]) return catalog.leveraged[key].trackingEtfs;
+  const entry = catalog.indices[key];
+  if (entry?.trackingEtfs?.length) return entry.trackingEtfs;
+  const custom = (customEntries || []).find((e) => e.key === key) || entry;
+  return sourceEtfIsins(custom?.sources || []).map((isin) => ({ isin, name: null, leverage: 1 }));
 }
 
 async function apiCatalog(getIndicesData = null) {
@@ -781,6 +794,12 @@ export function createAppServer({
   computeLens,
   fetchQuotes,
   fetchHistory,
+  searchIsin,
+  // Écart de suivi : rendement total justETF, séries Yahoo brutes (EUR/USD, taux US), pages justETF.
+  // Avec un fetchHistory injecté (tests), ils ne vont jamais sur le réseau sauf s'ils sont fournis.
+  trackingTotalReturn,
+  trackingFetchRaw,
+  etfFetchText,
   rebalanceFetchRaw,
   pushSend,
   mailSend,
@@ -853,6 +872,19 @@ export function createAppServer({
     throw e;
   }));
   let indicesDataPromise = null;
+  let trackingPromise = null;
+  const getTracking = () => (trackingPromise ||= getStore().then((store) => openTracking({
+    store,
+    backtestDirs: [runtimeBacktestDir, defaultBacktestDir()],
+    ...(fetchHistory && { fetchHistory }),
+    ...(searchIsin && { searchIsin }),
+    ...((trackingTotalReturn || fetchHistory) && { fetchTotalReturn: trackingTotalReturn || (async () => []) }),
+    ...((trackingFetchRaw || fetchHistory) && { fetchRaw: trackingFetchRaw || (async () => []) }),
+    etfInfo: openEtfInfo({ store, ...((etfFetchText || fetchHistory) && { fetchText: etfFetchText || (async () => null) }) }),
+    listed: async (key) => trackingDefaults(key, await (await getIndicesData()).customEntries()),
+    leveragedIndices: () => Object.values(loadCatalog().leveraged || {}),
+    justetfList: async (key) => loadCatalog().indices[key]?.justetf || null,
+  })));
   const getIndicesData = () => (indicesDataPromise ||= getStore().then((store) => openIndicesData(store, {
     getRebalances,
     dataDir: runtimeDir,
@@ -1298,9 +1330,12 @@ export function createAppServer({
         return send(res, 200, await (await getIndicesData()).compareIndices(url.searchParams.get('a'), url.searchParams.get('b')));
       }
       {
-        const mIdx = /^\/api\/indices\/([^/]+?)(?:\/(sync|history))?$/.exec(url.pathname);
+        const mIdx = /^\/api\/indices\/([^/]+?)(?:\/(sync|history|tracking|tracking-universe))?$/.exec(url.pathname);
         if (mIdx) {
-          const idxKey = decodeURIComponent(mIdx[1]);
+          let idxKey = decodeURIComponent(mIdx[1]);
+          // « <indice>_x2 » sans fiche à levier dans le catalogue (raccourci d'une ligne ×2) : l'indice de base.
+          const levKey = /^(.+)_x([23])$/.exec(idxKey);
+          if (levKey && !loadCatalog().leveraged?.[idxKey]) idxKey = levKey[1];
           const idxAct = mIdx[2] || null;
           if (req.method === 'GET' && !idxAct) {
             const fetchIfMissing = url.searchParams.get('cached') !== '1';
@@ -1308,6 +1343,23 @@ export function createAppServer({
           }
           if (req.method === 'GET' && idxAct === 'history') {
             return send(res, 200, (await getIndicesData()).getFundHistoryDetail(idxKey, url.searchParams.get('date')));
+          }
+          if (idxAct === 'tracking-universe' && req.method === 'GET') {
+            return send(res, 200, await (await getTracking()).universe(idxKey));
+          }
+          if (idxAct === 'tracking') {
+            const tracking = await getTracking();
+            if (req.method === 'GET') {
+              const lang = url.searchParams.get('lang') === 'en' ? 'en' : url.searchParams.get('lang') === 'fr' ? 'fr' : (await getStore()).language() || 'fr';
+              const selected = url.searchParams.has('selected') ? url.searchParams.get('selected').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 20) : null;
+              return send(res, 200, await tracking.report(idxKey, { person: url.searchParams.get('person') || (await getStore()).defaultPerson(), lang, selected }));
+            }
+            if (req.method === 'POST') {
+              const body = await readJson(req);
+              if (body.op === 'add') return send(res, 200, await tracking.addEtf(idxKey, { isin: body.isin, leverage: body.leverage }));
+              if (body.op === 'remove') return send(res, 200, tracking.removeEtf(idxKey, body.isin));
+              throw new Error('Unknown tracking operation.');
+            }
           }
           if (req.method === 'POST' && idxAct === 'sync') {
             return send(res, 200, await (await getIndicesData()).syncIndex(idxKey));

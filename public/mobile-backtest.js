@@ -74,7 +74,7 @@ function strategies() {
   let a = c.strategies[0];
   local.substitutes = [];
   if (c.fromTarget || !a) {
-    const r = strategyFromTargets(state.data.targets, state.data.positions, ids(), { name: tr('My target', 'Ma cible') });
+    const r = strategyFromTargets(state.data.targets, state.data.positions, ids(), { name: tr('My target', 'Ma cible'), measuredTd: state.data.settings?.backtestTd || {} });
     local.substitutes = r.substitutes;
     a = r.strategy.lines.length ? r.strategy : preset('world-x2');
   }

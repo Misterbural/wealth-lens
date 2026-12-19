@@ -107,6 +107,14 @@ const indicesUi = setupIndicesSettings({
   onRebalancesChanged: () => rebalancesUi.reload(),
   // Indice ajouté ou retiré : la liste proposée pour relier une position est rechargée.
   onIndicesChanged: () => api('/api/catalog').then((c) => { state.catalog = c.indices || []; }).catch(() => null),
+  person: () => state.person,
+  backtestTd: () => state.data?.settings?.backtestTd || {},
+  // Écart de suivi mesuré sur la fiche d'un indice : repris par la stratégie « Ma cible » du backtest.
+  useInBacktest: (key, td) => {
+    if (!state.data) return;
+    state.data.settings.backtestTd = { ...(state.data.settings.backtestTd || {}), [key]: td };
+    save('settings', 0);
+  },
 });
 
 const historyImportUi = setupHistoryImport({
@@ -381,5 +389,5 @@ window.addEventListener('themechange', () => {
 })();
 
 export {
-  alertsUi, authUi, backtestUi, historyImportUi, importFile, loadPerson, perf, renderAll, setMasked, showError, showGroup, showOnboarding, showTab,
+  alertsUi, authUi, backtestUi, historyImportUi, importFile, indicesUi, loadPerson, perf, renderAll, setMasked, showError, showGroup, showOnboarding, showTab,
 };

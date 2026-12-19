@@ -340,7 +340,10 @@ test('téléchargement quotidien : un appel par indice, stocké en base, rebalan
   const url = `http://127.0.0.1:${server.address().port}`;
   try {
     const data = await server.patrimoineIndicesData();
-    const n = (await data.listIndices()).indices.length;
+    const listed = (await data.listIndices()).indices;
+    // Les indices à levier (MSCI USA ×2…) reprennent la composition de leur indice de base : pas de téléchargement.
+    assert.ok(listed.some((x) => x.leveragedOf === 'msci_usa' && x.key === 'msci_usa_x2'));
+    const n = listed.filter((x) => !x.leveragedOf).length;
     const r1 = await data.refreshAll({ now: new Date('2026-12-01T05:00:00Z'), pauseMs: 0 });
     // Un téléchargement par indice de la liste, rien d'autre.
     assert.equal(calls, n);
