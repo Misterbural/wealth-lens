@@ -278,6 +278,9 @@ export function openIndicesData(
     }
   };
 
+  // Fiches d'indice déjà calculées (getIndex), tant que la copie stockée et les rebalancements ne changent pas.
+  const detailMemo = new Map();
+
   const writeCacheRow = (key, meta, composition) => {
     if (!composition) return;
     db.prepare(
@@ -605,6 +608,20 @@ export function openIndicesData(
     candidates.sort((a, b) => String(b.syncedAt || '').localeCompare(String(a.syncedAt || '')));
     const best = candidates[0] || null;
     if (!best) return null;
+    if (withComposition === 'lazy') {
+      return {
+        sourceLabel: best.sourceLabel,
+        sourceKind: best.sourceKind,
+        sourceUrl: best.sourceUrl,
+        exact: best.exact,
+        estimated: best.estimated,
+        syncedAt: best.syncedAt || null,
+        origin: best.origin,
+        errors: best.errors || [],
+        count: best.count,
+        getComposition: best.getComposition,
+      };
+    }
     return {
       sourceLabel: best.sourceLabel,
       sourceKind: best.sourceKind,
@@ -822,7 +839,15 @@ export function openIndicesData(
       }
       if (entry.leveragedOf) return asLeveraged(entry, await this.getIndex(entry.leveragedOf, { fetchIfMissing }));
 
-      let state = resolveLocalState(entry, reb, { withComposition: true });
+      const lazy = resolveLocalState(entry, reb, { withComposition: 'lazy' });
+      // Même copie stockée, mêmes rebalancements : la fiche déjà calculée (la composition d'un grand
+      // indice prend du temps à reconstruire, la page doit s'ouvrir tout de suite).
+      const sig = lazy ? JSON.stringify([lazy.origin, lazy.syncedAt, lazy.count, cadence, entry.label, entry.watch?.latest?.date || null, (entry.watch?.events || []).length, entry.watch?.events?.[0]?.after || null, entry.sources, entry.etfs]) : null;
+      const memo = sig ? detailMemo.get(k) : null;
+      if (memo && memo.sig === sig) return memo.detail;
+
+      let state = lazy ? { ...lazy, composition: lazy.getComposition() } : null;
+      if (state) delete state.getComposition;
       let syncError = null;
 
       // Persist snapshot/live-cache derived composition to SQLite cache for fast subsequent loads.
@@ -848,7 +873,9 @@ export function openIndicesData(
         }
       }
 
-      return formatDetail(entry, state, { cadence, syncError });
+      const detail = formatDetail(entry, state, { cadence, syncError });
+      if (sig && !syncError) detailMemo.set(k, { sig, detail });
+      return detail;
     },
 
     /** Holdings stored by the last download of an index (null if never downloaded). */

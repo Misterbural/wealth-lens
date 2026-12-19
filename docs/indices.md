@@ -92,8 +92,10 @@ Providers are called once a day per index, not on every view:
 - **Look-through**: `/api/compute` reads `index_holdings`. An index never downloaded (just added) is downloaded
   once, then stored. The portfolio composition is recomputed after the daily download, and in the background
   after each change to positions, movements or targets (`src/lens-cache.js`).
-- **Index pages** read `index_composition_cache`. **Sync** forces a download of that index. The page shows as
-  soon as the composition is read; the detail of the latest rebalance or fund report loads afterwards. The
+- **Index pages** read `index_composition_cache`. **Sync** forces a download of that index. The page detail is
+  kept in memory until the composition, its sync date, the rebalances or the catalog entry change, and is
+  rebuilt for every index after the 10:00 download and in the nightly warm-up (`warmIndexDetails`). The page
+  shows as soon as the composition is read; the detail of the latest rebalance or fund report loads afterwards. The
   rebalance history (snapshots) is read once, then kept in memory until a snapshot is added or changed.
 - **Nightly warm-up** (from 05:00 Paris, or at the first pass after a restart; `warmIndexPages` in
   [`src/server.js`](../src/server.js), run in the background by `runPeriodicJobs`): reads the list of indices (and
@@ -154,14 +156,19 @@ Providers are called once a day per index, not on every view:
 
 ## ETF tracking difference (real gap, fees included)
 
-Each index page (Settings → Index Data & Sources, desktop and mobile) has a **Tracking ETFs** button next to the
-page's other buttons. It opens the **ETFs tracking this index** card just under the page header, above the
-composition; the card is not loaded until it is opened (active funds have no such button). The **⇄ Compare
-ETFs** button of the index list and the **Measure the gap vs its index** button of a position open the page with
-the card already open. Computed by [`src/tracking-difference.js`](../src/tracking-difference.js)
+A light panel of its own (side panel on desktop, bottom sheet on mobile) that never loads the index composition.
+Three ways in: the **Gap vs its index (fees included)** button of a position (ETF lines only, not active or
+employee-savings funds) shows that line alone: gap per year, fees and beyond fees in large figures, the
+cumulative gap curve, **Use in the backtest**, the rest folded, and **Compare with other ETFs of this index**;
+**‹ <line>** goes back to the position. The **Tracking ETFs** button of an index page (not on active funds) and
+**⇄ Compare ETFs** of the index list open the comparison directly, over the page, which stays where it was.
+Nothing is loaded until the panel opens. Computed by [`src/tracking-difference.js`](../src/tracking-difference.js)
 (`GET /api/indices/:key/tracking?selected=<ids>`), ETF profiles by [`src/etf-info.js`](../src/etf-info.js),
 shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
 
+- **UCITS only**, for now: the catalog lists, justETF's list and the ISINs you add keep only ETFs domiciled in
+  the European Economic Area (ISIN starting with IE, LU, FR, DE…; `isUcitsIsin`). The FTSE Global All Cap uses
+  the Vanguard FTSE Global All-Cap UCITS ETF (VGLA, IE000VAHT5T0), not the American VT.
 - **ETF list**: the profile's lines linked to the index (one per ISIN; a sold line, 0 units, stays shown but is not
   selected), the index's list, then ETFs added on the card. Only ETFs: a line of the profile that is not one (an
   employee-savings fund with a French `QS…` code, or an ISIN justETF does not know, remembered a week in
@@ -170,7 +177,7 @@ shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
   the leveraged index's currency when it is not the euro), or the ETF of the composition source for an index you
   added (ISIN read from its URL). Assets under management and fees are market data, read live (below), not stored
   in the repository; a fee is written in the catalog only for an ETF justETF does not list yet.
-- **Cards**: one full-width line per ETF (ticker, name, ISIN, assets, unit price with its currency, fees, PEA and
+- **Cards**: one full-width line per ETF (ticker, name, ISIN, first price used for the measure, assets, unit price with its currency, fees, PEA and
   ×2 badges), selected by a click (coloured outline, same colour as its curve), grouped PEA
   eligible / not PEA eligible, by assets under management. Shown: my lines, the 3 largest PEA-eligible and the 3
   largest other ETFs of the list, and the ETFs I added; an ETF without price history is not shown (unless I added it). **+ Add an ETF** opens the other ETFs of
@@ -182,7 +189,8 @@ shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
   start). Summary: total gap over the period, gap per year, fees (TER) and **beyond fees** = gap per year + fees
   (negative: the fund lost more than its stated fees; positive: securities lending or withholding-tax gains),
   tracking error; large figures when one ETF is selected, a table otherwise. Chart: cumulative gap of each selected
-  ETF, same colour as its card. Under it, folded: gap per year over 1, 3, 5, 10 years and since launch of every
+  ETF, same colour as its card, smoothed with a centred moving average (7 months over 4 years or more, 5 from 18
+  months, 3 below; the window narrows at both ends, so the curve starts at 0 and ends on the real gap). Under it, folded: gap per year over 1, 3, 5, 10 years and since launch of every
   ETF shown (each over its own periods), and year by year for the selected ETFs.
 - **Leveraged indices**: MSCI World ×2, MSCI USA ×2 and Nasdaq-100 ×2 (`leveraged_indices` in
   [`catalog.yaml`](../catalog.yaml), key `<base>_x2`) have their own page right after their base index, with their
@@ -202,7 +210,9 @@ shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
   are raw values with full history; justETF covers ETFs Yahoo freezes or lacks. Cleaning before measuring:
   runs of 5 or more identical prices keep only the first; the first sparse weeks of a listing are skipped; one-day
   spikes that come back within 3 sessions are dropped; a jump of ×2.5 or more (unit change) and an unconverted
-  dollar → euro quote switch are rescaled. Endpoints use the geometric mean of the ETF / index ratio over the
+  dollar → euro quote switch are rescaled. The size of such a jump is the median ETF / index ratio over the 5
+  sessions after minus the 5 sessions before, so one wrong first print in the new unit does not shift every
+  later price (CL2.PA on 2 January 2012 had made 2012 look 5 points worse). Endpoints use the geometric mean of the ETF / index ratio over the
   last 5 sessions (10 for a leveraged ETF), because Paris and the index do not close at the same time.
   Distributing share classes may still lose dividends on Yahoo: prefer accumulating classes.
 - **Index**: the daily backtest series (MSCI net in euros, S&P 500 gross total return, Nasdaq-100 price plus

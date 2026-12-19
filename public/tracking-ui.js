@@ -1,9 +1,12 @@
 /* global Chart */
-// Écart de suivi réel des ETF d'un indice (frais compris) : carte commune au site et à l'appli
-// mobile, affichée sur la fiche de l'indice (Paramètres → Données d'indices). Calcul côté
-// serveur : src/tracking-difference.js (GET /api/indices/:key/tracking).
+// Écart de suivi réel des ETF d'un indice (frais compris) : panneau commun au site (volet latéral)
+// et à l'appli mobile (panneau du bas), ouvert depuis une ligne du portefeuille (« Écart à son
+// indice ») ou depuis la fiche de l'indice (« ETF qui répliquent »). Il ne charge pas la composition
+// de l'indice. Calcul côté serveur : src/tracking-difference.js (GET /api/indices/:key/tracking).
 //
-// Haut de carte : des mini fiches ETF (les 3 plus gros éligibles au PEA, les 3 plus gros autres, les
+// Depuis une ligne : l'essentiel pour cet ETF (écart par an, frais, hors frais, courbe), le détail
+// replié, et « Comparer à d'autres ETF » qui ouvre la comparaison.
+// Comparaison : des mini fiches ETF (les 3 plus gros éligibles au PEA, les 3 plus gros autres, les
 // ETF à levier, mes lignes et mes ajouts) qu'on coche pour les comparer. Dessous : l'écart sur la
 // plus longue période commune des ETF sélectionnés (total, annualisé, face aux frais), la courbe, puis le
 // détail par période et par année.
@@ -12,6 +15,7 @@ import { locale, tr } from '/i18n-client.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const num = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
 const signed = (v, d = 2, unit = ' %') => (Number.isFinite(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${num(Math.abs(v), d)}${unit}` : '—');
+const monthYear = (iso) => `${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const day = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }) : '—');
 const years = (y) => (Number.isFinite(y) ? (y >= 1 ? tr(`${num(y, 1)} yrs`, `${num(y, 1)} ans`) : tr(`${Math.max(1, Math.round(y * 12))} mo`, `${Math.max(1, Math.round(y * 12))} mois`)) : '');
 const cls = (v) => (!Number.isFinite(v) ? '' : v >= 0 ? 'td-pos' : 'td-neg');
@@ -77,7 +81,7 @@ function card(e, { selected, color, busy }) {
   return `<div class="td-card-wrap${remove ? ' has-x' : ''}">
     <button type="button" class="td-card${selected ? ' is-sel' : ''}${disabled ? ' is-off' : ''}" data-td-toggle="${esc(e.id)}" aria-pressed="${selected}" ${disabled || busy ? 'disabled' : ''}${selected && color ? ` style="--td-c:${esc(color)}"` : ''}>
       <span class="td-c-id"><b class="td-tk">${esc(tickerOf(e))}</b><span class="td-badges">${badges(e)}</span></span>
-      <span class="td-c-name"><span class="td-card-name" title="${esc(e.label)}">${esc(nameOf(e))}</span><span class="td-card-isin">${esc(e.isin || e.symbol || '')}</span></span>
+      <span class="td-c-name"><span class="td-card-name" title="${esc(e.label)}">${esc(nameOf(e))}</span><span class="td-card-isin">${esc(e.isin || e.symbol || '')}</span>${e.first ? `<span class="td-card-since" title="${esc(tr('First price used for the analysis', 'Premier cours utilisé pour l’analyse'))}">${esc(tr(`since ${monthYear(e.first)}`, `depuis ${monthYear(e.first)}`))}</span>` : ''}</span>
       ${disabled
         ? `<span class="td-c-err">${esc(e.error)}</span>`
         : `<span class="td-c-v">${esc(aumText(e.aum))}</span><span class="td-c-v">${esc(priceText(e.price, e.currency))}</span><span class="td-c-v">${esc(ter)}</span>`}
@@ -160,23 +164,107 @@ function summaryHtml(r, color, { mobile }) {
     <p class="td-note">${esc(vs ? `${tr('Gaps', 'Écarts')} ${vs}. ` : '')}${levs.map((v) => `${tickerOf(v.e)} ${levNote(r, v.e)}.`).join(' ')}</p>`;
 }
 
-/** Contenu de la carte (sans le conteneur). */
-export function trackingHtml(r, { mobile = false, busy = false, error = '', loading = false, usedTd = {}, canUse = true, message = '', picker = null } = {}) {
-  const titleText = esc(tr('ETFs tracking this index: real gap, fees included', 'ETF qui répliquent l’indice : écart réel, frais compris'));
-  const title = mobile ? `<h3 class="sub-h td-title">${titleText}</h3>` : `<h2 class="td-title">${titleText}</h2>`;
+/** Bouton « Utiliser dans le backtest » d'un ETF (ou « Dans le backtest » s'il y est déjà). */
+function useBtn(r, e, { usedTd = {}, canUse = true, block = false } = {}) {
+  if (!canUse || !r.benchmark) return '';
+  const td = backtestTd(e);
+  if (td === null) return '';
+  const used = usedTd[tdKey(r.benchmarkKey || r.indexKey, e.leverage)];
+  return used !== undefined && used !== null && Math.abs(used - td) < 0.005
+    ? `<span class="td-used">${esc(tr(`In the backtest (${num(td)} %/yr)`, `Dans le backtest (${num(td)} %/an)`))}</span>`
+    : `<button type="button" class="${block ? 'td-use-btn' : 'td-link'}" data-td-use="${esc(e.id)}" title="${esc(tr(`Backtest tracking difference for ${r.benchmark.label} ×${e.leverage}: ${num(td)} %/yr`, `Écart de suivi du backtest pour ${r.benchmark.label} ×${e.leverage} : ${num(td)} %/an`))}">${esc(block ? tr(`Use ${num(td)} %/yr in the backtest`, `Utiliser ${num(td)} %/an dans le backtest`) : tr('Use in the backtest', 'Utiliser dans le backtest'))}</button>`;
+}
+
+const periodCell = (p) => (p ? `<span class="${cls(p.diff)}" title="${esc(tr(`ETF ${signed(p.annual)}/yr, index ${signed(p.indexAnnual)}/yr, from ${day(p.start)}`, `ETF ${signed(p.annual)}/an, indice ${signed(p.indexAnnual)}/an, depuis le ${day(p.start)}`))}">${esc(signed(p.diff))}</span>` : '<span class="td-note">—</span>');
+
+/** Écart annualisé sur 1/3/5/10 ans et depuis le lancement (replié). */
+function periodsHtml(r, rows, { usedTd = {}, canUse = true, open = false } = {}) {
+  if (!rows.length) return '';
+  const periods = r.periods || [1, 3, 5, 10];
+  const withUse = canUse && r.benchmark && rows.length > 1;
+  return `<details class="td-more"${open ? ' open' : ''}><summary>${esc(tr('Gap per year over 1, 3, 5, 10 years and since launch', 'Écart par an sur 1, 3, 5, 10 ans et depuis le lancement'))}</summary>
+      <div class="table-wrap"><table class="td-table">
+        <thead><tr><th>ETF</th>${periods.map((n) => `<th class="num">${esc(periodLabel(n))}</th>`).join('')}<th class="num">${esc(tr('Since launch', 'Lancement'))}</th>${withUse ? '<th></th>' : ''}</tr></thead>
+        <tbody>${rows.map((e) => `<tr>
+          <td><b>${esc(tickerOf(e))}</b>${e.leverage !== 1 ? ` <span class="td-tag lev">×${e.leverage}</span>` : ''}</td>
+          ${periods.map((n) => `<td class="num">${periodCell(e.periods?.[n])}</td>`).join('')}
+          <td class="num">${e.own ? `${periodCell(e.own)}<div class="td-note">${esc(day(e.own.start))}</div>` : '—'}</td>
+          ${withUse ? `<td class="num">${useBtn(r, e, { usedTd, canUse })}</td>` : ''}
+        </tr>`).join('')}</tbody></table></div>
+      <p class="td-note">${esc(tr('Each ETF over its own periods, to the last common date. The backtest uses the 5-year gap (else 3 years, else since launch) as a yearly cost.', 'Chaque ETF sur ses propres périodes, jusqu’à la dernière date commune. Le backtest reprend l’écart sur 5 ans (sinon 3 ans, sinon depuis le lancement) comme coût annuel.'))}</p>
+    </details>`;
+}
+
+/** Année par année, sur la période commune des ETF cochés (replié). */
+function yearlyHtml(r) {
+  const byId = new Map(r.etfs.map((e) => [e.id, e]));
+  const withYears = (r.selection?.rows || []).filter((x) => x.yearly?.length);
+  const yearsList = [...new Set(withYears.flatMap((x) => x.yearly.map((y) => y.year)))].sort((a, b) => b - a);
+  if (!yearsList.length) return '';
+  return `<details class="td-more"><summary>${esc(tr('Year by year', 'Année par année'))}</summary>
+      <div class="table-wrap"><table class="td-table"><thead><tr><th>${esc(tr('Year', 'Année'))}</th>${withYears.map((x) => `<th class="num">${esc(tickerOf(byId.get(x.id) || {}))}</th>`).join('')}</tr></thead>
+      <tbody>${yearsList.map((y) => `<tr><td>${y}</td>${withYears.map((x) => {
+        const v = x.yearly.find((q) => q.year === y);
+        return `<td class="num ${v ? cls(v.diff) : ''}">${v ? `${esc(signed(v.diff))}${v.partial ? '*' : ''}` : '—'}</td>`;
+      }).join('')}</tr>`).join('')}</tbody></table></div>
+      <p class="td-note">${esc(tr('ETF return minus index return over the calendar year. * partial year. On a leveraged ETF, a single year can swing by a point or two around New Year (Paris close vs New York close): look at several years.', 'Rendement de l’ETF moins celui de l’indice sur l’année civile. * année partielle. Sur un ETF à levier, une année seule peut varier d’un ou deux points autour du 1er janvier (clôture de Paris contre celle de New York) : regardez plusieurs années.'))}</p></details>`;
+}
+
+/** Période retenue pour l'écart par an d'un ETF (la même que le backtest) : { p, label }. */
+function headlinePeriod(e) {
+  const p = e?.periods || {};
+  if (p[5]) return { p: p[5], label: tr('over 5 years', 'sur 5 ans') };
+  if (p[3]) return { p: p[3], label: tr('over 3 years', 'sur 3 ans') };
+  if (e?.own?.years >= 1) return { p: e.own, label: tr('since launch', 'depuis le lancement') };
+  if (p[1]) return { p: p[1], label: tr('over 1 year', 'sur 1 an') };
+  return e?.own ? { p: e.own, label: tr('since launch', 'depuis le lancement') } : null;
+}
+
+/** Vue d'un seul ETF (ouverte depuis une ligne) : l'essentiel, le détail replié. */
+function focusHtml(r, e, { color, usedTd, canUse, message, error, loading }) {
+  const h = headlinePeriod(e);
+  const diff = h?.p?.diff;
+  const beyond = Number.isFinite(diff) && Number.isFinite(e.ter) ? diff + e.ter : null;
+  const row = (r.selection?.rows || []).find((x) => x.id === e.id);
+  const vs = r.benchmark ? `${r.benchmark.label}${e.leverage !== 1 ? ` ×${e.leverage}` : ''}` : '';
+  const hasCurve = row?.grid?.length > 1;
+  return `<p class="td-focus-h"><b>${esc(tickerOf(e))}</b> ${esc(vs ? tr(`vs ${vs}`, `face au ${vs}`) : '')} ${loading ? `<span class="td-note td-updating">${esc(tr('Updating…', 'Mise à jour…'))}</span>` : ''}</p>
+    ${error ? `<div class="td-err">${esc(error)}</div>` : ''}
+    ${message ? `<div class="td-info">${esc(message)}</div>` : ''}
+    <div class="td-kpis td-kpis-3" style="--td-c:${esc(color || '')}">
+      <div class="td-kpi"><span>${esc(tr('Gap per year', 'Écart par an'))}</span><b class="${cls(diff)}">${esc(signed(diff))}</b><em>${esc(h?.label || '')}</em></div>
+      <div class="td-kpi"><span>${esc(tr('Fees', 'Frais'))}</span><b>${Number.isFinite(e.ter) ? `${esc(num(e.ter))} %` : '—'}</b><em>${esc(tr('per year (TER)', 'par an (TER)'))}</em></div>
+      <div class="td-kpi" title="${esc(tr('Gap per year + fees: what the fund lost (or gained) beyond its stated fees.', 'Écart par an + frais : ce que le fonds a perdu (ou gagné) en plus de ses frais affichés.'))}"><span>${esc(tr('Beyond fees', 'Hors frais'))}</span><b class="${cls(beyond)}">${esc(signed(beyond))}</b><em>${esc(beyond === null ? '' : beyond >= 0 ? tr('better than its fees', 'mieux que ses frais') : tr('worse than its fees', 'pire que ses frais'))}</em></div>
+    </div>
+    ${hasCurve ? `<div class="td-chart"><canvas id="td-chart" aria-label="${esc(tr('Cumulative gap vs the index', 'Écart cumulé face à l’indice'))}"></canvas></div>
+      <p class="td-note">${esc(tr(`Cumulative gap since ${day(r.selection.start)}: ${signed(row.gapTotal)} (curve smoothed over a few months).`, `Écart cumulé depuis le ${day(r.selection.start)} : ${signed(row.gapTotal)} (courbe lissée sur quelques mois).`))}</p>` : ''}
+    ${useBtn(r, e, { usedTd, canUse, block: true })}
+    ${yearlyHtml(r)}
+    ${periodsHtml(r, [e], { usedTd, canUse: false })}
+    ${r.warnings.map((w) => `<p class="td-note">${esc(w)}</p>`).join('')}
+    <button type="button" class="td-add-btn" data-td-compare>${esc(tr('Compare with other ETFs of this index', 'Comparer à d’autres ETF de cet indice'))}</button>`;
+}
+
+/** Contenu du panneau (sans le conteneur). */
+export function trackingHtml(r, { mobile = false, busy = false, error = '', loading = false, usedTd = {}, canUse = true, message = '', picker = null, focusId = null, compare = true } = {}) {
   if (!r) {
-    return `${title}${loading ? `<p class="td-note">${esc(tr('Loading price histories…', 'Chargement des historiques de cours…'))}</p>` : ''}${error ? `<div class="td-err">${esc(error)}</div>` : ''}`;
+    return `${loading ? `<p class="td-note">${esc(tr('Loading price histories…', 'Chargement des historiques de cours…'))}</p>` : ''}${error ? `<div class="td-err">${esc(error)}</div>` : ''}`;
   }
   const sel = new Set(r.selection?.ids || []);
   const color = colors(r.selection?.ids);
+  // Ouvert depuis une ligne : l'essentiel pour cet ETF, la comparaison sur demande.
+  const focus = focusId ? r.etfs.find((e) => e.id === focusId && !e.error) : null;
+  if (focus && !compare && sel.has(focus.id)) return focusHtml(r, focus, { color: color.get(focus.id), usedTd, canUse, message, error, loading });
+  const back = focus ? `<button type="button" class="td-link td-back" data-td-focus>${esc(tr(`‹ Only ${tickerOf(focus)}`, `‹ ${tickerOf(focus)} seulement`))}</button>` : '';
+  const noFocus = focusId && !focus && !compare ? `<div class="td-info">${esc(tr('No price history for this line: here are the other ETFs of the index.', 'Pas d’historique de cours pour cette ligne : voici les autres ETF de l’indice.'))}</div>` : '';
   // Sans historique de cours : pas de fiche (sauf un ETF que j'ai ajouté, pour pouvoir le retirer).
   const featured = r.etfs.filter((e) => e.featured && (!e.error || e.extra));
   const missing = r.etfs.filter((e) => e.featured && e.error && !e.extra).length;
   const intro = r.benchmark && r.leveraged
-    ? tr(`Each ETF vs the ${r.benchmark.label} ×${r.leveraged.leverage} daily, rebuilt day by day from the ${r.benchmark.label} net (MSCI does not publish its leveraged index levels for free), financing cost deducted. Select the ETFs to compare.`, `Chaque ETF face au ${r.benchmark.label} ×${r.leveraged.leverage} quotidien, reconstitué jour par jour à partir du ${r.benchmark.label} net (MSCI ne publie pas gratuitement les niveaux de ses indices à levier), coût de financement déduit. Sélectionnez les ETF à comparer.`)
+    ? tr(`Tap ETFs to compare them with the ${r.benchmark.label} ×${r.leveraged.leverage} daily (rebuilt from the ${r.benchmark.label} net, financing deducted).`, `Touchez les ETF à comparer au ${r.benchmark.label} ×${r.leveraged.leverage} quotidien (reconstitué à partir du ${r.benchmark.label} net, financement déduit).`)
     : r.benchmark
-    ? tr(`Each ETF vs the ${r.benchmark.label} net, in euros, dividends reinvested. Select the ETFs to compare.`, `Chaque ETF face au ${r.benchmark.label} net, en euros, dividendes réinvestis. Sélectionnez les ETF à comparer.`)
-    : tr('No series for this index: the ETFs are compared with the reference. Select the ETFs to compare.', 'Pas de série pour cet indice : les ETF sont comparés à la référence. Sélectionnez les ETF à comparer.');
+    ? tr(`Tap ETFs to compare them with the ${r.benchmark.label} net, in euros.`, `Touchez les ETF à comparer au ${r.benchmark.label} net, en euros.`)
+    : tr('No series for this index: tap ETFs to compare them with the reference.', 'Pas de série pour cet indice : touchez les ETF à comparer à la référence.');
   const group = (label, list) => (list.length
     ? `<div class="td-group"><div class="td-group-h"><span>${esc(label)}</span><span class="td-c-v">${esc(tr('AUM', 'Encours'))}</span><span class="td-c-v">${esc(tr('Price', 'Part'))}</span><span class="td-c-v">${esc(tr('Fees', 'Frais'))}</span></div><div class="td-cards">${list.map((e) => card(e, { selected: sel.has(e.id), color: color.get(e.id), busy })).join('')}</div></div>`
     : '');
@@ -187,52 +275,15 @@ export function trackingHtml(r, { mobile = false, busy = false, error = '', load
     : `<p class="td-note">${esc(missing ? tr('No price history for the ETFs of this index yet: add another one below.', 'Pas encore d’historique de cours pour les ETF de cet indice : ajoutez-en un autre ci-dessous.') : tr('No ETF yet: add one below.', 'Aucun ETF pour l’instant : ajoutez-en un ci-dessous.'))}</p>`;
   const addBtn = `<button type="button" class="td-add-btn" data-td-picker aria-expanded="${!!picker?.open}">${esc(picker?.open ? tr('Close', 'Fermer') : tr('+ Add an ETF', '+ Ajouter un ETF'))}</button>`;
 
-  // Détail : écart annualisé sur 1/3/5/10 ans et depuis le lancement, de chaque ETF affiché.
-  const periods = r.periods || [1, 3, 5, 10];
   const detailRows = featured.filter((e) => !e.error && !e.reference && (e.own || Object.keys(e.periods || {}).length));
-  const useBtn = (e) => {
-    if (!canUse || !r.benchmark) return '';
-    const td = backtestTd(e);
-    if (td === null) return '';
-    const used = usedTd[tdKey(r.benchmarkKey || r.indexKey, e.leverage)];
-    return used !== undefined && used !== null && Math.abs(used - td) < 0.005
-      ? `<span class="td-used">${esc(tr('In the backtest', 'Dans le backtest'))}</span>`
-      : `<button type="button" class="td-link" data-td-use="${esc(e.id)}" title="${esc(tr(`Backtest tracking difference for ${r.benchmark.label} ×${e.leverage}: ${num(td)} %/yr`, `Écart de suivi du backtest pour ${r.benchmark.label} ×${e.leverage} : ${num(td)} %/an`))}">${esc(tr('Use in the backtest', 'Utiliser dans le backtest'))}</button>`;
-  };
-  const cell = (p) => (p ? `<span class="${cls(p.diff)}" title="${esc(tr(`ETF ${signed(p.annual)}/yr, index ${signed(p.indexAnnual)}/yr, from ${day(p.start)}`, `ETF ${signed(p.annual)}/an, indice ${signed(p.indexAnnual)}/an, depuis le ${day(p.start)}`))}">${esc(signed(p.diff))}</span>` : '<span class="td-note">—</span>');
-  const periodsTable = detailRows.length
-    ? `<details class="td-more"><summary>${esc(tr('Gap per year over 1, 3, 5, 10 years and since launch', 'Écart par an sur 1, 3, 5, 10 ans et depuis le lancement'))}</summary>
-      <div class="table-wrap"><table class="td-table">
-        <thead><tr><th>ETF</th>${periods.map((n) => `<th class="num">${esc(periodLabel(n))}</th>`).join('')}<th class="num">${esc(tr('Since launch', 'Lancement'))}</th>${canUse && r.benchmark ? '<th></th>' : ''}</tr></thead>
-        <tbody>${detailRows.map((e) => `<tr>
-          <td><b>${esc(tickerOf(e))}</b>${e.leverage !== 1 ? ` <span class="td-tag lev">×${e.leverage}</span>` : ''}</td>
-          ${periods.map((n) => `<td class="num">${cell(e.periods?.[n])}</td>`).join('')}
-          <td class="num">${e.own ? `${cell(e.own)}<div class="td-note">${esc(day(e.own.start))}</div>` : '—'}</td>
-          ${canUse && r.benchmark ? `<td class="num">${useBtn(e)}</td>` : ''}
-        </tr>`).join('')}</tbody></table></div>
-      <p class="td-note">${esc(tr('Each ETF over its own periods, to the last common date. The backtest uses the 5-year gap (else 3 years, else since launch) as a yearly cost.', 'Chaque ETF sur ses propres périodes, jusqu’à la dernière date commune. Le backtest reprend l’écart sur 5 ans (sinon 3 ans, sinon depuis le lancement) comme coût annuel.'))}</p>
-    </details>`
-    : '';
-
-  // Année par année, sur la période commune des ETF cochés.
-  const byId = new Map(r.etfs.map((e) => [e.id, e]));
-  const withYears = (r.selection?.rows || []).filter((x) => x.yearly?.length);
-  const yearsList = [...new Set(withYears.flatMap((x) => x.yearly.map((y) => y.year)))].sort((a, b) => b - a);
-  const yearly = yearsList.length
-    ? `<details class="td-more"><summary>${esc(tr('Year by year', 'Année par année'))}</summary>
-      <div class="table-wrap"><table class="td-table"><thead><tr><th>${esc(tr('Year', 'Année'))}</th>${withYears.map((x) => `<th class="num">${esc(tickerOf(byId.get(x.id) || {}))}</th>`).join('')}</tr></thead>
-      <tbody>${yearsList.map((y) => `<tr><td>${y}</td>${withYears.map((x) => {
-        const v = x.yearly.find((q) => q.year === y);
-        return `<td class="num ${v ? cls(v.diff) : ''}">${v ? `${esc(signed(v.diff))}${v.partial ? '*' : ''}` : '—'}</td>`;
-      }).join('')}</tr>`).join('')}</tbody></table></div>
-      <p class="td-note">${esc(tr('ETF return minus index return over the calendar year. * partial year.', 'Rendement de l’ETF moins celui de l’indice sur l’année civile. * année partielle.'))}</p></details>`
-    : '';
+  const periodsTable = periodsHtml(r, detailRows, { usedTd, canUse });
+  const yearly = yearlyHtml(r);
 
   const hasCurve = (r.selection?.rows || []).some((x) => x.grid?.length > 1);
-  const chart = hasCurve ? `<div class="td-chart"><canvas id="${mobile ? 'm-td-chart' : 'td-chart'}" aria-label="${esc(tr('Cumulative gap vs the index over the common period', 'Écart cumulé face à l’indice sur la période commune'))}"></canvas></div>` : '';
+  const chart = hasCurve ? `<div class="td-chart"><canvas id="td-chart" aria-label="${esc(tr('Cumulative gap vs the index over the common period', 'Écart cumulé face à l’indice sur la période commune'))}"></canvas></div>` : '';
   const updating = loading ? `<span class="td-note td-updating">${esc(tr('Updating…', 'Mise à jour…'))}</span>` : '';
 
-  return `${title}
+  return `${back}${noFocus}
     <p class="td-note">${esc(intro)} ${updating}</p>
     ${r.warnings.map((w) => `<div class="td-warn">${esc(w)}</div>`).join('')}
     ${error ? `<div class="td-err">${esc(error)}</div>` : ''}
@@ -257,12 +308,13 @@ export function drawTrackingChart(canvas, r) {
   const rows = r.selection.rows.filter((x) => x.grid?.length > 1);
   const datasets = rows.map((x) => ({
     label: tickerOf(byId.get(x.id) || { label: x.id }),
-    data: x.grid.map((d, j) => ({ x: Date.parse(`${d}T00:00:00Z`), y: x.gap[j] })),
+    // Courbe lissée (moyenne glissante de quelques mois, extrémités exactes) : sans les vaguelettes.
+    data: x.grid.map((d, j) => ({ x: Date.parse(`${d}T00:00:00Z`), y: (x.trend || x.gap)[j] })),
     borderColor: color.get(x.id),
     backgroundColor: color.get(x.id),
     borderWidth: 2,
     pointRadius: 0,
-    tension: 0.2,
+    tension: 0.35,
   }));
   const xs = datasets.flatMap((d) => d.data.map((p) => p.x));
   const span = (Math.max(...xs) - Math.min(...xs)) / (365.25 * 86400000);
@@ -299,8 +351,9 @@ export function drawTrackingChart(canvas, r) {
 }
 
 /**
- * Branche les actions de la carte (site et appli). `st` est l'état de la carte
- * ({ key, data, selected, picker, busy, error, message }) ; `render()` redessine, `reload()` recharge.
+ * Branche les actions du panneau (site et appli). `st` est son état
+ * ({ key, data, selected, picker, busy, error, message, focusId, compare }) ; `render()` redessine,
+ * `reload()` recharge.
  */
 export function bindTracking(box, { api, st, render, reload, useInBacktest = null, onUse = null }) {
   if (!box) return;
@@ -383,6 +436,18 @@ export function bindTracking(box, { api, st, render, reload, useInBacktest = nul
       } else render();
     });
   }
+  box.querySelector('[data-td-compare]')?.addEventListener('click', () => {
+    st.compare = true;
+    render();
+  });
+  box.querySelector('[data-td-focus]')?.addEventListener('click', () => {
+    st.compare = false;
+    const cur = st.data?.selection?.ids || [];
+    if (st.focusId && !cur.includes(st.focusId)) {
+      st.selected = [st.focusId];
+      reload();
+    } else render();
+  });
   for (const b of box.querySelectorAll('[data-td-use]')) {
     b.addEventListener('click', () => {
       const r = st.data;

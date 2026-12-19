@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { dropStale, isinChecksumOk, leveragedSeries, openTracking, repairJumps, sourceEtfIsins, trackingReport, usdLeveragedSeries, valueAt } from '../src/tracking-difference.js';
+import { dropStale, isinChecksumOk, isUcitsIsin, leveragedSeries, openTracking, repairJumps, smoothCurve, sourceEtfIsins, trackingReport, usdLeveragedSeries, valueAt } from '../src/tracking-difference.js';
 import { leverageOf, openEtfInfo, parseIndexList, parseProfile } from '../src/etf-info.js';
 import { loadCatalog } from '../src/catalog.js';
 import { openStore } from '../src/patrimoine-store.js';
@@ -26,6 +26,17 @@ function series(from, to, annual, start = 100) {
   return { dates, levels };
 }
 const rowsOf = (s) => s.dates.map((date, i) => ({ date, price: s.levels[i] }));
+
+test('courbe lissée : moyenne glissante centrée, extrémités exactes', () => {
+  const wavy = Array.from({ length: 60 }, (_, i) => -0.05 * i + (i % 2 ? 0.4 : -0.4));
+  wavy[0] = 0;
+  const t = smoothCurve(wavy);
+  assert.equal(t[0], 0);
+  assert.equal(t.at(-1), Math.round(wavy.at(-1) * 1000) / 1000);
+  const jumps = (xs) => Math.max(...xs.slice(4, -4).map((x, i) => Math.abs(xs[i + 5] - x)));
+  assert.ok(jumps(t) < 0.2 && jumps(wavy) > 0.7, `${jumps(t)} / ${jumps(wavy)}`);
+  assert.deepEqual(smoothCurve([0, null, 1]), [0, null, 1]);
+});
 
 test('valueAt : dernière valeur connue au plus tard à la date', () => {
   const d = ['2024-01-02', '2024-01-05', '2024-01-09'];
@@ -105,6 +116,9 @@ test('indice sans série : ETF comparés au plus ancien ; ETF trop récent ; ETF
 test('ISIN : clé de contrôle, ISIN des sources d’un indice ajouté, liste du catalogue valide', () => {
   assert.equal(isinChecksumOk('IE00B4L5Y983'), true);
   assert.equal(isinChecksumOk('IE00B4L5Y984'), false);
+  assert.equal(isUcitsIsin('IE000VAHT5T0'), true);
+  assert.equal(isUcitsIsin('US9220427424'), false);
+  assert.equal(loadCatalog().indices.ftse_global_all_cap.trackingEtfs[0].isin, 'IE000VAHT5T0');
   assert.deepEqual(sourceEtfIsins([
     { url: 'https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/IE00BJ0KDQ92/' },
     { url: 'https://www.amundietf.fr/mapi/ProductAPI/getProductsData#FR0007054358', body: { productIds: ['FR0007054358'] } },
@@ -115,6 +129,8 @@ test('ISIN : clé de contrôle, ISIN des sources d’un indice ajouté, liste du
     if (e.kind === 'active') continue;
     assert.ok(e.trackingEtfs.length >= 1, `${key} : liste d’ETF par défaut`);
     for (const x of e.trackingEtfs) assert.ok(isinChecksumOk(x.isin) && x.name, `${key} ${x.isin}`);
+    // Que des ETF UCITS pour l'instant (pas de VT ni d'ETF américain).
+    for (const x of e.trackingEtfs) assert.ok(isUcitsIsin(x.isin), `${key} ${x.isin} : ETF UCITS`);
     assert.equal(new Set(e.trackingEtfs.map((x) => x.isin)).size, e.trackingEtfs.length, `${key} : doublon`);
   }
   // ETF ×2 sur la fiche de leur indice à levier, plus sur celle de l'indice de base.
@@ -197,6 +213,11 @@ test('nettoyage des cours : cours figés, aller-retour d’un jour, changement d
   const unit = repairJumps({ dates: ref.dates, levels: flat.map((v, i) => (i >= 30 ? v * 100 : v)) }, ref);
   assert.equal(unit.repaired, 1);
   assert.ok(Math.abs(unit.levels.at(-1) - 50) < 1e-9);
+  // Changement d'unité dont le premier cours est faux (CL2 le 2 janvier 2012 sur Yahoo) : l'échelle
+  // vient des séances voisines, pas de ce seul cours.
+  const badFirst = repairJumps({ dates: ref.dates, levels: flat.map((v, i) => (i === 30 ? v / 300 * 1.06 : i > 30 ? v / 300 : v)) }, ref);
+  assert.equal(badFirst.repaired, 1);
+  assert.ok(Math.abs(badFirst.levels.at(-1) - 50) < 1e-9, String(badFirst.levels.at(-1)));
   // Vrai mouvement de 9 % qui ne revient pas : gardé tel quel.
   const real = repairJumps({ dates: ref.dates, levels: flat.map((v, i) => (i >= 30 ? v * 1.09 : v)) }, ref);
   assert.equal(real.repaired, 0);
@@ -267,6 +288,7 @@ test('service : mes lignes (vendues comprises), liste de l’indice, ajouts épi
   const t = openTracking({ store, backtestDirs: [dir], fetchHistory, searchIsin, listed, fetchRaw: async () => [], fetchTotalReturn: net, now: () => new Date('2026-12-02T12:00:00Z') });
   await assert.rejects(() => t.addEtf('msci_acwi', { isin: 'pas un isin' }), /ISIN/);
   await assert.rejects(() => t.addEtf('msci_acwi', { isin: 'FR0000000001' }), /clé de contrôle/);
+  await assert.rejects(() => t.addEtf('msci_acwi', { isin: 'US9220427424' }), /UCITS/);
   await t.addEtf('msci_acwi', { isin: 'fr0000120271' });
   const r = await t.report('msci_acwi', { person: pid });
   const flags = (e) => [e.isin, e.mine, e.sold, e.listed, e.extra, e.envelopes];
@@ -401,14 +423,20 @@ test('retard continu (drag) = écart de suivi du backtest ; strategyFromTargets 
 
 test('préchargement nocturne des fiches : une fois par jour à partir de 5 h (Paris), à part, fonds actifs exclus', async () => {
   const seen = [];
+  const pages = [];
   const n = await warmIndexPages({
-    getIndicesData: async () => ({ listIndices: async () => ({ indices: [{ key: 'msci_world' }, { key: 'msci_world_x2', leveragedOf: 'msci_world' }, { key: 'independance_europe_small', kind: 'active' }, { key: 'boom' }] }) }),
+    getIndicesData: async () => ({
+      listIndices: async () => ({ indices: [{ key: 'msci_world' }, { key: 'msci_world_x2', leveragedOf: 'msci_world' }, { key: 'independance_europe_small', kind: 'active' }, { key: 'boom' }] }),
+      getIndex: async (key, { fetchIfMissing }) => { pages.push(`${key}:${fetchIfMissing}`); if (key === 'boom') throw new Error('x'); return {}; },
+    }),
     getTracking: async () => ({ report: async (key, { person }) => { seen.push(`${key}:${person}`); if (key === 'boom') throw new Error('x'); return {}; } }),
     getStore: async () => ({ defaultPerson: () => 'eliott' }),
     pauseMs: 0,
   });
   assert.equal(n, 2);
   assert.deepEqual(seen, ['msci_world:eliott', 'msci_world_x2:eliott', 'boom:eliott']);
+  // Fiches d'indice (fonds actifs compris) calculées d'avance, sans téléchargement.
+  assert.deepEqual(pages, ['msci_world:false', 'msci_world_x2:false', 'independance_europe_small:false', 'boom:false']);
 
   const state = {};
   let runs = 0;
