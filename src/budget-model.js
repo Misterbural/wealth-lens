@@ -502,8 +502,10 @@ export function buildCashflowGraph({ transactions = [], categories = [], account
     allTransferSignedSum += amt;
     const acc = t.accountKey ? byAcc.get(t.accountKey) : null;
     if (isSavingsAccount(acc)) {
-      const cur = trackedNet.get(acc.accountKey) || { acc, net: 0, slug: cat.slug };
+      const cur = trackedNet.get(acc.accountKey) || { acc, net: 0, investAbs: 0, savingsAbs: 0 };
       cur.net += amt;
+      if (cat.slug === 'investissement') cur.investAbs += Math.abs(amt);
+      else if (cat.slug === 'epargne') cur.savingsAbs += Math.abs(amt);
       trackedNet.set(acc.accountKey, cur);
     } else if (!t.transferPairId) {
       // Transfert externe non appairé : on conserve sa qualification Épargne / Investissement.
@@ -531,14 +533,21 @@ export function buildCashflowGraph({ transactions = [], categories = [], account
     }
   }
 
-  // 2. Transferts nets sur comptes d'épargne suivis.
-  let saved = 0;
+  // 2. Transferts nets sur comptes d'épargne suivis. Un compte lié dont les virements sont
+  // majoritairement classés « Investissement » (ex. compte espèces d'un PEA) compte en investissement.
+  let savedCash = 0;
+  let invested = 0;
   let withdrawn = 0;
-  for (const [key, { acc, net }] of trackedNet) {
+  for (const [key, { acc, net, investAbs, savingsAbs }] of trackedNet) {
     const val = round2(net);
     if (val > 0.005) {
-      saved += val;
-      sinks.push({ key: `save:${key}`, kind: 'savings', label: `Épargne · ${acc.name}`, color: '#0284c7', value: val });
+      if (investAbs > savingsAbs) {
+        invested += val;
+        sinks.push({ key: `save:${key}`, kind: 'investment', label: `Investissement · ${acc.name}`, color: '#6885f6', value: val });
+      } else {
+        savedCash += val;
+        sinks.push({ key: `save:${key}`, kind: 'savings', label: `Épargne · ${acc.name}`, color: '#0284c7', value: val });
+      }
     } else if (val < -0.005) {
       withdrawn += -val;
       sources.push({ key: `wd:${key}`, kind: 'withdrawal', label: `Retrait · ${acc.name}`, color: '#0ea5e9', value: round2(-val) });
@@ -557,7 +566,7 @@ export function buildCashflowGraph({ transactions = [], categories = [], account
     if (extInvestOut > 0.005) {
       const v = round2(Math.min(remaining, extInvestOut));
       if (v > 0) {
-        saved += v;
+        invested += v;
         remaining = round2(remaining - v);
         sinks.push({ key: 'save:ext-invest', kind: 'investment', label: 'Investissement', color: '#6885f6', value: v });
       }
@@ -565,7 +574,7 @@ export function buildCashflowGraph({ transactions = [], categories = [], account
     if (extSaveOut > 0.005 && remaining > 0.005) {
       const v = round2(Math.min(remaining, extSaveOut));
       if (v > 0) {
-        saved += v;
+        savedCash += v;
         remaining = round2(remaining - v);
         sinks.push({ key: 'save:ext-savings', kind: 'savings', label: 'Épargne externe', color: '#0284c7', value: v });
       }
@@ -620,7 +629,9 @@ export function buildCashflowGraph({ transactions = [], categories = [], account
     totalIncome: spending.totalIncome,
     totalExpense: spending.totalExpense,
     net: spending.net,
-    saved: round2(saved),
+    saved: round2(savedCash + invested),
+    savedCash: round2(savedCash),
+    invested: round2(invested),
     withdrawn: round2(withdrawn),
     transferredOut: round2(transferredOut),
     transferredIn: round2(transferredIn),

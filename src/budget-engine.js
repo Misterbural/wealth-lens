@@ -899,6 +899,8 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
         expense: spending.totalExpense,
         net: spending.net,
         saved: flow.saved,
+        savedCash: flow.savedCash,
+        invested: flow.invested,
         unspent: flow.unspent,
         savingsRatePct: flow.savingsRatePct,
         pendingCount: spending.pendingCount,

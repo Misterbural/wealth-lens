@@ -476,8 +476,9 @@ function syntheseHtml() {
     </div>
     ${k.uncategorizedTotal > 0 ? `<button type="button" class="alert" style="margin-top:8px" data-bg-triage><span class="ico">!</span><div><b>${k.uncategorizedTotal} ${esc(tr(k.uncategorizedTotal > 1 ? 'transactions to categorize' : 'transaction to categorize', k.uncategorizedTotal > 1 ? 'opérations à trier' : 'opération à trier'))}</b><small>${esc(tr('Tap for quick triage', 'Toucher pour catégoriser rapidement'))}</small></div>${chev}</button>` : ''}
     <div class="kgrid">
-      <div class="k"><div class="l">${esc(tr('Saved & invested', 'Épargne versée'))}</div><div class="v">${euro(k.saved, 0)}</div><div class="s">${esc(tr('To savings / investments', 'Vers livrets / placements'))}</div></div>
-      <div class="k"><div class="l">${esc(ov.flow.shortfall > 0 ? tr('Drawn from accounts', 'Puisé sur comptes') : tr('Remaining in cash', 'Reste sur comptes'))}</div><div class="v ${ov.flow.shortfall > 0 ? 'neg' : ''}">${euro(ov.flow.shortfall > 0 ? ov.flow.shortfall : k.unspent, 0)}</div><div class="s">${esc(local.mode === 'year' ? tr('Over the year', 'Sur l’année') : tr('This period', 'Sur le mois'))}</div></div>
+      <div class="k"><div class="l"><i class="flow-dot" style="background:#0284c7"></i>${esc(tr('Savings', 'Épargne'))}</div><div class="v">${euro(k.savedCash ?? 0, 0)}</div><div class="s">${esc(tr('To savings accounts', 'Vers livrets'))}</div></div>
+      <div class="k"><div class="l"><i class="flow-dot" style="background:#6885f6"></i>${esc(tr('Investments', 'Investissement'))}</div><div class="v">${euro(k.invested ?? 0, 0)}</div><div class="s">${esc(tr('PEA, life insurance, brokerage', 'PEA, AV, CTO…'))}</div></div>
+      <div class="k bg-k-wide"><div class="l">${esc(ov.flow.shortfall > 0 ? tr('Drawn from accounts', 'Puisé sur comptes') : tr('Remaining in cash', 'Reste sur comptes'))}</div><div class="v ${ov.flow.shortfall > 0 ? 'neg' : ''}">${euro(ov.flow.shortfall > 0 ? ov.flow.shortfall : k.unspent, 0)}</div><div class="s">${esc(local.mode === 'year' ? tr('Over the year', 'Sur l’année') : tr('This period', 'Sur le mois'))}</div></div>
     </div>
     <h2>${esc(tr('Cashflow', 'Flux'))} <button type="button" class="link" data-bg-sub="ops">${esc(tr('Transactions', 'Opérations'))} ›</button></h2>
     <section class="card lens-donut bd-card">
