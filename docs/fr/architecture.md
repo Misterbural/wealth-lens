@@ -14,7 +14,7 @@
 ## Développement & Tests
 
 ```bash
-# Lancer les tests unitaires et d'intégration (441 tests)
+# Lancer les tests unitaires et d'intégration (442 tests)
 npm test
 
 # Lancer les tests navigateur E2E Desktop & Mobile (28 tests)

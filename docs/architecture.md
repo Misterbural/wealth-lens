@@ -14,7 +14,7 @@
 ## Development & Testing
 
 ```bash
-# Run unit & integration tests (441 tests)
+# Run unit & integration tests (442 tests)
 npm test
 
 # Run headless Chromium desktop & mobile E2E suite (28 tests)
