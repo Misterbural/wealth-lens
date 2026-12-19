@@ -79,7 +79,7 @@ test('A3 : une requête répétée ne s’applique pas deux fois, une erreur au 
   }));
 
 test('A3 : l’appli et le site envoient mouvement et positions en une seule requête', () => {
-  for (const file of ['../public/mobile-core.js', '../public/patrimoine.js']) {
+  for (const file of ['../public/mobile-core.js', '../public/patrimoine-core.js']) {
     const src = readFileSync(new URL(file, import.meta.url), 'utf8');
     assert.match(src, /\/journal`/, file);
     assert.match(src, /JOURNAL_PAIR = \{ movements: 'positions', positions: 'movements' \}/, file);

@@ -96,6 +96,12 @@
 .pos-group-pct { font-size: 0.85rem; min-width: 46px; text-align: right; }
 .pos-group-gain { font-size: 0.85rem; font-weight: 550; }
 .pos-group-goal { font-size: 0.82rem; color: var(--text-2); padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); }
+.pos-ceiling { flex: 1 0 100%; margin: 2px 0 2px; }
+.pos-ceiling .track { height: 6px; border-radius: 3px; background: var(--border); position: relative; overflow: hidden; }
+.pos-ceiling .fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--accent); }
+.pos-ceiling.near .fill { background: var(--warn-border); }
+.pos-ceiling.full .fill { background: var(--ok); }
+.pos-ceiling .legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 0.8rem; color: var(--text-2); margin-top: 4px; font-variant-numeric: tabular-nums; }
 .pos-table-wrap { margin: 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; max-height: none; }
 .pos-table { table-layout: fixed; width: 100%; }
 .pos-table tbody tr:last-child td { border-bottom: 0; }

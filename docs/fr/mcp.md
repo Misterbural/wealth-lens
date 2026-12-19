@@ -157,7 +157,7 @@ Chaque outil accepte un argument facultatif `personne` (identifiant du profil ; 
 - `get_projection` — Trajectoire attendue jusqu’à l’objectif, bilan année par année et percentiles Monte-Carlo
 - `simulate_withdrawal` — Indépendance financière : capital nécessaire pour le revenu net visé (fiscalité par enveloppe), date d’atteinte, décaissement avec réserve de sécurité, verdict
 - `get_effective_exposure` — Transparence des fonds actions par pays, région, secteur, devise, premières sociétés et chevauchement (levier compris), actuel ou à la cible
-- `estimate_account_taxes` — Enveloppes (PEA, CTO, assurance-vie, PEE, SCPI…) : ancienneté, versements nets, valeur, plus-value et impôt estimé en cas de vente aujourd’hui (règles françaises, pas un conseil fiscal)
+- `estimate_account_taxes` — Enveloppes (PEA, CTO, assurance-vie, PEE, SCPI…) : ancienneté, versements nets, valeur, plus-value, impôt estimé en cas de vente aujourd’hui et remplissage du plafond de versements PEA / PEA-PME (règles françaises, pas un conseil fiscal)
 
 ### Outils d’écriture (protégés par double verrou)
 
