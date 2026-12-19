@@ -5,7 +5,7 @@
 //
 // Haut de carte : des mini fiches ETF (les 3 plus gros éligibles au PEA, les 3 plus gros autres, les
 // ETF à levier, mes lignes et mes ajouts) qu'on coche pour les comparer. Dessous : l'écart sur la
-// plus longue période commune des ETF cochés (total, annualisé, face aux frais), la courbe, puis le
+// plus longue période commune des ETF sélectionnés (total, annualisé, face aux frais), la courbe, puis le
 // détail par période et par année.
 import { locale, tr } from '/i18n-client.js';
 
@@ -73,14 +73,14 @@ function card(e, { selected, color, busy }) {
     ? `<button type="button" class="td-card-x" data-td-remove="${esc(e.isin)}" ${busy ? 'disabled' : ''} aria-label="${esc(tr(`Remove ${e.label}`, `Retirer ${e.label}`))}" title="${esc(tr('Remove from this list', 'Retirer de la liste'))}">×</button>`
     : '';
   const disabled = !!e.error;
-  return `<div class="td-card-wrap">
+  const ter = Number.isFinite(e.ter) ? `${num(e.ter)} %` : '—';
+  return `<div class="td-card-wrap${remove ? ' has-x' : ''}">
     <button type="button" class="td-card${selected ? ' is-sel' : ''}${disabled ? ' is-off' : ''}" data-td-toggle="${esc(e.id)}" aria-pressed="${selected}" ${disabled || busy ? 'disabled' : ''}${selected && color ? ` style="--td-c:${esc(color)}"` : ''}>
-      <span class="td-card-top"><span class="td-check" aria-hidden="true"></span><b class="td-tk">${esc(tickerOf(e))}</b><span class="td-badges">${badges(e)}</span></span>
-      <span class="td-card-name" title="${esc(e.label)}">${esc(nameOf(e))}</span>
-      <span class="td-card-isin">${esc(e.isin || e.symbol || '')}</span>
+      <span class="td-c-id"><b class="td-tk">${esc(tickerOf(e))}</b><span class="td-badges">${badges(e)}</span></span>
+      <span class="td-c-name"><span class="td-card-name" title="${esc(e.label)}">${esc(nameOf(e))}</span><span class="td-card-isin">${esc(e.isin || e.symbol || '')}</span></span>
       ${disabled
-        ? `<span class="td-card-err">${esc(e.error)}</span>`
-        : `<span class="td-card-kv"><span>${esc(tr('AUM', 'Encours'))}<b>${esc(aumText(e.aum))}</b></span><span>${esc(tr('Price', 'Part'))}<b>${esc(priceText(e.price, e.currency))}</b></span><span>${esc(tr('Fees', 'Frais'))}<b>${Number.isFinite(e.ter) ? `${esc(num(e.ter))} %` : '—'}</b></span></span>`}
+        ? `<span class="td-c-err">${esc(e.error)}</span>`
+        : `<span class="td-c-v">${esc(aumText(e.aum))}</span><span class="td-c-v">${esc(priceText(e.price, e.currency))}</span><span class="td-c-v">${esc(ter)}</span>`}
     </button>${remove}
   </div>`;
 }
@@ -123,7 +123,7 @@ function summaryHtml(r, color, { mobile }) {
   const byId = new Map(r.etfs.map((e) => [e.id, e]));
   const items = s.rows.map((x) => ({ x, e: byId.get(x.id) })).filter((v) => v.e);
   const beyond = (x, e) => (Number.isFinite(x.diff) && Number.isFinite(e.ter) ? x.diff + e.ter : null);
-  const head = `<p class="td-period"><b>${esc(tr(`${day(s.start)} → ${day(s.end)}`, `Du ${day(s.start)} au ${day(s.end)}`))}</b> · ${esc(years(s.years))} · <span class="td-note">${esc(items.length > 1 ? tr('longest period shared by the selected ETFs', 'plus longue période commune des ETF cochés') : tr('since the first common date with the index', 'depuis la première date commune avec l’indice'))}</span></p>`;
+  const head = `<p class="td-period"><b>${esc(tr(`${day(s.start)} → ${day(s.end)}`, `Du ${day(s.start)} au ${day(s.end)}`))}</b> · ${esc(years(s.years))} · <span class="td-note">${esc(items.length > 1 ? tr('longest period shared by the selected ETFs', 'plus longue période commune des ETF sélectionnés') : tr('since the first common date with the index', 'depuis la première date commune avec l’indice'))}</span></p>`;
   const short = s.years < 0.5 ? `<p class="td-note">${esc(tr('Under 6 months: only the total gap is meaningful.', 'Moins de 6 mois : seul l’écart total a du sens.'))}</p>` : '';
   const beyondTitle = tr('Annual gap + fees: what the fund lost (or gained, e.g. securities lending) beyond its stated fees.', 'Écart annuel + frais : ce que le fonds a perdu (ou gagné, prêt de titres par ex.) en plus de ses frais affichés.');
   const ref = r.relative ? items.find((v) => v.x.reference) : null;
@@ -169,18 +169,20 @@ export function trackingHtml(r, { mobile = false, busy = false, error = '', load
   }
   const sel = new Set(r.selection?.ids || []);
   const color = colors(r.selection?.ids);
-  const featured = r.etfs.filter((e) => e.featured);
+  // Sans historique de cours : pas de fiche (sauf un ETF que j'ai ajouté, pour pouvoir le retirer).
+  const featured = r.etfs.filter((e) => e.featured && (!e.error || e.extra));
+  const missing = r.etfs.filter((e) => e.featured && e.error && !e.extra).length;
   const intro = r.benchmark
-    ? tr(`Each ETF vs the ${r.benchmark.label} net, in euros, dividends reinvested. Tick the ETFs to compare.`, `Chaque ETF face au ${r.benchmark.label} net, en euros, dividendes réinvestis. Cochez les ETF à comparer.`)
-    : tr('No series for this index: the ETFs are compared with the reference. Tick the ETFs to compare.', 'Pas de série pour cet indice : les ETF sont comparés à la référence. Cochez les ETF à comparer.');
+    ? tr(`Each ETF vs the ${r.benchmark.label} net, in euros, dividends reinvested. Select the ETFs to compare.`, `Chaque ETF face au ${r.benchmark.label} net, en euros, dividendes réinvestis. Sélectionnez les ETF à comparer.`)
+    : tr('No series for this index: the ETFs are compared with the reference. Select the ETFs to compare.', 'Pas de série pour cet indice : les ETF sont comparés à la référence. Sélectionnez les ETF à comparer.');
   const group = (label, list) => (list.length
-    ? `<div class="td-group"><div class="td-group-h">${esc(label)}</div><div class="td-cards">${list.map((e) => card(e, { selected: sel.has(e.id), color: color.get(e.id), busy })).join('')}</div></div>`
+    ? `<div class="td-group"><div class="td-group-h"><span>${esc(label)}</span><span class="td-c-v">${esc(tr('AUM', 'Encours'))}</span><span class="td-c-v">${esc(tr('Price', 'Part'))}</span><span class="td-c-v">${esc(tr('Fees', 'Frais'))}</span></div><div class="td-cards">${list.map((e) => card(e, { selected: sel.has(e.id), color: color.get(e.id), busy })).join('')}</div></div>`
     : '');
   const pea = featured.filter((e) => e.pea === true);
   const other = featured.filter((e) => e.pea !== true);
   const cards = featured.length
     ? `${group(tr('PEA eligible', 'Éligibles au PEA'), pea)}${group(pea.length ? tr('Not PEA eligible', 'Hors PEA') : tr('ETFs', 'ETF'), other)}`
-    : `<p class="td-note">${esc(tr('No ETF yet: add one below.', 'Aucun ETF pour l’instant : ajoutez-en un ci-dessous.'))}</p>`;
+    : `<p class="td-note">${esc(missing ? tr('No price history for the ETFs of this index yet: add another one below.', 'Pas encore d’historique de cours pour les ETF de cet indice : ajoutez-en un autre ci-dessous.') : tr('No ETF yet: add one below.', 'Aucun ETF pour l’instant : ajoutez-en un ci-dessous.'))}</p>`;
   const addBtn = `<button type="button" class="td-add-btn" data-td-picker aria-expanded="${!!picker?.open}">${esc(picker?.open ? tr('Close', 'Fermer') : tr('+ Add an ETF', '+ Ajouter un ETF'))}</button>`;
 
   // Détail : écart annualisé sur 1/3/5/10 ans et depuis le lancement, de chaque ETF affiché.

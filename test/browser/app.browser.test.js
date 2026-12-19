@@ -2806,11 +2806,11 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
     FR001400U5Q4: ['Amundi PEA Monde (MSCI World)', 'DCAM', 'Oui', '0,20', '1 800'], LU2655993207: ['Amundi MSCI World Swap II', 'EWLD', 'Oui', '0,25', '900'],
     IE00B4L5Y983: ['iShares Core MSCI World', 'EUNL', 'Non', '0,20', '110 000'], IE00BJ0KDQ92: ['Xtrackers MSCI World 1C', 'XDWD', 'Non', '0,12', '17 000'],
     IE00BFY0GT14: ['SPDR MSCI World', 'SPPW', 'Non', '0,12', '12 000'], IE000BI8OT95: ['Amundi Core MSCI World', 'MWRD', 'Non', '0,12', '9 000'],
-    IE00B4X9L533: ['HSBC MSCI World', 'HMWO', 'Non', '0,15', '11 000'],
+    IE00B4X9L533: ['HSBC MSCI World', 'HMWO', 'Non', '0,15', '11 000'], FR0010342592: ['Amundi Nasdaq-100 Daily 2x', 'LQQ', 'Oui', '0,60', '1 200'],
   };
   const NAMES = { IE00B4X9L533: 'HSBC MSCI World' };
   const fetchHistory = async (symbol) => {
-    const isin = String(symbol).replace(/^TD\./, '');
+    const isin = String(symbol).replace(/^TD|\.PA$/g, '');
     if (!(isin in LAG)) return [];
     const from = isin === 'IE00B4L5Y983' ? '2024-01-02' : '2015-01-02';
     const i0 = world.dates.findIndex((d) => d >= from);
@@ -2828,7 +2828,7 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
     computeLens: async (b) => demoCompute(b), pushSend: async () => {}, mailSend: async () => {},
     // Pas de rafraîchissement des cours : les lignes gardent leur ISIN sans code de cotation (recherche par ISIN ci-dessous).
     fetchQuotes: async () => [],
-    fetchHistory, etfFetchText, searchIsin: async (isin) => ({ symbol: `TD.${isin}`, name: NAMES[isin] || null }),
+    fetchHistory, etfFetchText, searchIsin: async (isin) => ({ symbol: `TD${isin}.PA`, name: NAMES[isin] || null }),
     updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } },
   });
   await new Promise((r) => tdServer.listen(0, '127.0.0.1', r));
@@ -2860,14 +2860,18 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
         assert.match(txt, /WPEA/);
         assert.match(txt, /IE0002XZSHO1/);
         assert.match(txt, /€2\.4bn/);
+        assert.match(await card.locator('.td-card', { hasText: 'WPEA' }).innerText(), /\d €/, 'prix de la part avec sa devise');
         assert.match(txt, /Mine/);
         assert.match(txt, /×2/);
         assert.match(txt, /PEA eligible/i);
         assert.match(txt, /Not PEA eligible/i);
         assert.equal(await pressed(page, '#idx-td-card'), 2);
-        // Ma ligne (WPEA), puis les 3 plus gros PEA (CW8, DCAM, EWLD) et hors PEA (EUNL, XDWD, SPPW), le ×2 de
-        // la liste (LWLD) ; MWRD (4e hors PEA) reste à ajouter.
-        for (const t of ['CW8', 'DCAM', 'EWLD', 'LWLD', 'EUNL', 'XDWD', 'SPPW']) assert.equal(await card.locator(`.td-card .td-tk:text-is("${t}")`).count(), 1, t);
+        // Ma ligne (WPEA), puis les 3 plus gros PEA (CW8, DCAM, EWLD) et hors PEA (EUNL, XDWD, SPPW) ;
+        // MWRD (4e hors PEA) reste à ajouter.
+        for (const t of ['CW8', 'DCAM', 'EWLD', 'EUNL', 'XDWD', 'SPPW']) assert.equal(await card.locator(`.td-card .td-tk:text-is("${t}")`).count(), 1, t);
+        // LWLD n'a pas de cours ici : pas de fiche.
+        assert.equal(await card.locator('.td-card .td-tk:text-is("LWLD")').count(), 0);
+        assert.doesNotMatch(txt, /No price history/);
         assert.equal(await card.locator('.td-card .td-tk:text-is("MWRD")').count(), 0);
         // Résumé sur la période commune : écart total, par an, frais et écart hors frais.
         const sum = await card.locator('.td-sum').innerText();
@@ -2927,7 +2931,7 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
         await page.waitForSelector('#idx-td-pick', { state: 'visible' });
         await page.click('#idx-td-pick');
         await page.click('[data-idx-td-open="msci_world_momentum"]');
-        await page.waitForFunction(() => /No price history/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
+        await page.waitForFunction(() => /No price history for the ETFs of this index yet/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'pas de débordement horizontal');
         assert.deepEqual(errs, []);
       } finally {

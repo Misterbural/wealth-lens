@@ -155,24 +155,25 @@ open it directly. Computed by [`src/tracking-difference.js`](../src/tracking-dif
 shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
 
 - **ETF list**: the profile's lines linked to the index (one per ISIN; a sold line, 0 units, stays shown but is not
-  ticked), the index's list, then ETFs added on the card. The list is `tracking_etfs` in
+  selected), the index's list, then ETFs added on the card. The list is `tracking_etfs` in
   [`catalog.yaml`](../catalog.yaml) for a default index (ISIN, name, PEA eligibility, Yahoo symbol, leverage, and
   the leveraged index's currency when it is not the euro), or the ETF of the composition source for an index you
   added (ISIN read from its URL). Assets under management and fees are market data, read live (below), not stored
   in the repository; a fee is written in the catalog only for an ETF justETF does not list yet.
-- **Cards**: one mini card per ETF (ticker, name, ISIN, assets, unit price, fees, PEA and ×2 badges), grouped PEA
+- **Cards**: one full-width line per ETF (ticker, name, ISIN, assets, unit price with its currency, fees, PEA and
+  ×2 badges), selected by a click (coloured outline, same colour as its curve), grouped PEA
   eligible / not PEA eligible, by assets under management. Shown: my lines, the 3 largest PEA-eligible and the 3
-  largest other ETFs of the list, the leveraged ones and the ETFs I added. **+ Add an ETF** opens the other ETFs of
+  largest other ETFs of the list, the leveraged ones and the ETFs I added; an ETF without price history is not shown (unless I added it). **+ Add an ETF** opens the other ETFs of
   the index (the rest of the list, then every ETF justETF lists for the index, catalog key `justetf`), with a
   search, or takes any ISIN (check digit verified). An ETF added from there is pinned on the card; added ETFs are
   stored for the whole instance in the SQLite `meta` table, key `tracking:<index>`, and only those can be removed.
-- **Selection**: my lines are ticked by default; without any, the largest non-leveraged ETF only. Ticking or
-  unticking reloads the comparison over the **longest period shared by the ticked ETFs** (the youngest sets the
+- **Selection**: my lines are selected by default; without any, the largest non-leveraged ETF only. Selecting or
+  deselecting reloads the comparison over the **longest period shared by the selected ETFs** (the youngest sets the
   start). Summary: total gap over the period, gap per year, fees (TER) and **beyond fees** = gap per year + fees
   (negative: the fund lost more than its stated fees; positive: securities lending or withholding-tax gains),
-  tracking error; large figures when one ETF is ticked, a table otherwise. Chart: cumulative gap of each ticked
+  tracking error; large figures when one ETF is selected, a table otherwise. Chart: cumulative gap of each selected
   ETF, same colour as its card. Under it, folded: gap per year over 1, 3, 5, 10 years and since launch of every
-  ETF shown (each over its own periods), and year by year for the ticked ETFs.
+  ETF shown (each over its own periods), and year by year for the selected ETFs.
 - **ETF profiles**: justETF French profile page (`etf-profile.html?isin=`): name, ticker, PEA eligibility, TER,
   fund size, launch date, replication, distribution, fund currency and listings (exchange, currency, ticker →
   Yahoo symbol). Cached a week in the SQLite table `etf_info` (stale copy kept when justETF does not answer); the

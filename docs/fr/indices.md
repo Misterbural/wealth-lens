@@ -171,26 +171,27 @@ Chaque fiche d'indice (Paramètres → Données d'indices & sources, sur ordinat
 fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tracking-ui.js`](../../public/tracking-ui.js).
 
 - **Liste d'ETF** : les lignes du profil reliées à l'indice (une par ISIN ; une ligne vendue, à 0 part, reste
-  affichée mais n'est pas cochée), la liste de l'indice, puis les ETF ajoutés sur la carte. La liste est
+  affichée mais n'est pas sélectionnée), la liste de l'indice, puis les ETF ajoutés sur la carte. La liste est
   `tracking_etfs` dans [`catalog.yaml`](../../catalog.yaml) pour un indice par défaut (ISIN, nom, éligibilité PEA,
   symbole Yahoo, levier, et devise de l'indice à levier quand ce n'est pas l'euro), ou l'ETF de la source de
   composition pour un indice que vous avez ajouté (ISIN lu dans son adresse). Encours et frais sont des données de
   marché, lues en direct (plus bas), pas enregistrées dans le dépôt ; des frais ne sont écrits dans le catalogue que
   pour un ETF que justETF ne référence pas encore.
-- **Fiches** : une mini fiche par ETF (ticker, nom, ISIN, encours, prix de la part, frais, badges PEA et ×2),
+- **Fiches** : une ligne pleine largeur par ETF (ticker, nom, ISIN, encours, prix de la part avec sa devise, frais,
+  badges PEA et ×2), sélectionnée d'un clic (contour de la couleur de sa courbe),
   groupées éligibles au PEA / hors PEA, par encours. Affichées : mes lignes, les 3 plus gros ETF éligibles au PEA
-  et les 3 plus gros autres de la liste, ceux à levier et ceux que j'ai ajoutés. **+ Ajouter un ETF** propose les
+  et les 3 plus gros autres de la liste, ceux à levier et ceux que j'ai ajoutés ; un ETF sans historique de cours n'est pas affiché (sauf si je l'ai ajouté). **+ Ajouter un ETF** propose les
   autres ETF de l'indice (le reste de la liste, puis tous ceux que justETF référence pour l'indice, clé `justetf`
   du catalogue), avec une recherche, ou n'importe quel ISIN (clé de contrôle vérifiée). Un ETF ajouté depuis là est
   épinglé sur la carte ; les ajouts sont enregistrés pour toute l'instance dans la table SQLite `meta`, clé
   `tracking:<indice>`, et seuls eux peuvent être retirés.
-- **Sélection** : mes lignes sont cochées par défaut ; sans ligne, le plus gros ETF sans levier seulement. Cocher
-  ou décocher recalcule la comparaison sur la **plus longue période commune des ETF cochés** (le plus jeune fixe le
+- **Sélection** : mes lignes sont sélectionnées par défaut ; sans ligne, le plus gros ETF sans levier seulement. Sélectionner
+  ou décocher recalcule la comparaison sur la **plus longue période commune des ETF sélectionnés** (le plus jeune fixe le
   départ). Résumé : écart total sur la période, écart par an, frais (TER) et **hors frais** = écart par an + frais
   (négatif : le fonds a perdu plus que ses frais affichés ; positif : prêt de titres ou fiscalité des dividendes
-  plus favorable), tracking error ; en grand quand un seul ETF est coché, en tableau sinon. Courbe : écart cumulé
-  de chaque ETF coché, de la couleur de sa fiche. Dessous, repliés : écart par an sur 1, 3, 5, 10 ans et depuis le
-  lancement de chaque ETF affiché (chacun sur ses propres périodes), et année par année pour les ETF cochés.
+  plus favorable), tracking error ; en grand quand un seul ETF est sélectionné, en tableau sinon. Courbe : écart cumulé
+  de chaque ETF sélectionné, de la couleur de sa fiche. Dessous, repliés : écart par an sur 1, 3, 5, 10 ans et depuis le
+  lancement de chaque ETF affiché (chacun sur ses propres périodes), et année par année pour les ETF sélectionnés.
 - **Fiches ETF** : page justETF en français (`etf-profile.html?isin=`) : nom, ticker, éligibilité PEA, TER, taille
   du fonds, date de lancement, réplication, distribution, devise du fonds et cotations (place, devise, ticker →
   symbole Yahoo). En cache une semaine dans la table SQLite `etf_info` (l'ancienne copie reste servie si justETF ne
