@@ -1437,9 +1437,35 @@ export function createAppServer({
   server.patrimoineMcpStore = getMcpStore;
   server.patrimoineToday = getToday;
   server.patrimoineLens = getLens;
+  server.patrimoineTracking = getTracking;
   server.runtimeBacktestDir = runtimeBacktestDir;
   server.hydrator = hydrator;
   return server;
+}
+
+/**
+ * Nightly warm-up of the index pages (scheduler, from 05:00 Paris): the list of indices (which
+ * reads the rebalance history once, then keeps it in memory until a new snapshot), and the ETF
+ * tracking card of every index for the default profile (Yahoo price histories, kept for the day;
+ * justETF profiles, kept a week). One index at a time, with a pause, to stay gentle with Yahoo.
+ * Returns the number of indices warmed up.
+ */
+export async function warmIndexPages({ getIndicesData, getTracking, getStore, pauseMs = 1_500 } = {}) {
+  const { indices = [] } = await (await getIndicesData()).listIndices();
+  const tracking = await getTracking();
+  const person = (await getStore()).defaultPerson() || null;
+  let n = 0;
+  for (const ix of indices) {
+    if (ix.kind === 'active') continue;
+    if (n && pauseMs > 0) await new Promise((r) => setTimeout(r, pauseMs));
+    try {
+      await tracking.report(ix.key, { person });
+      n++;
+    } catch {
+      // Une fiche qui échoue n'empêche pas les autres : elle se chargera à l'ouverture.
+    }
+  }
+  return n;
 }
 
 /**
@@ -1490,6 +1516,8 @@ function main() {
       afterIndicesRefresh: async () => {
         const done = await (await server.patrimoineLens()).refreshAll();
         if (done.length) console.log(`wealth-lens: composition cache refreshed (${done.join(', ')})`);
+        // New snapshots of the day: the rebalance history is read again now rather than at the next page open.
+        await (await server.patrimoineIndicesData()).listIndices().catch(() => {});
         // Rebalances and new fund reports of the day: in-app alerts + push on the default profile.
         const store = await server.patrimoineStore();
         const id = store.defaultPerson();
@@ -1502,6 +1530,7 @@ function main() {
         const r = await server.hydrator.hydrateActiveFunds({ force: true });
         return { count: r?.count || 0, moves: newReportMoves(r?.results, { dataDir: server.hydrator.dataDir || undefined }) };
       },
+      warmIndexPages: () => warmIndexPages({ getIndicesData: server.patrimoineIndicesData, getTracking: server.patrimoineTracking, getStore: server.patrimoineStore }),
     });
     startLensSchedule(server.patrimoineLens);
   }
