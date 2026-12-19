@@ -673,3 +673,31 @@ test('départ de période un jour sans cotation : dernière clôture connue, pas
   // Crypto (cote le week-end) : le cours du dimanche enregistré sert de départ.
   assert.ok(near(run({ prices: [{ date: '2026-11-27', price: 30 }, { date: '2026-11-29', price: 33 }], from: '2026-11-29', end: '2026-11-30', price: 33.33, crypto: true }), 1));
 });
+
+test('plafond de versements : PEA 150 000 €, PEA-PME limité au reste des 225 000 €, retraits sans effet', async () => {
+  const { contributionCeilings } = await import('../src/patrimoine-ledger.js');
+  const c = contributionCeilings({
+    positions: [{ envelope: 'PEA', label: 'ETF' }, { envelope: 'PEA-PME', label: 'ETF PME' }, { envelope: 'CTO', label: 'Action' }],
+    movements: [
+      { date: '2025-11-26', type: 'versement', envelope: 'PEA', amount: 40000 },
+      { date: '2026-03-01', type: 'retrait', envelope: 'PEA', amount: 5000 },
+      { date: '2025-08-04', type: 'versement', envelope: 'PEA-PME', amount: 5000 },
+      { date: '2025-01-01', type: 'versement', envelope: 'CTO', amount: 1000 },
+    ],
+    accounts: [{ name: 'PEA', kind: 'PEA', opened: '2018-03-12', contributions: 20000 }, { name: 'PEA-PME', kind: 'PEA-PME', opened: '2023-02-06' }],
+  });
+  assert.deepEqual(Object.keys(c).sort(), ['PEA', 'PEA-PME']);
+  assert.equal(c.PEA.ceiling, 150000);
+  assert.equal(c.PEA.paid, 60000);
+  assert.equal(c.PEA.remaining, 90000);
+  assert.ok(Math.abs(c.PEA.pct - 40) < 0.01);
+  assert.equal(c.PEA.incomplete, false);
+  assert.equal(c['PEA-PME'].ceiling, 225000 - 60000);
+  assert.equal(c['PEA-PME'].paid, 5000);
+  // Ouvert deux ans avant le premier versement du journal, sans versements antérieurs saisis.
+  assert.equal(c['PEA-PME'].incomplete, true);
+  const full = contributionCeilings({ positions: [], movements: [{ date: '2020-01-02', type: 'versement', envelope: 'PEA', amount: 160000 }], accounts: [{ name: 'PEA', kind: 'PEA', opened: '2020-01-01' }] });
+  assert.equal(full.PEA.pct, 100);
+  assert.equal(full.PEA.remaining, 0);
+  assert.equal(full.PEA.incomplete, false);
+});

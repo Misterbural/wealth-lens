@@ -118,7 +118,7 @@ Surveillez les entrées, sorties et rotations de poids des indices par défaut (
 </table>
 
 #### Portefeuille, projections, fiscalité & automatisations
-- **Portefeuille** — Regroupement par compte, classe d’actifs, poche ou projet ; performance multi-périodes (`1J` à `Tout`) ; choix libre du courtier et ajout de logos personnalisés (SVG/PNG).
+- **Portefeuille** — Regroupement par compte, classe d’actifs, poche ou projet ; performance multi-périodes (`1J` à `Tout`) ; choix libre du courtier et ajout de logos personnalisés (SVG/PNG) ; jauge de remplissage du plafond de versements des PEA et PEA-PME (150 000 €, 225 000 € à eux deux).
 - **Projets, projections, Monte Carlo & retraite** — Suivi d’objectifs d’épargne, trajectoire déterministe, simulations Monte Carlo (10 000 trajectoires), planification retraite et estimation fiscale (PFU, PEA, assurance-vie).
 - **Conseils & automatisations** — Planificateur d’investissement mensuel, notes et tâches, bilans mensuels par email (SMTP), notifications Push Web (VAPID) et sauvegardes SQLite déportées sur Cloudflare R2.
 
