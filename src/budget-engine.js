@@ -1034,28 +1034,76 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
     };
   }
 
-  /** Conditions d'alerte Budget (hausses d'abonnements confirmés > 5 % sur les 30 derniers jours). */
+  /**
+   * Conditions d'alerte Budget, notifiées en push comme les autres alertes :
+   * - changement de prix (> 5 %) d'un abonnement confirmé sur les 30 derniers jours, hausse ou baisse
+   *   (réglage budget.alertPriceChange) ;
+   * - nouveau prélèvement récurrent détecté sur les 30 derniers jours (réglage budget.alertNewRecurring).
+   *   Seulement pour une enseigne apparue récemment, alors que l'historique bancaire remonte bien avant :
+   *   la première synchro, qui découvre tous les abonnements d'un coup, n'en signale aucun.
+   */
   // lang : langue de l'instance ('en' pour l'anglais, français sinon).
   function alertConditions(person, today = parisDate(), lang = null) {
     const en = lang === 'en';
     const settings = readSettings(person);
-    if (settings?.budget?.alertPriceChange === false) return [];
+    const priceOn = settings?.budget?.alertPriceChange !== false;
+    const newOn = settings?.budget?.alertNewRecurring !== false;
+    if (!priceOn && !newOn) return [];
     const cutoff = addDays(today, -30);
+    const loc = en ? 'en-GB' : 'fr-FR';
+    const money = (v) => (en ? `€${v.toLocaleString(loc, { minimumFractionDigits: 2 })}` : `${v.toLocaleString(loc, { minimumFractionDigits: 2 })} €`);
+    const dmy = (d) => d.split('-').reverse().join('/');
     const out = [];
-    for (const r of budgetStore.listRecurring(person)) {
-      if (r.status !== 'confirmed' || r.direction !== 'expense') continue;
-      if (!r.priceChangedAt || r.priceChangedAt < cutoff || r.previousAmount === null) continue;
-      if (!(r.amount > r.previousAmount)) continue;
-      const diffPct = r.previousAmount > 0 ? r1(((r.amount - r.previousAmount) / r.previousAmount) * 100) : null;
-      out.push({
-        key: `budget:price:${r.id}:${r.priceChangedAt}`,
-        kind: 'event',
-        level: 'warn',
-        title: en ? `Subscription price rise: ${r.label} (+${diffPct ?? '?'}%)` : `Hausse d’abonnement : ${r.label} (+${diffPct ?? '?'} %)`,
-        text: en
-          ? `${r.label} went from €${r.previousAmount.toLocaleString('en-GB', { minimumFractionDigits: 2 })} to €${r.amount.toLocaleString('en-GB', { minimumFractionDigits: 2 })} on ${r.priceChangedAt.split('-').reverse().join('/')}.`
-          : `${r.label} est passé de ${r.previousAmount.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} € à ${r.amount.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} € le ${r.priceChangedAt.split('-').reverse().join('/')}.`,
-      });
+    const list = budgetStore.listRecurring(person).filter((r) => r.direction === 'expense' && r.status !== 'ignored');
+    if (priceOn) {
+      for (const r of list) {
+        if (r.status !== 'confirmed') continue;
+        if (!r.priceChangedAt || r.priceChangedAt < cutoff || r.previousAmount === null || r.amount === r.previousAmount) continue;
+        const up = r.amount > r.previousAmount;
+        const diffPct = r.previousAmount > 0 ? r1(((r.amount - r.previousAmount) / r.previousAmount) * 100) : null;
+        const pct = diffPct === null ? '?' : `${diffPct > 0 ? '+' : ''}${diffPct}`;
+        out.push({
+          key: `budget:price:${r.id}:${r.priceChangedAt}`,
+          kind: 'event',
+          level: 'warn',
+          title: en
+            ? `Subscription price ${up ? 'rise' : 'drop'}: ${r.label} (${pct}%)`
+            : `${up ? 'Hausse' : 'Baisse'} d’abonnement : ${r.label} (${pct} %)`,
+          text: en
+            ? `${r.label} went from ${money(r.previousAmount)} to ${money(r.amount)} on ${dmy(r.priceChangedAt)}.`
+            : `${r.label} est passé de ${money(r.previousAmount)} à ${money(r.amount)} le ${dmy(r.priceChangedAt)}.`,
+        });
+      }
+    }
+    if (newOn) {
+      const fresh = list.filter((r) => r.createdAt && r.createdAt.slice(0, 10) >= cutoff);
+      const historyStart = fresh.length ? db.prepare('SELECT MIN(date) AS d FROM bank_transactions WHERE person = ?').get(person)?.d : null;
+      const firstOf = db.prepare('SELECT MIN(date) AS d FROM bank_transactions WHERE person = ? AND recurring_id = ?');
+      const every = {
+        weekly: ['week', 'semaine'], monthly: ['month', 'mois'], bimonthly: ['2 months', '2 mois'], quarterly: ['quarter', 'trimestre'],
+        semiannual: ['6 months', '6 mois'], annual: ['year', 'an'],
+      };
+      for (const r of fresh) {
+        const band = CADENCE_BANDS.find((b) => b.cadence === r.cadence);
+        const first = firstOf.get(person, r.id)?.d;
+        if (!band || !first || !historyStart) continue;
+        // Série née récemment (2 périodes + marge) et enseigne absente des 60 premiers jours d'historique.
+        if (first < addDays(today, -Math.round(2 * band.target + 15))) continue;
+        if (addDays(historyStart, 60) > first) continue;
+        const per = every[r.cadence] || [r.cadence, r.cadence];
+        const toConfirm = r.status === 'suggested';
+        out.push({
+          key: `budget:new:${r.merchantKey}:${first}`,
+          kind: 'event',
+          level: 'warn',
+          title: en
+            ? `New recurring payment: ${r.label} (${money(r.amount)}/${per[0]})`
+            : `Nouveau prélèvement récurrent : ${r.label} (${money(r.amount)}/${per[1]})`,
+          text: en
+            ? `${r.occurrences} payments since ${dmy(first)}.${toConfirm ? ' Confirm or ignore it in Budget > Subscriptions.' : ''}`
+            : `${r.occurrences} prélèvements depuis le ${dmy(first)}.${toConfirm ? ' À confirmer ou ignorer dans Budget > Abos.' : ''}`,
+        });
+      }
     }
     return out;
   }
