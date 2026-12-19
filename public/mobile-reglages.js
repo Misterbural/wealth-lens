@@ -12,7 +12,7 @@ import {
 import { labelMcpScope, labelSector } from '/i18n-client.js';
 import { drawLensDonuts, lensDonutsHtml, updateLensCompanyCard } from '/lens-donut.js';
 import { projectionSheet } from '/mobile-avenir.js';
-import { backtestTd, drawTrackingChart, loadTracking, tdKey, trackingHtml } from '/tracking-ui.js';
+import { bindTracking, drawTrackingChart, loadTracking, trackingHtml } from '/tracking-ui.js';
 import { profileSheet } from '/mobile-indicators.js';
 import {
   createMobileUpdatesClient, detectMobileBrowser, dismissAppInstallBanner, isAppInstallDismissed,
@@ -1000,15 +1000,18 @@ async function loadMobileIndices() {
   }
 }
 
+let mTdSeq = 0;
 async function loadMobileTd(key, { keep = false } = {}) {
-  local.idxTd = { ...local.idxTd, key, data: keep ? local.idxTd.data : null, error: '', message: keep ? local.idxTd.message : '', loading: true };
+  local.idxTd = { ...local.idxTd, key, data: keep ? local.idxTd.data : null, error: '', message: keep ? local.idxTd.message : '', selected: keep ? local.idxTd.selected : null, picker: keep ? local.idxTd.picker : null, loading: true };
+  const seq = ++mTdSeq;
+  if (keep && sheetOpen() && local.idxKey === key) refreshSheet();
   try {
-    const data = await loadTracking(api, key, PERSON);
-    if (local.idxTd.key === key) local.idxTd.data = data;
+    const data = await loadTracking(api, key, PERSON, local.idxTd.selected);
+    if (local.idxTd.key === key && seq === mTdSeq) local.idxTd.data = data;
   } catch (e) {
-    if (local.idxTd.key === key) local.idxTd.error = e.message;
+    if (local.idxTd.key === key && seq === mTdSeq) local.idxTd.error = e.message;
   } finally {
-    if (local.idxTd.key === key) {
+    if (local.idxTd.key === key && seq === mTdSeq) {
       local.idxTd.loading = false;
       if (sheetOpen() && local.idxKey === key) refreshSheet();
     }
@@ -1017,7 +1020,7 @@ async function loadMobileTd(key, { keep = false } = {}) {
 
 function mobileTdHtml() {
   const d = local.idxTd;
-  return `<div class="m-td" id="m-td">${trackingHtml(d.data, { mobile: true, loading: d.loading, error: d.error, busy: d.busy, message: d.message, usedTd: state.data?.settings?.backtestTd || {}, canUse: !!state.data })}</div>`;
+  return `<div class="m-td" id="m-td">${trackingHtml(d.data, { mobile: true, loading: d.loading, error: d.error, busy: d.busy, message: d.message, picker: d.picker, usedTd: state.data?.settings?.backtestTd || {}, canUse: !!state.data })}</div>`;
 }
 
 async function openMobileIndexDetail(key, { tracking = false } = {}) {
@@ -1422,30 +1425,22 @@ onSheetRender((el) => {
     drawLensDonuts(M_IDX_GROUP);
   }
   try { local.idxTdChart?.destroy(); } catch {}
-  local.idxTdChart = drawTrackingChart(el.querySelector('#m-td-chart'), local.idxTd.data || { etfs: [] });
+  local.idxTdChart = drawTrackingChart(el.querySelector('#m-td-chart'), local.idxTd.data);
+  bindTracking(el.querySelector('#m-td'), {
+    api,
+    st: local.idxTd,
+    render: refreshSheet,
+    reload: () => loadMobileTd(local.idxTd.key, { keep: true }),
+    useInBacktest: state.data
+      ? (key, td) => {
+        state.data.settings.backtestTd = { ...(state.data.settings.backtestTd || {}), [key]: td };
+        save('settings', 0);
+      }
+      : null,
+  });
   if (local.idxTd.top && local.idxTd.data && el.querySelector('#m-td')) {
     local.idxTd.top = 'shown';
     el.querySelector('#m-td').scrollIntoView?.({ block: 'start' });
-  }
-});
-
-// Écart de suivi des ETF (fiche d'un indice) : ajout d'un ISIN.
-document.addEventListener('submit', async (e) => {
-  const f = e.target.closest?.('#m-td [data-td-add]');
-  if (!f) return;
-  e.preventDefault();
-  const k = local.idxTd.key;
-  local.idxTd.busy = true;
-  local.idxTd.error = '';
-  refreshSheet();
-  try {
-    await api(`/api/indices/${encodeURIComponent(k)}/tracking`, { op: 'add', isin: f.elements['td-isin'].value.trim().toUpperCase(), leverage: Number(f.elements['td-lev'].value) || 1 });
-    local.idxTd.busy = false;
-    await loadMobileTd(k, { keep: true });
-  } catch (err) {
-    local.idxTd.busy = false;
-    local.idxTd.error = err.message;
-    refreshSheet();
   }
 });
 
@@ -1571,34 +1566,6 @@ document.addEventListener('click', (e) => {
   }
   if (el.dataset.mTdOpen) return openMobileIndexDetail(el.dataset.mTdOpen, { tracking: true });
   if (el.dataset.mTdMeasure) return openMobileIndexDetail(el.dataset.mTdMeasure, { tracking: true });
-  if (el.dataset.tdRemove && el.closest('#m-td')) {
-    const k = local.idxTd.key;
-    return api(`/api/indices/${encodeURIComponent(k)}/tracking`, { op: 'remove', isin: el.dataset.tdRemove })
-      .then(() => loadMobileTd(k, { keep: true }))
-      .catch((err) => {
-        local.idxTd.error = err.message;
-        refreshSheet();
-      });
-  }
-  if (el.dataset.tdShow && el.closest('#m-td')) {
-    const k = local.idxTd.key;
-    return api(`/api/indices/${encodeURIComponent(k)}/tracking`, { op: 'show', isin: el.dataset.tdShow })
-      .then(() => loadMobileTd(k, { keep: true }))
-      .catch((err) => {
-        local.idxTd.error = err.message;
-        refreshSheet();
-      });
-  }
-  if (el.dataset.tdUse && el.closest('#m-td') && state.data) {
-    const r = local.idxTd.data;
-    const row = r?.etfs.find((x) => x.id === el.dataset.tdUse);
-    const td = backtestTd(row);
-    if (!row || td === null) return;
-    state.data.settings.backtestTd = { ...(state.data.settings.backtestTd || {}), [tdKey(r.indexKey, row.leverage)]: td };
-    save('settings', 0);
-    local.idxTd.message = tr(`The backtest now uses ${td.toLocaleString(locale())} %/yr for ${r.benchmark.label} ×${row.leverage} (strategy “My target”).`, `Le backtest utilise maintenant ${td.toLocaleString(locale())} %/an pour ${r.benchmark.label} ×${row.leverage} (stratégie « Ma cible »).`);
-    return refreshSheet();
-  }
   if (el.hasAttribute('data-m-idx-back')) {
     local.idxKey = null;
     loadMobileIndices();

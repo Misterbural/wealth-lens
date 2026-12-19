@@ -2793,13 +2793,21 @@ test('Wealth Lens : Settings Index Data list, openable per-index page, two-index
 
 
 
-test('Écart de suivi des ETF : fiche d’indice, raccourci depuis une ligne, ajout d’un ISIN et reprise dans le backtest (site & appli)', async () => {
+test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d’un ETF et reprise dans le backtest (site & appli)', async () => {
   const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-td-e2e-'));
   writeSyntheticBacktest(path.join(testDir, 'backtest'));
   const world = JSON.parse(fs.readFileSync(path.join(testDir, 'backtest', 'msci_world.json'), 'utf8'));
-  // Cours fictifs : MSCI World moins un écart annuel propre à chaque ISIN, depuis 2015 (ou 2024 :
-  // trop récent pour 3, 5 et 10 ans). Les ETF du MSCI World Momentum n'ont pas de cours.
-  const LAG = { IE0002XZSHO1: 0.3, FR0010342592: 0, IE00B4L5Y983: 0.15, LU1781541179: 0.1, LU1681043599: 0.35, FR0011869353: 0.32, IE00BJ0KDQ92: 0.2, IE00BFY0GT14: 0.12, IE00B60SX394: 0.05, IE00B4X9L533: 0.25 };
+  // Cours fictifs : MSCI World moins un écart annuel propre à chaque ISIN, depuis 2015 (EUNL : depuis
+  // 2024). Les ETF du MSCI World Momentum n'ont pas de cours.
+  const LAG = { IE0002XZSHO1: 0.3, FR0010342592: 0, IE00B4L5Y983: 0.15, LU1681043599: 0.35, FR001400U5Q4: 0.2, LU2655993207: 0.25, IE00BJ0KDQ92: 0.2, IE00BFY0GT14: 0.12, IE000BI8OT95: 0.1, IE00B4X9L533: 0.25 };
+  // Fiches justETF fictives (encours en M€, frais) : 4 PEA et 4 hors PEA dans la liste du MSCI World.
+  const INFO = {
+    LU1681043599: ['Amundi MSCI World UCITS ETF Acc', 'CW8', 'Oui', '0,38', '6 100'], IE0002XZSHO1: ['iShares MSCI World Swap PEA', 'WPEA', 'Oui', '0,25', '2 400'],
+    FR001400U5Q4: ['Amundi PEA Monde (MSCI World)', 'DCAM', 'Oui', '0,20', '1 800'], LU2655993207: ['Amundi MSCI World Swap II', 'EWLD', 'Oui', '0,25', '900'],
+    IE00B4L5Y983: ['iShares Core MSCI World', 'EUNL', 'Non', '0,20', '110 000'], IE00BJ0KDQ92: ['Xtrackers MSCI World 1C', 'XDWD', 'Non', '0,12', '17 000'],
+    IE00BFY0GT14: ['SPDR MSCI World', 'SPPW', 'Non', '0,12', '12 000'], IE000BI8OT95: ['Amundi Core MSCI World', 'MWRD', 'Non', '0,12', '9 000'],
+    IE00B4X9L533: ['HSBC MSCI World', 'HMWO', 'Non', '0,15', '11 000'],
+  };
   const NAMES = { IE00B4X9L533: 'HSBC MSCI World' };
   const fetchHistory = async (symbol) => {
     const isin = String(symbol).replace(/^TD\./, '');
@@ -2809,12 +2817,18 @@ test('Écart de suivi des ETF : fiche d’indice, raccourci depuis une ligne, aj
     const t0 = Date.parse(world.dates[i0]);
     return world.dates.slice(i0).map((date, j) => ({ date, price: world.levels[i0 + j] * (1 - LAG[isin] / 100) ** ((Date.parse(date) - t0) / (365.25 * 86400000)) }));
   };
+  const etfFetchText = async (url) => {
+    const isin = /isin=([A-Z0-9]{12})/.exec(url)?.[1];
+    const x = INFO[isin];
+    if (!x) return null;
+    return `<h1>${x[0]}</h1><div>Ticker</div><div>${x[1]}</div><div>Éligible au PEA</div><div>${x[2]}</div><div>Frais totaux sur encours (TER)</div><div>${x[3]}% p.a.</div><div>Taille du fonds</div><div>EUR ${x[4]} M</div><div>Politique de distribution</div><div>Capitalisation</div>`;
+  };
   const tdServer = createAppServer({
     patrimoineDb: path.join(testDir, 'p.db'), dataDir: testDir, access: null,
     computeLens: async (b) => demoCompute(b), pushSend: async () => {}, mailSend: async () => {},
     // Pas de rafraîchissement des cours : les lignes gardent leur ISIN sans code de cotation (recherche par ISIN ci-dessous).
     fetchQuotes: async () => [],
-    fetchHistory, searchIsin: async (isin) => ({ symbol: `TD.${isin}`, name: NAMES[isin] || null }),
+    fetchHistory, etfFetchText, searchIsin: async (isin) => ({ symbol: `TD.${isin}`, name: NAMES[isin] || null }),
     updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } },
   });
   await new Promise((r) => tdServer.listen(0, '127.0.0.1', r));
@@ -2822,6 +2836,7 @@ test('Écart de suivi des ETF : fiche d’indice, raccourci depuis une ligne, aj
   const post = (url, body) => fetch(tdBase + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   await post('/api/patrimoine-import', demo.data);
   await post('/api/patrimoine/preferences', { lang: 'en' });
+  const pressed = (page, sel) => page.locator(`${sel} .td-card[aria-pressed="true"]`).count();
   try {
     // 1. Site : panneau d'une ligne → « Mesurer l'écart » → fiche MSCI World, carte en haut.
     {
@@ -2837,22 +2852,30 @@ test('Écart de suivi des ETF : fiche d’indice, raccourci depuis une ligne, aj
         await page.waitForSelector('tr[data-pos-open]', { state: 'visible', timeout: 15000 });
         await page.locator('tr[data-pos-open]', { hasText: 'iShares MSCI World Swap PEA' }).first().click();
         await page.click('[data-td-measure="msci_world"]');
-        await page.waitForSelector('#idx-td-card .td-table', { state: 'visible', timeout: 15000 });
+        await page.waitForSelector('#idx-td-card .td-card', { state: 'visible', timeout: 15000 });
+        await page.waitForSelector('#idx-td-card .td-sum', { state: 'visible', timeout: 15000 });
         const card = page.locator('#idx-td-card');
         const txt = await card.innerText();
-        assert.match(txt, /iShares MSCI World Swap PEA/);
-        assert.match(txt, /My line/);
-        assert.match(txt, /Amundi Nasdaq-100 Daily 2x/);
+        // Mini fiches : ticker, ISIN, encours, frais, PEA ; mes deux lignes cochées d'office.
+        assert.match(txt, /WPEA/);
+        assert.match(txt, /IE0002XZSHO1/);
+        assert.match(txt, /€2\.4bn/);
+        assert.match(txt, /Mine/);
         assert.match(txt, /×2/);
-        assert.match(txt, /−0\.3\d %/, 'écart annuel ≈ −0,3 % (moins bien que l’indice)');
-        // Liste par défaut du MSCI World, par période ; un ETF récent n'a que l'écart sur 1 an.
-        assert.match(txt, /iShares Core MSCI World/);
-        assert.match(txt, /Xtrackers MSCI World 1C/);
-        assert.match(txt, /10 yrs/i);
-        assert.match(txt, /too recent/);
+        assert.match(txt, /PEA eligible/i);
+        assert.match(txt, /Not PEA eligible/i);
+        assert.equal(await pressed(page, '#idx-td-card'), 2);
+        // Ma ligne (WPEA), puis les 3 plus gros PEA (CW8, DCAM, EWLD) et hors PEA (EUNL, XDWD, SPPW), le ×2 de
+        // la liste (LWLD) ; MWRD (4e hors PEA) reste à ajouter.
+        for (const t of ['CW8', 'DCAM', 'EWLD', 'LWLD', 'EUNL', 'XDWD', 'SPPW']) assert.equal(await card.locator(`.td-card .td-tk:text-is("${t}")`).count(), 1, t);
+        assert.equal(await card.locator('.td-card .td-tk:text-is("MWRD")').count(), 0);
+        // Résumé sur la période commune : écart total, par an, frais et écart hors frais.
+        const sum = await card.locator('.td-sum').innerText();
+        assert.match(sum, /Total gap/i);
+        assert.match(sum, /Beyond fees/i);
+        assert.match(await card.locator('.td-sum tbody tr', { hasText: 'WPEA' }).innerText(), /−0\.3\d %/, 'écart annuel ≈ −0,3 % (moins bien que l’indice)');
+        assert.match(await card.locator('.td-sum tbody tr', { hasText: 'WPEA' }).innerText(), /−0\.0\d %|−0\.1\d %/, 'hors frais ≈ −0,05 %');
         assert.doesNotMatch(txt, /undefined|NaN|\[object/);
-        // Mes lignes d'abord.
-        assert.match(await card.locator('tbody tr').first().innerText(), /My line/);
         // Carte placée au-dessus de la composition quand on vient d'une ligne.
         assert.ok(await page.evaluate(() => {
           const td = document.querySelector('#idx-td-card');
@@ -2862,50 +2885,56 @@ test('Écart de suivi des ETF : fiche d’indice, raccourci depuis une ligne, aj
         assert.ok(await page.locator('#td-chart').count());
         await shot(page, 'desktop-tracking-difference');
         if (SHOTS) await card.screenshot({ path: path.join(SHOTS, 'desktop-tracking-card.png') });
-        // Masquer un ETF de la liste, puis le réafficher.
-        await card.locator('.td-table').first().locator('tbody tr', { hasText: 'Invesco MSCI World' }).locator('[data-td-remove]').click();
-        await page.waitForSelector('#idx-td-card .td-hidden', { state: 'visible', timeout: 15000 });
-        assert.equal(await card.locator('tbody tr', { hasText: 'Invesco MSCI World' }).count(), 0);
-        await card.locator('.td-hidden summary').click();
-        await card.locator('[data-td-show="IE00B60SX394"]').click();
-        await page.waitForFunction(() => document.querySelectorAll('#idx-td-card tbody tr').length > 0 && !document.querySelector('#idx-td-card .td-hidden') && /Invesco MSCI World/.test(document.querySelector('#idx-td-card .td-table')?.innerText || ''), { timeout: 15000 });
+        // Un ETF seul : chiffres en grand. On décoche le ×2 (EUNL coché ensuite : période commune depuis 2024).
+        await card.locator('.td-card', { hasText: 'Amundi Nasdaq-100 Daily 2x' }).click();
+        await page.waitForSelector('#idx-td-card .td-kpis', { state: 'visible', timeout: 15000 });
+        assert.match(await card.locator('.td-kpis').innerText(), /Total gap[\s\S]*Per year[\s\S]*Fees[\s\S]*0\.25 %[\s\S]*Beyond fees/i);
+        await card.locator('.td-card', { hasText: 'EUNL' }).click();
+        await page.waitForFunction(() => document.querySelectorAll('#idx-td-card .td-sum tbody tr').length === 2, { timeout: 15000 });
+        assert.match(await card.locator('.td-period').innerText(), /2024/, 'plus longue période commune : depuis le lancement d’EUNL');
+        // Ajouter un ETF de la liste (MWRD) depuis la fenêtre d'ajout : épinglé et coché.
+        await card.locator('[data-td-picker]').click();
+        await page.waitForSelector('#idx-td-card .td-picker', { state: 'visible' });
+        await page.fill('#idx-td-card [data-td-query]', 'amundi core');
+        assert.equal(await card.locator('.td-pk-row:visible').count(), 1);
+        await card.locator('[data-td-add-isin="IE000BI8OT95"]').click();
+        await page.waitForFunction(() => document.querySelector('#idx-td-card .td-card[data-td-toggle="IE000BI8OT95"][aria-pressed="true"]'), { timeout: 15000 });
         // Clé de contrôle fausse : refusée.
+        await card.locator('[data-td-picker]').click();
         await page.fill('#idx-td-card [name="td-isin"]', 'IE00B4X9L534');
         await page.click('#idx-td-card .td-add button');
         await page.waitForSelector('#idx-td-card .td-err', { state: 'visible', timeout: 15000 });
-        // Refus attendu (HTTP 400) : retiré des erreurs de la page.
         const refused = errs.findIndex((e) => / 400 /.test(e));
         if (refused >= 0) errs.splice(refused, 1);
-        // Ajout d'un ISIN hors liste, nom repris de la recherche.
+        // ISIN hors liste, nom repris de la fiche.
         await page.fill('#idx-td-card [name="td-isin"]', 'ie00b4x9l533');
         await page.click('#idx-td-card .td-add button');
-        await page.waitForFunction(() => /HSBC MSCI World/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
-        assert.match(await card.locator('.td-table').first().locator('tbody tr', { hasText: 'HSBC MSCI World' }).innerText(), /Added/);
-        // « Utiliser dans le backtest » : enregistré dans les réglages du profil.
-        await card.locator('.td-table').first().locator('tbody tr', { hasText: 'iShares MSCI World Swap PEA' }).locator('[data-td-use]').click();
+        await page.waitForFunction(() => document.querySelector('#idx-td-card .td-card[data-td-toggle="IE00B4X9L533"][aria-pressed="true"]'), { timeout: 15000 });
+        assert.match(await card.locator('.td-card', { hasText: 'HMWO' }).innerText(), /HSBC MSCI World/);
+        // « Utiliser dans le backtest » (détail par période) : enregistré dans les réglages du profil.
+        await card.locator('.td-more summary').first().click();
+        await card.locator('.td-more tbody tr', { hasText: 'WPEA' }).locator('[data-td-use]').click();
         await page.waitForSelector('#idx-td-card .td-info', { state: 'visible' });
         await page.waitForFunction(async () => {
           const r = await fetch('/api/patrimoine/alice').then((x) => x.json());
           return Math.abs((r.settings.backtestTd || {})['msci_world|1'] - 0.3) < 0.02;
         }, null, { timeout: 10000 });
-        assert.match(await card.innerText(), /Used in the backtest/);
-        // Retrait de l'ISIN ajouté.
-        await card.locator('.td-table').first().locator('tbody tr', { hasText: 'HSBC MSCI World' }).locator('[data-td-remove]').click();
-        await page.waitForFunction(() => !/HSBC MSCI World/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
+        // Retirer l'ISIN ajouté (×).
+        await card.locator('[data-td-remove="IE00B4X9L533"]').click();
+        await page.waitForFunction(() => !/HMWO/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
         // Bouton « Comparer des ETF » de la liste des indices.
         await page.click('#idx-back');
         await page.waitForSelector('#idx-td-pick', { state: 'visible' });
         await page.click('#idx-td-pick');
         await page.click('[data-idx-td-open="msci_world_momentum"]');
-        await page.waitForFunction(() => /iShares MSCI World Momentum/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
-        assert.match(await card.innerText(), /No price history/);
+        await page.waitForFunction(() => /No price history/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'pas de débordement horizontal');
         assert.deepEqual(errs, []);
       } finally {
         await ctx.close();
       }
     }
-    // 2. Appli : fiche d'une ligne → « Mesurer l'écart » → carte de la fiche d'indice.
+    // 2. Appli : liste des indices → « Comparer des ETF » → MSCI World.
     {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US', timezoneId: 'Europe/Paris' });
       await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
@@ -2922,19 +2951,23 @@ test('Écart de suivi des ETF : fiche d’indice, raccourci depuis une ligne, aj
         await page.waitForSelector('[data-m-td-pick]', { state: 'visible', timeout: 10000 });
         await page.click('[data-m-td-pick]');
         await page.click('[data-m-td-open="msci_world"]');
-        await page.waitForSelector('#m-td .td-etf', { state: 'visible', timeout: 15000 });
+        await page.waitForSelector('#m-td .td-sum', { state: 'visible', timeout: 15000 });
         const txt = await page.locator('#m-td').innerText();
-        assert.match(txt, /iShares MSCI World Swap PEA/);
+        assert.match(txt, /WPEA/);
         assert.match(txt, /−0\.3\d %/);
-        assert.match(txt, /Used in the backtest/, 'réglage enregistré depuis le site');
+        assert.match(await page.locator('#m-td').textContent(), /In the backtest/, 'réglage enregistré depuis le site');
+        assert.equal(await pressed(page, '#m-td'), 2);
         assert.ok(await page.locator('#m-td-chart').count());
         await shot(page, 'mobile-tracking-difference');
         if (SHOTS) {
-          await page.locator('#m-td').scrollIntoViewIfNeeded();
           await page.evaluate(() => document.querySelector('#m-td').scrollIntoView({ block: 'start' }));
           await page.screenshot({ path: path.join(SHOTS, 'mobile-tracking-card.png') });
         }
-        assert.doesNotMatch(txt, /undefined|NaN|\[object/);
+        // Décocher le ×2 : une seule ligne, chiffres en grand.
+        await page.locator('#m-td .td-card', { hasText: 'Amundi Nasdaq-100 Daily 2x' }).click();
+        await page.waitForSelector('#m-td .td-kpis', { state: 'visible', timeout: 15000 });
+        assert.equal(await pressed(page, '#m-td'), 1);
+        assert.doesNotMatch(await page.locator('#m-td').innerText(), /undefined|NaN|\[object/);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'pas de débordement horizontal (mobile)');
         assert.deepEqual(errs, []);
       } finally {

@@ -18,10 +18,20 @@ export function loadCatalog(file = CATALOG_PATH) {
       label: value.label,
       kind: value.kind || 'index',
       etfs: value.etfs || '',
-      // ETF listed by default in the tracking-difference card: [{ isin, name, leverage }].
+      // ETF offered in the tracking-difference card: [{ isin, name, pea, yahoo, leverage, leverageBase, ter }].
       trackingEtfs: (value.tracking_etfs || [])
         .filter((x) => x && /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(String(x.isin || '')))
-        .map((x) => ({ isin: String(x.isin), name: x.name ? String(x.name) : null, leverage: [2, 3].includes(Number(x.leverage)) ? Number(x.leverage) : 1 })),
+        .map((x) => ({
+          isin: String(x.isin),
+          name: x.name ? String(x.name) : null,
+          pea: x.pea === true ? true : x.pea === false ? false : null,
+          yahoo: x.yahoo ? String(x.yahoo) : null,
+          leverage: [2, 3].includes(Number(x.leverage)) ? Number(x.leverage) : 1,
+          leverageBase: x.leverage_base === 'USD' || x.leverage_base === 'EUR' ? x.leverage_base : null,
+          ter: Number.isFinite(Number(x.ter)) && x.ter !== undefined ? Number(x.ter) : null,
+        })),
+      // justETF page listing every ETF of the index (https://www.justetf.com/fr/how-to/<page>.html).
+      justetf: typeof value.justetf === 'string' && /^[a-z0-9-]{3,80}$/.test(value.justetf) ? value.justetf : null,
       sources: value.sources || [],
       watchRebalances: value.watch_rebalances === true,
       // Rebalance alerts: `changes` (smart beta: significant changes, detail) or `entries`

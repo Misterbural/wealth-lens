@@ -135,13 +135,23 @@ export function parseJustEtfChart(json) {
   return out;
 }
 
-async function justEtfHistory(isin, from) {
+/**
+ * Historique justETF en euros ; dividends : distributions réinvesties (rendement total). Attention :
+ * justETF ajoute alors les dividendes en avant (le dernier point n'est plus le cours coté) ; à
+ * réserver aux calculs de rendement (écart de suivi), jamais à la valorisation d'une ligne.
+ */
+async function justEtfHistory(isin, from, { dividends = false } = {}) {
   const to = new Date().toISOString().slice(0, 10);
-  const url = `${JUSTETF}/${isin}/performance-chart?locale=fr&currency=EUR&valuesType=MARKET_VALUE&reduceData=false&includeDividends=false&dateFrom=${from}&dateTo=${to}`;
+  const url = `${JUSTETF}/${isin}/performance-chart?locale=fr&currency=EUR&valuesType=MARKET_VALUE&reduceData=false&includeDividends=${dividends}&dateFrom=${from}&dateTo=${to}`;
   const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(20000) });
   if (res.status === 404) return [];
   if (!res.ok) throw new Error(`HTTP ${res.status} sur www.justetf.com (historique)`);
   return parseJustEtfChart(await res.json());
+}
+
+/** Rendement total d'un ETF selon justETF (distributions réinvesties) : [{ date, price }] en euros. */
+export function justEtfTotalReturn(isin, from) {
+  return justEtfHistory(String(isin).trim().toUpperCase(), from, { dividends: true });
 }
 
 /**
@@ -379,6 +389,6 @@ async function yahooChart(symbol, from, interval = '1d', adjusted = true) {
 }
 
 /** Cours quotidiens Yahoo tels quels (taux de change : EURUSD=X = dollars pour un euro). */
-async function yahooRawHistory(symbol, from) {
+export async function yahooRawHistory(symbol, from) {
   return (await yahooChart(symbol, from, '1d')).rows;
 }

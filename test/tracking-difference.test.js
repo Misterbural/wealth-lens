@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { isinChecksumOk, leveragedSeries, openTracking, sourceEtfIsins, trackingReport, valueAt } from '../src/tracking-difference.js';
+import { dropStale, isinChecksumOk, leveragedSeries, openTracking, repairJumps, sourceEtfIsins, trackingReport, usdLeveragedSeries, valueAt } from '../src/tracking-difference.js';
+import { leverageOf, openEtfInfo, parseIndexList, parseProfile } from '../src/etf-info.js';
 import { loadCatalog } from '../src/catalog.js';
 import { openStore } from '../src/patrimoine-store.js';
 import { createAppServer } from '../src/server.js';
@@ -49,11 +50,12 @@ test('écart annualisé sur 1, 3, 5, 10 ans et depuis le lancement, propre à ch
   assert.equal(a.periods[10].start, '2015-12-31');
   for (const n of [1, 3, 5, 10]) assert.ok(Math.abs(a.periods[n].diff - -0.3) < 0.02, `A ${n} ans ${a.periods[n].diff}`);
   assert.ok(Math.abs(b.periods[1].diff - -0.1) < 0.02, `B ${b.periods[1].diff}`);
-  assert.equal(a.own.start, '2013-01-01');
-  assert.equal(b.own.start, '2023-06-01');
+  // Les premières séances d'une cotation sont écartées (cours souvent aberrants au lancement).
+  assert.ok(a.own.start > '2013-01-01' && a.own.start < '2013-02-15', a.own.start);
+  assert.ok(b.own.start > '2023-06-01' && b.own.start < '2023-07-15', b.own.start);
   assert.ok(Math.abs(a.own.diff - -0.3) < 0.02);
-  // Classement sur la plus longue période commune aux deux (1 an) : B (−0,1) avant A (−0,3).
-  assert.deepEqual(r.etfs.map((e) => e.id), ['B', 'A']);
+  // Sélection par défaut (aucune ligne détenue) : le premier ETF seulement.
+  assert.deepEqual(r.selection.ids, ['A']);
   // Par année : années partielles marquées, écart ≈ −0,3 sur une année pleine.
   const y2021 = a.own.yearly.find((y) => y.year === 2021);
   assert.equal(y2021.partial, false);
@@ -117,85 +119,212 @@ test('ISIN : clé de contrôle, ISIN des sources d’un indice ajouté, liste du
   assert.deepEqual(indices.nasdaq100.trackingEtfs.filter((x) => x.leverage === 2).map((x) => x.isin), ['FR0010342592']);
 });
 
-test('service : lignes du profil reliées à l’indice + ISIN ajoutés, historique en cache pour la journée', async () => {
+test('mise en avant : 3 plus gros PEA + 3 plus gros hors PEA + levier ; sélection et période commune', () => {
+  const bench = { id: 'msci_world', label: 'MSCI World', ...series('2012-01-01', '2026-12-01', 8) };
+  const mk = (id, pea, aum, from, annual, extra = {}) => ({ id, isin: id, label: id, pea, aum, listed: true, rows: rowsOf(series(from, '2026-12-01', annual)), ...extra });
+  const etfs = [
+    mk('P1', true, 9000, '2014-01-01', 7.8), mk('P2', true, 5000, '2018-01-01', 7.9), mk('P3', true, 3000, '2019-01-01', 7.9), mk('P4', true, 100, '2020-01-01', 7.9),
+    mk('N1', false, 90000, '2012-01-01', 7.95), mk('N2', false, 20000, '2015-01-01', 7.95), mk('N3', false, 10000, '2016-01-01', 7.9), mk('N4', false, 50, '2016-01-01', 7.9),
+    mk('L2', true, 400, '2022-01-01', 15, { leverage: 2 }),
+  ];
+  const r = trackingReport({ etfs, benchmark: bench, rate: { dates: ['2011-12-30'], levels: [2] } });
+  assert.deepEqual(r.etfs.filter((e) => e.featured).map((e) => e.id).sort(), ['L2', 'N1', 'N2', 'N3', 'P1', 'P2', 'P3']);
+  assert.deepEqual(r.etfs.slice(0, 3).map((e) => e.id), ['N1', 'N2', 'N3'], 'par encours décroissant');
+  // Sans ligne détenue : le plus gros ETF mis en avant (hors levier), seul.
+  assert.deepEqual(r.selection.ids, ['N1']);
+  // Plusieurs ETF cochés : la plus longue période commune (le plus jeune fixe le départ).
+  const s = trackingReport({ etfs, benchmark: bench, selected: ['P1', 'P3', 'inconnu'] }).selection;
+  assert.deepEqual(s.ids, ['P1', 'P3']);
+  assert.ok(s.start >= '2019-01-01' && s.start < '2019-02-15', s.start);
+  assert.equal(s.end, '2026-12-01');
+  const [p1, p3] = s.rows;
+  assert.equal(p1.start, p3.start);
+  assert.ok(Math.abs(p1.diff - -0.2) < 0.03 && Math.abs(p3.diff - -0.1) < 0.03, `${p1.diff} ${p3.diff}`);
+  // Écart total cohérent avec l'écart annuel sur la période : (1 + r_etf)^n / (1 + r_idx)^n − 1.
+  const expected = ((1.078 / 1.08) ** s.years - 1) * 100;
+  assert.ok(Math.abs(p1.gapTotal - expected) < 0.1, `${p1.gapTotal} vs ${expected}`);
+  assert.equal(p1.gap[0], 0);
+  // Lignes détenues : cochées par défaut, et en tête de liste.
+  const mine = trackingReport({ etfs: etfs.map((e) => (e.id === 'P3' || e.id === 'N4' ? { ...e, mine: true } : e)), benchmark: bench });
+  assert.deepEqual(mine.selection.ids.sort(), ['N4', 'P3']);
+  assert.deepEqual(mine.etfs.slice(0, 2).map((e) => e.id).sort(), ['N4', 'P3']);
+  assert.ok(mine.etfs.find((e) => e.id === 'N4').featured, 'une ligne détenue est toujours affichée');
+  // Moins de 6 mois : écart total seulement.
+  const young = trackingReport({ etfs: [mk('Y', true, 1, '2026-08-01', 7)], benchmark: bench }).selection.rows[0];
+  assert.equal(young.diff, null);
+  assert.ok(Number.isFinite(young.gapTotal));
+});
+
+test('ETF à levier sur un indice en dollars : reconstitué en USD (taux US) puis converti en euros', () => {
+  const idx = series('2020-01-01', '2024-12-31', 9);
+  // EUR/USD qui oscille (+/−10 %) : l'indice à levier en dollars s'écarte de celui en euros.
+  const fx = { dates: idx.dates, levels: idx.dates.map((d, i) => 1.1 + 0.1 * Math.sin(i / 60)) };
+  const usdRate = { dates: ['2019-12-31'], levels: [4] };
+  const eurRate = { dates: ['2019-12-31'], levels: [1] };
+  const bench = { id: 'msci_world', label: 'MSCI World', ...idx };
+  const usdLev = usdLeveragedSeries(bench, 2, usdRate, fx);
+  const etf = usdLev.dates.map((date, i) => ({ date, price: usdLev.levels[i] * (1 - 0.006) ** ((Date.parse(date) - Date.parse(usdLev.dates[0])) / (365.25 * DAY)) }));
+  const r = trackingReport({ etfs: [{ id: 'W2', label: 'World x2', leverage: 2, rows: etf }], benchmark: bench, rate: eurRate, usd: { fx, rate: usdRate } });
+  const row = r.etfs[0];
+  assert.equal(row.leverageBase, 'USD', 'base détectée : celle qui colle au jour le jour');
+  assert.ok(Math.abs(row.periods[3].diff - -0.6 * (1 + row.periods[3].indexAnnual / 100)) < 0.1, `${row.periods[3].diff}`);
+  // Base imposée en euros : écart faussé (le levier en dollars n'est pas celui en euros).
+  const forced = trackingReport({ etfs: [{ id: 'W2', label: 'World x2', leverage: 2, leverageBase: 'EUR', rows: etf }], benchmark: bench, rate: eurRate, usd: { fx, rate: usdRate } }).etfs[0];
+  assert.equal(forced.leverageBase, 'EUR');
+  assert.ok(Math.abs(forced.periods[3].diff - row.periods[3].diff) > 0.3);
+});
+
+test('nettoyage des cours : cours figés, aller-retour d’un jour, changement d’unité', () => {
+  const s = { dates: ['2024-01-01', '2024-01-02', '2024-01-03', '2024-01-04', '2024-01-05', '2024-01-08', '2024-01-09'], levels: [10, 11, 11, 11, 11, 11, 12] };
+  assert.deepEqual(dropStale(s), { dates: ['2024-01-01', '2024-01-02', '2024-01-09'], levels: [10, 11, 12], stale: 4 });
+  assert.equal(dropStale({ ...s, levels: [10, 11, 11, 11, 12, 13, 14] }).stale, 0, 'moins de 5 cours identiques : gardés');
+  const ref = series('2024-01-01', '2024-03-31', 0);
+  const flat = ref.levels.map(() => 50);
+  // Pic d'un jour (+20 %) qui revient le lendemain : écarté.
+  const spike = repairJumps({ dates: ref.dates, levels: flat.map((v, i) => (i === 10 ? 60 : v)) }, ref);
+  assert.equal(spike.repaired, 1);
+  assert.equal(spike.dates.includes(ref.dates[10]), false);
+  // Cours ×100 (centimes) à partir d'un jour : remis à l'échelle.
+  const unit = repairJumps({ dates: ref.dates, levels: flat.map((v, i) => (i >= 30 ? v * 100 : v)) }, ref);
+  assert.equal(unit.repaired, 1);
+  assert.ok(Math.abs(unit.levels.at(-1) - 50) < 1e-9);
+  // Vrai mouvement de 9 % qui ne revient pas : gardé tel quel.
+  const real = repairJumps({ dates: ref.dates, levels: flat.map((v, i) => (i >= 30 ? v * 1.09 : v)) }, ref);
+  assert.equal(real.repaired, 0);
+});
+
+test('fiches justETF : fiche ETF et liste d’un indice (HTML de test, sans réseau)', async () => {
+  const profile = `<html><body><h1>Amundi PEA MSCI World UCITS ETF (2x) Leveraged</h1>
+    <div>Taille du fonds</div><div>EUR 1&nbsp;234,5 M</div>
+    <div>Frais totaux sur encours (TER)</div><div>0,60% p.a.</div>
+    <div>Éligible au PEA</div><div>Oui</div>
+    <div>Date de lancement / première cotation</div><div>3 février 2025</div>
+    <div>Réplication</div><div>Synthétique</div>
+    <div>Politique de distribution</div><div>Capitalisation</div>
+    <div>Devise du fonds</div><div>USD</div>
+    <table><tr><td>XETRA</td><td>EUR</td><td>LVWC</td><td>-</td><td>LVWC.DE</td></tr>
+    <tr><td>Euronext Paris</td><td>EUR</td><td>LWLD</td><td>-</td><td>LWLD.PA</td></tr></table>
+    <script>var x = "Éligible au PEA";</script></body></html>`;
+  const p = parseProfile(profile, 'FR0014010HV4');
+  assert.equal(p.name, 'Amundi PEA MSCI World UCITS ETF (2x) Leveraged');
+  assert.deepEqual([p.ticker, p.pea, p.ter, p.aum, p.launch, p.replication, p.distribution, p.currency, p.leverage], ['LWLD', true, 0.6, 1234.5, '2025-02-03', 'Synthétique', 'Capitalisation', 'USD', 2]);
+  assert.deepEqual(p.listings.map((l) => l.yahoo), ['LWLD.PA', 'LVWC.DE'], 'Paris en tête');
+  assert.equal(leverageOf('Amundi MSCI USA Daily 2x Leveraged'), 2);
+  assert.equal(leverageOf('iShares Core MSCI World'), 1);
+  const list = `<table><tr><td>SPDR MSCI ACWI UCITS ETF</td><td>IE00B44Z5B48</td><td>4 500</td><td>0,12%</td><td>Capitalisation</td><td>Irlande</td><td>Échantillonnage</td></tr>
+    <tr><td>iShares MSCI ACWI UCITS ETF</td><td>IE00B6R52259</td><td>21 000</td><td>0,20%</td><td>Capitalisation</td><td>Irlande</td><td>Échantillonnage</td></tr></table>`;
+  assert.deepEqual(parseIndexList(list).map((x) => [x.isin, x.aum, x.ter]), [['IE00B6R52259', 21000, 0.2], ['IE00B44Z5B48', 4500, 0.12]]);
+  // Cache d'une semaine en base ; en cas d'échec, l'ancienne fiche reste servie.
+  const store = await openStore(':memory:');
+  let calls = 0;
+  let fail = false;
+  let at = new Date('2026-12-01T10:00:00Z');
+  const info = openEtfInfo({ store, now: () => at, fetchText: async () => { calls++; if (fail) throw new Error('HTTP 503'); return profile; } });
+  assert.equal((await info.profile('FR0014010HV4')).ticker, 'LWLD');
+  await info.profile('FR0014010HV4');
+  assert.equal(calls, 1);
+  at = new Date('2026-12-10T10:00:00Z');
+  fail = true;
+  assert.equal((await info.profile('FR0014010HV4')).ticker, 'LWLD');
+  assert.equal(calls, 2);
+});
+
+test('service : mes lignes (vendues comprises), liste de l’indice, ajouts épinglés, cache du jour', async () => {
   const store = await openStore(':memory:');
   const pid = store.createPerson({ name: 'Test' }).id;
   store.write(pid, 'positions', [
     { label: 'Amundi ACWI', envelope: 'PEA', isin: 'FR0014017NX3', indexKey: 'msci_acwi', assetClass: 'Actions', quantity: 1, price: 10 },
     { label: 'Amundi ACWI', envelope: 'CTO', isin: 'FR0014017NX3', indexKey: 'msci_acwi', assetClass: 'Actions', quantity: 1, price: 10 },
+    { label: 'iShares ACWI', envelope: 'CTO', isin: 'IE00B6R52259', indexKey: 'msci_acwi', assetClass: 'Actions', quantity: 0, price: 10 },
     { label: 'Autre', isin: 'IE00B4L5Y983', indexKey: 'msci_world', assetClass: 'Actions', quantity: 1, price: 10 },
   ]);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-'));
   fs.writeFileSync(path.join(dir, 'msci_acwi.json'), JSON.stringify({ id: 'msci_acwi', ...series('2020-01-01', '2026-12-01', 8) }));
   const calls = [];
+  const growth = { 'AMU.PA': 7.7, 'SPY.PA': 7.85 };
   const fetchHistory = async (symbol) => {
     calls.push(symbol);
-    return rowsOf(series('2021-01-01', '2026-12-01', symbol === 'AMU.PA' ? 7.7 : 7.85));
+    return rowsOf(series(symbol === 'SPY.PA' ? '2021-01-01' : '2022-01-01', '2026-12-01', growth[symbol] ?? 7.9));
   };
-  const searchIsin = async (isin) => (isin === 'FR0014017NX3' ? { symbol: 'AMU.PA', name: 'Amundi' } : { symbol: 'ISH.PA', name: 'iShares MSCI ACWI PEA' });
-  // Liste par défaut : une ligne déjà détenue (dédoublonnée) et un ETF qu'on ne détient pas.
-  const listed = async (key) => (key === 'msci_acwi' ? [{ isin: 'FR0014017NX3', name: 'Amundi PEA Global ACWI' }, { isin: 'IE00B44Z5B48', name: 'SPDR MSCI ACWI' }] : []);
-  const t = openTracking({ store, backtestDirs: [dir], fetchHistory, searchIsin, listed });
+  const searchIsin = async (isin) => ({ symbol: { FR0014017NX3: 'AMU.PA', IE00B44Z5B48: 'SPY.PA' }[isin] || `${isin}.PA`, name: `ETF ${isin}` });
+  const listed = async (key) => (key === 'msci_acwi' ? [{ isin: 'FR0014017NX3', name: 'Amundi PEA Global ACWI', pea: true }, { isin: 'IE00B44Z5B48', name: 'SPDR MSCI ACWI', pea: false }] : []);
+  const net = async () => { throw new Error('réseau interdit'); };
+  const t = openTracking({ store, backtestDirs: [dir], fetchHistory, searchIsin, listed, fetchRaw: async () => [], fetchTotalReturn: net, now: () => new Date('2026-12-02T12:00:00Z') });
   await assert.rejects(() => t.addEtf('msci_acwi', { isin: 'pas un isin' }), /ISIN/);
   await assert.rejects(() => t.addEtf('msci_acwi', { isin: 'FR0000000001' }), /clé de contrôle/);
   await t.addEtf('msci_acwi', { isin: 'fr0000120271' });
   const r = await t.report('msci_acwi', { person: pid });
-  const flags = (e) => [e.isin, e.mine, e.listed, e.extra, e.envelopes];
-  assert.deepEqual(flags(r.etfs[0]), ['FR0014017NX3', true, true, false, ['PEA', 'CTO']], 'ma ligne d’abord, reconnue dans la liste');
-  assert.deepEqual(r.etfs.slice(1).map(flags).sort(), [['FR0000120271', false, false, true, []], ['IE00B44Z5B48', false, true, false, []]]);
+  const flags = (e) => [e.isin, e.mine, e.sold, e.listed, e.extra, e.envelopes];
+  assert.deepEqual(flags(r.etfs[0]), ['FR0014017NX3', true, false, true, false, ['PEA', 'CTO']], 'ma ligne d’abord, reconnue dans la liste');
   assert.equal(r.etfs[0].label, 'Amundi ACWI', 'ma ligne garde son libellé');
-  assert.deepEqual(r.etfs.slice(1).map((e) => e.isin).sort(), ['FR0000120271', 'IE00B44Z5B48']);
+  assert.equal(r.etfs[0].pea, true);
+  assert.deepEqual(r.etfs.slice(1).map(flags).sort(), [['FR0000120271', false, false, false, true, []], ['IE00B44Z5B48', false, false, true, false, []], ['IE00B6R52259', false, true, false, false, []]]);
+  assert.ok(r.etfs.every((e) => e.featured));
+  assert.deepEqual(r.selection.ids, ['FR0014017NX3'], 'seules les lignes détenues sont cochées (pas la ligne vendue)');
+  assert.equal(r.etfs[0].currency, 'EUR');
   assert.equal(r.benchmark.label, 'MSCI ACWI');
-  assert.ok(r.etfs[0].periods[5].diff < r.etfs[1].periods[5].diff);
   await t.report('msci_acwi', { person: pid });
-  assert.equal(calls.length, 3, 'cours en cache pour la journée (un appel par symbole)');
-  // Retirer un ISIN ajouté ; masquer puis réafficher un ETF de la liste par défaut.
-  await t.removeEtf('msci_acwi', 'FR0000120271');
-  await t.removeEtf('msci_acwi', 'IE00B44Z5B48');
-  const masked = await t.report('msci_acwi', { person: pid });
-  assert.deepEqual(masked.etfs.map((e) => e.isin), ['FR0014017NX3']);
-  assert.deepEqual(masked.hidden, [{ isin: 'IE00B44Z5B48', label: 'SPDR MSCI ACWI' }]);
-  t.showEtf('msci_acwi', 'IE00B44Z5B48');
-  assert.equal((await t.report('msci_acwi', { person: pid })).etfs.length, 2);
-  // Ajouter l'ISIN d'un ETF masqué le réaffiche (pas de doublon dans les ajouts).
-  await t.removeEtf('msci_acwi', 'IE00B44Z5B48');
+  assert.equal(calls.length, 4, 'cours en cache pour la journée (un appel par symbole)');
+  // Comparaison de deux ETF : départ au plus jeune des deux.
+  const two = await t.report('msci_acwi', { person: pid, selected: ['FR0014017NX3', 'IE00B44Z5B48'] });
+  assert.ok(two.selection.start >= '2022-01-01' && two.selection.start < '2022-02-15', two.selection.start);
+  const [mine, spdr] = two.selection.rows;
+  assert.ok(mine.diff < spdr.diff, `${mine.diff} ${spdr.diff}`);
+  // Retirer un ajout ; ajouter un ETF de la liste l'épingle (sans doublon), le retirer le désépingle.
+  t.removeEtf('msci_acwi', 'FR0000120271');
   await t.addEtf('msci_acwi', { isin: 'IE00B44Z5B48' });
-  assert.deepEqual(t.extras('msci_acwi'), []);
-  assert.equal((await t.report('msci_acwi', { person: pid })).hidden.length, 0);
+  const pinned = await t.report('msci_acwi', { person: pid });
+  assert.deepEqual(pinned.etfs.map((e) => e.isin).sort(), ['FR0014017NX3', 'IE00B44Z5B48', 'IE00B6R52259']);
+  assert.equal(pinned.etfs.find((e) => e.isin === 'IE00B44Z5B48').extra, true);
+  t.removeEtf('msci_acwi', 'IE00B44Z5B48');
+  assert.equal((await t.report('msci_acwi', { person: pid })).etfs.find((e) => e.isin === 'IE00B44Z5B48').extra, false);
+  // Cours figés depuis plus de 10 jours : justETF en secours (ici en échec : on garde Yahoo).
+  const late = openTracking({ store, backtestDirs: [dir], fetchHistory, searchIsin, listed, fetchRaw: async () => [], fetchTotalReturn: async () => rowsOf(series('2022-01-01', '2026-12-18', 7.9)), now: () => new Date('2026-12-19T12:00:00Z') });
+  const lr = await late.report('msci_acwi', { person: pid });
+  assert.equal(lr.etfs.find((e) => e.isin === 'FR0014017NX3').source, 'justetf');
   // Indice du catalogue sans série (EURO STOXX 50) : pas d'indice de référence.
   assert.equal((await t.report('euro_stoxx_50', { person: pid })).hasSeries, false);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('API : GET /api/indices/:key/tracking et ajout/retrait d’un ISIN', async () => {
+test('API : GET /api/indices/:key/tracking (sélection), ajout/retrait, liste complète de l’indice', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-api-'));
   fs.mkdirSync(path.join(dir, 'backtest'));
   fs.writeFileSync(path.join(dir, 'backtest', 'msci_world.json'), JSON.stringify({ id: 'msci_world', ...series('2018-01-01', '2026-12-01', 9) }));
+  const pages = [];
   const server = createAppServer({
     patrimoineDb: path.join(dir, 'p.db'), dataDir: dir, access: null,
     fetchHistory: async () => rowsOf(series('2019-01-01', '2026-12-01', 8.8)),
     searchIsin: async () => ({ symbol: 'SWDA.L', name: 'iShares Core MSCI World' }),
+    etfFetchText: async (url) => {
+      pages.push(url);
+      return /how-to/.test(url) ? '<table><tr><td>Un autre World</td><td>IE00BFY0GT14</td><td>3 000</td><td>0,12%</td><td>Capitalisation</td><td>Irlande</td><td>Physique</td></tr></table>' : null;
+    },
     updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } },
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const post = (u, b) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
-    assert.equal((await post('/api/indices/msci_world/tracking', { op: 'add', isin: 'IE00B4L5Y983' })).status, 200);
-    const r = await (await fetch(`${base}/api/indices/msci_world/tracking?lang=en`)).json();
-    // Liste par défaut du catalogue (7 ETF du MSCI World) ; IE00B4L5Y983 en fait partie, donc pas d'ajout.
     const listedIsins = loadCatalog().indices.msci_world.trackingEtfs.map((x) => x.isin);
+    const r = await (await fetch(`${base}/api/indices/msci_world/tracking?lang=en`)).json();
     assert.deepEqual(r.etfs.map((e) => e.isin).sort(), [...listedIsins].sort());
     assert.ok(r.etfs.every((e) => e.listed && !e.extra));
-    assert.ok(Math.abs(r.etfs[0].periods[5].diff - -0.2) < 0.03, `${r.etfs[0].periods[5].diff}`);
+    assert.equal(r.selection.ids.length, 1);
+    assert.ok(Math.abs(r.selection.rows[0].diff - -0.2) < 0.03, `${r.selection.rows[0].diff}`);
+    const pick = r.etfs.filter((e) => e.leverage === 1).slice(0, 2).map((e) => e.id);
+    const two = await (await fetch(`${base}/api/indices/msci_world/tracking?selected=${pick.join(',')}`)).json();
+    assert.deepEqual(two.selection.ids, pick);
+    assert.equal(two.selection.rows.length, 2);
     assert.equal((await post('/api/indices/msci_world/tracking', { op: 'add', isin: 'nope' })).status >= 400, true);
-    const hid = await (await post('/api/indices/msci_world/tracking', { op: 'remove', isin: 'IE00B4L5Y983' })).json();
-    assert.deepEqual(hid.hidden, ['IE00B4L5Y983']);
-    const after = await (await fetch(`${base}/api/indices/msci_world/tracking?lang=en`)).json();
-    assert.equal(after.etfs.length, listedIsins.length - 1);
-    assert.equal(after.hidden[0].isin, 'IE00B4L5Y983');
-    assert.deepEqual((await (await post('/api/indices/msci_world/tracking', { op: 'show', isin: 'IE00B4L5Y983' })).json()).hidden, []);
-    // S&P 500 : indice brut signalé.
+    assert.equal((await post('/api/indices/msci_world/tracking', { op: 'add', isin: 'IE00B60SX394' })).status, 200);
+    const added = await (await fetch(`${base}/api/indices/msci_world/tracking`)).json();
+    assert.equal(added.etfs.find((e) => e.isin === 'IE00B60SX394').extra, true);
+    assert.deepEqual((await (await post('/api/indices/msci_world/tracking', { op: 'remove', isin: 'IE00B60SX394' })).json()).etfs, []);
+    const uni = await (await fetch(`${base}/api/indices/msci_world/tracking-universe`)).json();
+    assert.deepEqual(uni.etfs.map((x) => [x.isin, x.known]), [['IE00BFY0GT14', true]]);
+    assert.ok(pages.some((u) => /how-to\/msci-world-etfs/.test(u)), pages.join(' '));
+    // S&P 500 : toute la liste du catalogue.
     const sp = await (await fetch(`${base}/api/indices/sp500/tracking?lang=fr`)).json();
     assert.equal(sp.etfs.length, loadCatalog().indices.sp500.trackingEtfs.length);
   } finally {

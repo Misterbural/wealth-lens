@@ -45,6 +45,7 @@ import { loadSnapshot } from './reference.js';
 import { authConfigFromEnv, clientIp, openAuth, safeNextPath } from './auth.js';
 import { authorizationServerMetadata, openOAuthMcp, protectedResourceMetadata, publicOrigin } from './oauth-mcp.js';
 import { openUpdates, readPackageVersion } from './updates.js';
+import { openEtfInfo } from './etf-info.js';
 import { openTracking, sourceEtfIsins } from './tracking-difference.js';
 
 const MAX_BODY = 25 * 1024 * 1024;
@@ -792,6 +793,11 @@ export function createAppServer({
   fetchQuotes,
   fetchHistory,
   searchIsin,
+  // Écart de suivi : rendement total justETF, séries Yahoo brutes (EUR/USD, taux US), pages justETF.
+  // Avec un fetchHistory injecté (tests), ils ne vont jamais sur le réseau sauf s'ils sont fournis.
+  trackingTotalReturn,
+  trackingFetchRaw,
+  etfFetchText,
   rebalanceFetchRaw,
   pushSend,
   mailSend,
@@ -870,7 +876,11 @@ export function createAppServer({
     backtestDirs: [runtimeBacktestDir, defaultBacktestDir()],
     ...(fetchHistory && { fetchHistory }),
     ...(searchIsin && { searchIsin }),
+    ...((trackingTotalReturn || fetchHistory) && { fetchTotalReturn: trackingTotalReturn || (async () => []) }),
+    ...((trackingFetchRaw || fetchHistory) && { fetchRaw: trackingFetchRaw || (async () => []) }),
+    etfInfo: openEtfInfo({ store, ...((etfFetchText || fetchHistory) && { fetchText: etfFetchText || (async () => null) }) }),
     listed: async (key) => trackingDefaults(key, await (await getIndicesData()).customEntries()),
+    justetfList: async (key) => loadCatalog().indices[key]?.justetf || null,
   })));
   const getIndicesData = () => (indicesDataPromise ||= getStore().then((store) => openIndicesData(store, {
     getRebalances,
@@ -1317,7 +1327,7 @@ export function createAppServer({
         return send(res, 200, await (await getIndicesData()).compareIndices(url.searchParams.get('a'), url.searchParams.get('b')));
       }
       {
-        const mIdx = /^\/api\/indices\/([^/]+?)(?:\/(sync|history|tracking))?$/.exec(url.pathname);
+        const mIdx = /^\/api\/indices\/([^/]+?)(?:\/(sync|history|tracking|tracking-universe))?$/.exec(url.pathname);
         if (mIdx) {
           const idxKey = decodeURIComponent(mIdx[1]);
           const idxAct = mIdx[2] || null;
@@ -1328,17 +1338,20 @@ export function createAppServer({
           if (req.method === 'GET' && idxAct === 'history') {
             return send(res, 200, (await getIndicesData()).getFundHistoryDetail(idxKey, url.searchParams.get('date')));
           }
+          if (idxAct === 'tracking-universe' && req.method === 'GET') {
+            return send(res, 200, await (await getTracking()).universe(idxKey));
+          }
           if (idxAct === 'tracking') {
             const tracking = await getTracking();
             if (req.method === 'GET') {
               const lang = url.searchParams.get('lang') === 'en' ? 'en' : url.searchParams.get('lang') === 'fr' ? 'fr' : (await getStore()).language() || 'fr';
-              return send(res, 200, await tracking.report(idxKey, { person: url.searchParams.get('person') || (await getStore()).defaultPerson(), lang }));
+              const selected = url.searchParams.has('selected') ? url.searchParams.get('selected').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 20) : null;
+              return send(res, 200, await tracking.report(idxKey, { person: url.searchParams.get('person') || (await getStore()).defaultPerson(), lang, selected }));
             }
             if (req.method === 'POST') {
               const body = await readJson(req);
               if (body.op === 'add') return send(res, 200, await tracking.addEtf(idxKey, { isin: body.isin, leverage: body.leverage }));
-              if (body.op === 'remove') return send(res, 200, await tracking.removeEtf(idxKey, body.isin));
-              if (body.op === 'show') return send(res, 200, tracking.showEtf(idxKey, body.isin));
+              if (body.op === 'remove') return send(res, 200, tracking.removeEtf(idxKey, body.isin));
               throw new Error('Unknown tracking operation.');
             }
           }

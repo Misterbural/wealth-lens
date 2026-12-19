@@ -30,10 +30,16 @@
 #   type: report  Active fund reconstructed from monthly manager reports (YAML files in `dir`).
 #                 Always flagged as an estimate.
 #
-# tracking_etfs: ETFs listed by default in the index's tracking-difference card (Settings > Index
-#   data): ISIN, display name, leverage for a daily leveraged ETF. Prices come from Yahoo Finance,
-#   so an iShares ETF is fine here (the server ban above only concerns holdings files). Prefer
-#   accumulating share classes: Yahoo's adjusted prices often miss European dividends.
+# tracking_etfs: ETFs offered in the index's tracking-difference card (Settings > Index data), checked on
+#   justETF: ISIN, name, PEA eligibility, Yahoo symbol of a euro listing with clean daily closes, leverage
+#   (and the currency the leveraged index is computed in, when known: the Amundi MSCI World 2x is
+#   leveraged in dollars, the MSCI USA 2x in euros), TER only for a fund justETF does not list yet.
+#   The card shows the 3 largest PEA-eligible and the 3 largest others by assets (read live on justETF,
+#   never stored here: market data), the leveraged ones, your own lines and the ETFs you add.
+#   Prices come from Yahoo Finance, so an iShares ETF is fine here (the server ban above only
+#   concerns holdings files).
+# justetf: justETF page listing every ETF of the index (https://www.justetf.com/fr/how-to/<page>.html),
+#   offered when you add an ETF.
 #
 # watch_rebalances: true marks the default index watched on initial setup (MSCI World).
 
@@ -42,14 +48,17 @@ indices:
     label: MSCI World
     etfs: Xtrackers MSCI World (XDWD), SPDR MSCI World (SPPW), iShares Core MSCI World (SWDA / IWDA), Amundi MSCI World (CW8)
     watch_rebalances: true
+    justetf: msci-world-etfs
     tracking_etfs:
-      - { isin: IE00B4L5Y983, name: "iShares Core MSCI World (SWDA / IWDA)" }
-      - { isin: LU1781541179, name: "Amundi Core MSCI World (MWRD)" }
-      - { isin: LU1681043599, name: "Amundi MSCI World (CW8)" }
-      - { isin: FR0011869353, name: "Amundi PEA Monde MSCI World (EWLD)" }
-      - { isin: IE00BJ0KDQ92, name: "Xtrackers MSCI World 1C (XDWD)" }
-      - { isin: IE00BFY0GT14, name: "SPDR MSCI World (SPPW)" }
-      - { isin: IE00B60SX394, name: "Invesco MSCI World (MXWO, synthetic)" }
+      - { isin: LU1681043599, name: "Amundi MSCI World Swap EUR Acc (CW8)", pea: true, yahoo: "CW8.PA" }
+      - { isin: IE0002XZSHO1, name: "iShares MSCI World Swap PEA (WPEA)", pea: true, yahoo: "WPEA.PA" }
+      - { isin: FR001400U5Q4, name: "Amundi PEA Monde MSCI World (DCAM)", pea: true, yahoo: "DCAM.PA" }
+      - { isin: LU2655993207, name: "Amundi MSCI World Swap EUR Dist (EWLD)", pea: true, yahoo: "EWLD.PA" }
+      - { isin: IE00B4L5Y983, name: "iShares Core MSCI World (IWDA / EUNL)", pea: false, yahoo: "EUNL.DE" }
+      - { isin: IE00BJ0KDQ92, name: "Xtrackers MSCI World 1C (XDWD)", pea: false, yahoo: "XDWD.DE" }
+      - { isin: IE00BFY0GT14, name: "SPDR MSCI World (SPPW / SWRD)", pea: false, yahoo: "SPPW.DE" }
+      - { isin: IE000BI8OT95, name: "Amundi Core MSCI World (MWRD)", pea: false, yahoo: "MWRD.PA" }
+      - { isin: FR0014010HV4, name: "Amundi MSCI World (2x) Leveraged (LWLD)", pea: true, yahoo: "LVWC.DE", leverage: 2, leverage_base: USD }
     sources:
       - type: http
         exact: false
@@ -67,11 +76,14 @@ indices:
   msci_acwi:
     label: MSCI ACWI
     etfs: SPDR MSCI ACWI (SPYY), iShares MSCI ACWI (SSAC / ACWI), Amundi MSCI All Country World
+    justetf: msci-acwi-etfs
     tracking_etfs:
-      - { isin: IE00B6R52259, name: "iShares MSCI ACWI (SSAC)" }
-      - { isin: IE00B44Z5B48, name: "SPDR MSCI ACWI (SPYY)" }
-      - { isin: LU1829220216, name: "Amundi MSCI All Country World (ACWI)" }
-      - { isin: FR0014017NX3, name: "Amundi PEA Global ACWI" }
+      - { isin: IE000EJRTMF9, name: "iShares MSCI ACWI Swap PEA (APEA)", pea: true, yahoo: "APEA.PA", ter: 0.15 }
+      - { isin: FR0014017NX3, name: "Amundi PEA Global MSCI ACWI (GPEA)", pea: true, yahoo: "GPEA.PA" }
+      - { isin: IE00B6R52259, name: "iShares MSCI ACWI (SSAC / IUSQ)", pea: false, yahoo: "IUSQ.DE" }
+      - { isin: IE00B44Z5B48, name: "SPDR MSCI ACWI (SPYY / ACWE)", pea: false, yahoo: "SPYY.DE" }
+      - { isin: IE00BYM11H29, name: "UBS MSCI ACWI SF (ACWIA)", pea: false, yahoo: "ACWIA.SW" }
+      - { isin: LU1829220216, name: "Amundi MSCI ACWI Swap EUR (ACWI)", pea: false, yahoo: "ACWI.PA" }
     sources:
       - type: http
         exact: false
@@ -84,12 +96,14 @@ indices:
   msci_em:
     label: MSCI Emerging Markets
     etfs: SPDR MSCI EM (SPYM), Xtrackers MSCI EM (XMME), iShares MSCI EM (EEM / IEMA), Amundi PEA Emerging Markets
+    justetf: msci-emerging-markets-etfs
     tracking_etfs:
-      - { isin: IE00B4L5YC18, name: "iShares MSCI EM Acc (IEMA)" }
-      - { isin: IE00BTJRMP35, name: "Xtrackers MSCI Emerging Markets 1C (XMME)" }
-      - { isin: IE00B469F816, name: "SPDR MSCI Emerging Markets (SPYM)" }
-      - { isin: LU1681045370, name: "Amundi MSCI Emerging Markets (AEEM)" }
-      - { isin: FR0013412020, name: "Amundi PEA Emergents MSCI EM (PAEEM)" }
+      - { isin: IE000K49GS28, name: "iShares MSCI EM Swap PEA (MPEA)", pea: true, yahoo: "MPEA.PA", ter: 0.15 }
+      - { isin: FR0013412020, name: "Amundi PEA Emergents ESG Transition (PAEEM)", pea: true, yahoo: "PAEEM.PA" }
+      - { isin: IE00BTJRMP35, name: "Xtrackers MSCI Emerging Markets 1C (XMME)", pea: false, yahoo: "XMME.DE" }
+      - { isin: IE00B4L5YC18, name: "iShares MSCI EM Acc (IEMA / EUNM)", pea: false, yahoo: "EUNM.DE" }
+      - { isin: LU0950674175, name: "UBS Core MSCI EM (EMMUSC)", pea: false, yahoo: "EMMUSC.SW" }
+      - { isin: LU1681045370, name: "Amundi MSCI EM Swap EUR (AEEM)", pea: false, yahoo: "AEEM.PA" }
     sources:
       - type: http
         exact: false
@@ -109,8 +123,8 @@ indices:
     rebalance_tracking: changes   # smart beta: alert on significant changes (default for indices: significant entries only)
     etfs: Xtrackers MSCI World Momentum (XDEM), iShares MSCI World Momentum Factor (IWMO)
     tracking_etfs:
-      - { isin: IE00BP3QZ825, name: "iShares MSCI World Momentum Factor (IWMO)" }
-      - { isin: IE00BL25JP72, name: "Xtrackers MSCI World Momentum 1C (XDEM)" }
+      - { isin: IE00BP3QZ825, name: "iShares MSCI World Momentum Factor (IWMO / IS3R)", pea: false, yahoo: "IS3R.DE" }
+      - { isin: IE00BL25JP72, name: "Xtrackers MSCI World Momentum 1C (XDEM)", pea: false, yahoo: "XDEM.DE" }
     sources:
       - type: http
         exact: false
@@ -123,10 +137,13 @@ indices:
   msci_usa:
     label: MSCI USA
     etfs: Xtrackers MSCI USA (XD9U), iShares MSCI USA UCITS (CSUS / CU1), Amundi MSCI USA Daily 2x (CL2)
+    justetf: msci-usa-etfs
     tracking_etfs:
-      - { isin: IE00B52SFT06, name: "iShares MSCI USA Acc (CSUS)" }
-      - { isin: IE00BJ0KDR00, name: "Xtrackers MSCI USA 1C (XD9U)" }
-      - { isin: FR0010755611, name: "Amundi MSCI USA Daily 2x Leveraged (CL2)", leverage: 2 }
+      - { isin: FR0010755611, name: "Amundi MSCI USA Daily (2x) Leveraged (CL2)", pea: true, yahoo: "CL2.PA", leverage: 2, leverage_base: EUR }
+      - { isin: IE00BJ0KDR00, name: "Xtrackers MSCI USA 1C (XD9U)", pea: false, yahoo: "XD9U.DE" }
+      - { isin: IE0002W8NB38, name: "iShares MSCI USA Swap (MUSA)", pea: false, yahoo: "MUSA.PA" }
+      - { isin: IE00B60SX170, name: "Invesco MSCI USA (SC0H)", pea: false, yahoo: "SC0H.DE" }
+      - { isin: IE00B52SFT06, name: "iShares MSCI USA Acc (CSUS / SXR4)", pea: false, yahoo: "SXR4.DE" }
     sources:
       - type: http
         exact: false
@@ -139,14 +156,15 @@ indices:
   sp500:
     label: S&P 500
     etfs: SPDR S&P 500 (SPY5 / SPY), iShares Core S&P 500 (CSPX / IVV), Amundi PEA S&P 500
+    justetf: sp-500-etfs
     tracking_etfs:
-      - { isin: IE00B5BMR087, name: "iShares Core S&P 500 (CSPX)" }
-      - { isin: IE00BFMXXD54, name: "Vanguard S&P 500 Acc (VUAA)" }
-      - { isin: IE00B6YX5C33, name: "SPDR S&P 500 (SPY5)" }
-      - { isin: IE00B3YCGJ38, name: "Invesco S&P 500 (SPXS, synthetic)" }
-      - { isin: LU1135865084, name: "Amundi S&P 500 (500)" }
-      - { isin: FR0011871128, name: "Amundi PEA S&P 500 (PE500)" }
-      - { isin: FR0011550185, name: "BNP Paribas Easy S&P 500 (ESE)" }
+      - { isin: FR0011550185, name: "BNP Paribas Easy S&P 500 EUR (ESE)", pea: true, yahoo: "ESE.PA" }
+      - { isin: FR0011871128, name: "Amundi PEA S&P 500 (PSP5)", pea: true, yahoo: "PSP5.PA" }
+      - { isin: IE000DQLYVB9, name: "iShares S&P 500 Swap PEA (SPEA)", pea: true, yahoo: "SPEA.PA" }
+      - { isin: IE00B5BMR087, name: "iShares Core S&P 500 (CSPX / SXR8)", pea: false, yahoo: "SXR8.DE" }
+      - { isin: IE00B3YCGJ38, name: "Invesco S&P 500 (SPXS / P500)", pea: false, yahoo: "P500.DE" }
+      - { isin: IE00BFMXXD54, name: "Vanguard S&P 500 Acc (VUAA)", pea: false, yahoo: "VUAA.DE" }
+      - { isin: IE00B3XXRP09, name: "Vanguard S&P 500 Dist (VUSA)", pea: false, yahoo: "VUSA.DE" }
     sources:
       - type: http
         label: SPDR S&P 500 UCITS ETF (SPY5, daily holdings)
@@ -158,13 +176,16 @@ indices:
   nasdaq100:
     label: Nasdaq-100
     etfs: Xtrackers Nasdaq 100 (XNAS), Invesco QQQ / EQQQ, iShares Nasdaq 100 (CNDX), Amundi PEA Nasdaq-100
+    justetf: nasdaq-100-etfs
     tracking_etfs:
-      - { isin: IE00B53SZB19, name: "iShares Nasdaq 100 (CNDX)" }
-      - { isin: IE00BFZXGZ54, name: "Invesco EQQQ Nasdaq-100 Acc (EQAC)" }
-      - { isin: IE00BMFKG444, name: "Xtrackers Nasdaq 100 1C (XNAS)" }
-      - { isin: LU1681038243, name: "Amundi Nasdaq-100 (ANX)" }
-      - { isin: FR0011871110, name: "Amundi PEA Nasdaq-100 (PUST)" }
-      - { isin: FR0010342592, name: "Amundi Nasdaq-100 Daily 2x Leveraged (LQQ)", leverage: 2 }
+      - { isin: FR0011871110, name: "Amundi PEA Nasdaq-100 (PUST)", pea: true, yahoo: "PUST.PA" }
+      - { isin: IE0007W9DKR4, name: "iShares Nasdaq 100 Swap PEA (NPEA)", pea: true, yahoo: "NPEA.PA", ter: 0.2 }
+      - { isin: FR001400ZGR7, name: "Amundi PEA Nasdaq-100 S (PNAS)", pea: true, yahoo: "PNAS.PA" }
+      - { isin: IE00B53SZB19, name: "iShares Nasdaq 100 (CNDX / SXRV)", pea: false, yahoo: "SXRV.DE" }
+      - { isin: IE0032077012, name: "Invesco EQQQ Nasdaq-100 (EQQQ)", pea: false, yahoo: "EQQQ.DE" }
+      - { isin: LU1829221024, name: "Amundi Core Nasdaq-100 Swap (UST)", pea: false, yahoo: "UST.PA" }
+      - { isin: IE00BFZXGZ54, name: "Invesco EQQQ Nasdaq-100 Acc (EQQB)", pea: false, yahoo: "EQQB.DE" }
+      - { isin: FR0010342592, name: "Amundi Nasdaq-100 Daily (2x) Leveraged (LQQ)", pea: true, yahoo: "LQQ.PA", leverage: 2 }
     sources:
       - type: http
         label: Xtrackers Nasdaq 100 UCITS ETF 1C (XNAS, daily holdings)
@@ -173,10 +194,13 @@ indices:
   euro_stoxx_50:
     label: EURO STOXX 50
     etfs: Xtrackers EURO STOXX 50 (XESC), iShares Core EURO STOXX 50 (EUE / CSX5), Amundi EURO STOXX 50
+    justetf: euro-stoxx-50-etfs
     tracking_etfs:
-      - { isin: IE00B53L3W79, name: "iShares Core EURO STOXX 50 Acc (CSX5)" }
-      - { isin: LU0380865021, name: "Xtrackers EURO STOXX 50 1C (XESC)" }
-      - { isin: FR0007054358, name: "Amundi EURO STOXX 50 II (MSE)" }
+      - { isin: IE00B53L3W79, name: "iShares Core EURO STOXX 50 Acc (CSX5 / SXRT)", pea: true, yahoo: "SXRT.DE" }
+      - { isin: LU0380865021, name: "Xtrackers EURO STOXX 50 1C (XESC)", pea: true, yahoo: "XESC.DE" }
+      - { isin: FR0007054358, name: "Amundi EURO STOXX 50 II Acc (MSE)", pea: true, yahoo: "MSE.PA" }
+      - { isin: LU1681047236, name: "Amundi Core EURO STOXX 50 Acc (C50)", pea: true, yahoo: "C50.PA" }
+      - { isin: IE00B60SWX25, name: "Invesco EURO STOXX 50 (SC0D)", pea: false, yahoo: "SC0D.DE" }
     sources:
       - type: http
         label: Xtrackers EURO STOXX 50 UCITS ETF 1C (XESC, daily holdings)
@@ -195,10 +219,13 @@ indices:
   stoxx_europe_600:
     label: STOXX Europe 600
     etfs: Xtrackers STOXX Europe 600 (XSX6), iShares STOXX Europe 600 (EXSA), Amundi STOXX Europe 600
+    justetf: stoxx-europe-600-etfs
     tracking_etfs:
-      - { isin: LU0908500753, name: "Amundi Core STOXX Europe 600 (MEUD)" }
-      - { isin: LU0328475792, name: "Xtrackers STOXX Europe 600 1C (XSX6)" }
-      - { isin: DE0002635307, name: "iShares STOXX Europe 600 (EXSA)" }
+      - { isin: FR0011550193, name: "BNP Paribas Easy STOXX Europe 600 (ETZ)", pea: true, yahoo: "ETZ.PA" }
+      - { isin: FR0011550672, name: "BNP Paribas Easy STOXX Europe 600 Dist (ETZD)", pea: true, yahoo: "ETZD.PA" }
+      - { isin: LU0908500753, name: "Amundi Core STOXX Europe 600 (MEUD)", pea: false, yahoo: "MEUD.PA" }
+      - { isin: DE0002635307, name: "iShares STOXX Europe 600 (EXSA)", pea: false, yahoo: "EXSA.DE" }
+      - { isin: LU0328475792, name: "Xtrackers STOXX Europe 600 1C (XSX6)", pea: false, yahoo: "XSX6.DE" }
     sources:
       - type: http
         label: Xtrackers STOXX Europe 600 UCITS ETF 1C (XSX6, daily holdings)
@@ -218,7 +245,7 @@ indices:
     label: FTSE Global All Cap
     etfs: Vanguard FTSE Global All-Cap UCITS ETF (VGLA), Vanguard Total World Stock ETF (VT)
     tracking_etfs:
-      - { isin: US9220427424, name: "Vanguard Total World Stock ETF (VT, USD)" }
+      - { isin: US9220427424, name: "Vanguard Total World Stock ETF (VT, USD)", pea: false, yahoo: "VT", ter: 0.06 }
     sources:
       - type: http
         exact: false

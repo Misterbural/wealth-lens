@@ -6,7 +6,7 @@ import { askConfirm } from '/confirm-dialog.js';
 import { bindIsharesWarning, isharesWarningHtml } from '/etf-source-warning.js';
 import { labelCountry, labelSector, locale, t, tr } from '/i18n-client.js';
 import { drawLensDonuts, lensDonutsHtml, revealLensCard, updateLensCompanyCard } from '/lens-donut.js';
-import { backtestTd as rowBacktestTd, drawTrackingChart, loadTracking, tdKey, trackingHtml } from '/tracking-ui.js';
+import { bindTracking, drawTrackingChart, loadTracking, trackingHtml } from '/tracking-ui.js';
 
 const UNKNOWN = 'Non renseigné';
 const DONUT_GROUP = 'idx-detail';
@@ -56,7 +56,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     addDraft: { key: '', label: '', url: '', code: '', etfs: '' },
     removeBusy: false,
     tdPickOpen: false,
-    td: { key: null, data: null, loading: false, error: '', busy: false, message: '', chart: null, scroll: false, top: false },
+    td: { key: null, data: null, loading: false, error: '', busy: false, message: '', chart: null, scroll: false, top: false, selected: null, picker: null },
   };
 
   const nf = (v, d = 2) => Number(v || 0).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -644,18 +644,21 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
   // Ouverte depuis « Comparer des ETF » ou « Mesurer l'écart » : la carte vient juste sous l'en-tête.
   const tdCardOrder = (comp, bottom) => (local.td.top ? `<div class="card" id="idx-td-card"></div>${comp}${bottom}` : `${comp}<div class="card" id="idx-td-card"></div>${bottom}`);
 
+  // Un seul chargement à la fois : une coche rapide après une autre ne garde que la dernière réponse.
+  let tdSeq = 0;
   async function loadTd(k, { keep = false } = {}) {
-    if (!keep || local.td.key !== k) local.td = { ...local.td, key: k, data: keep ? local.td.data : null, error: '', message: keep ? local.td.message : '' };
+    if (!keep || local.td.key !== k) local.td = { ...local.td, key: k, data: keep ? local.td.data : null, error: '', message: keep ? local.td.message : '', selected: keep ? local.td.selected : null, picker: keep ? local.td.picker : null };
     local.td.loading = true;
+    const seq = ++tdSeq;
     renderTd();
     try {
-      const data = await loadTracking(api, k, person());
-      if (local.td.key !== k) return;
+      const data = await loadTracking(api, k, person(), local.td.selected);
+      if (local.td.key !== k || seq !== tdSeq) return;
       local.td.data = data;
     } catch (e) {
-      if (local.td.key === k) local.td.error = e.message;
+      if (local.td.key === k && seq === tdSeq) local.td.error = e.message;
     } finally {
-      if (local.td.key === k) {
+      if (local.td.key === k && seq === tdSeq) {
         local.td.loading = false;
         renderTd();
       }
@@ -667,65 +670,14 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     if (!box || local.td.key !== local.activeKey) return;
     try { local.td.chart?.destroy(); } catch {}
     local.td.chart = null;
-    const { data, loading, error, busy, message } = local.td;
-    box.innerHTML = trackingHtml(data, { loading, error, busy, message, usedTd: backtestTd() || {}, canUse: !!useInBacktest });
-    local.td.chart = drawTrackingChart(box.querySelector('#td-chart'), data || { etfs: [] });
+    const { data, loading, error, busy, message, picker } = local.td;
+    box.innerHTML = trackingHtml(data, { loading, error, busy, message, picker, usedTd: backtestTd() || {}, canUse: !!useInBacktest });
+    local.td.chart = drawTrackingChart(box.querySelector('#td-chart'), data);
     if (local.td.scroll && data) {
       local.td.scroll = false;
       box.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     }
-    box.querySelector('[data-td-add]')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const f = e.currentTarget;
-      const isin = f.elements['td-isin'].value.trim().toUpperCase();
-      const k = local.td.key;
-      local.td.busy = true;
-      local.td.error = '';
-      renderTd();
-      try {
-        await api(`/api/indices/${encodeURIComponent(k)}/tracking`, { op: 'add', isin, leverage: Number(f.elements['td-lev'].value) || 1 });
-        local.td.busy = false;
-        await loadTd(k, { keep: true });
-      } catch (err) {
-        local.td.busy = false;
-        local.td.error = err.message;
-        renderTd();
-      }
-    });
-    for (const b of box.querySelectorAll('[data-td-remove]')) {
-      b.addEventListener('click', async () => {
-        const k = local.td.key;
-        try {
-          await api(`/api/indices/${encodeURIComponent(k)}/tracking`, { op: 'remove', isin: b.dataset.tdRemove });
-          await loadTd(k, { keep: true });
-        } catch (err) {
-          local.td.error = err.message;
-          renderTd();
-        }
-      });
-    }
-    for (const b of box.querySelectorAll('[data-td-show]')) {
-      b.addEventListener('click', async () => {
-        const k = local.td.key;
-        try {
-          await api(`/api/indices/${encodeURIComponent(k)}/tracking`, { op: 'show', isin: b.dataset.tdShow });
-          await loadTd(k, { keep: true });
-        } catch (err) {
-          local.td.error = err.message;
-          renderTd();
-        }
-      });
-    }
-    for (const b of box.querySelectorAll('[data-td-use]')) {
-      b.addEventListener('click', () => {
-        const row = local.td.data?.etfs.find((x) => x.id === b.dataset.tdUse);
-        const td = rowBacktestTd(row);
-        if (!row || td === null || !useInBacktest) return;
-        useInBacktest(tdKey(local.td.key, row.leverage), td);
-        local.td.message = tr(`The backtest now uses ${td.toLocaleString(locale())} %/yr for ${local.td.data.benchmark.label} ×${row.leverage} (strategy “My target”).`, `Le backtest utilise maintenant ${td.toLocaleString(locale())} %/an pour ${local.td.data.benchmark.label} ×${row.leverage} (stratégie « Ma cible »).`);
-        renderTd();
-      });
-    }
+    bindTracking(box, { api, st: local.td, render: renderTd, reload: () => loadTd(local.td.key, { keep: true }), useInBacktest });
   }
 
   function renderDetail() {
