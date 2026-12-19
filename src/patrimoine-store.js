@@ -12,6 +12,7 @@ import path from 'node:path';
 
 import { normalizeAssetClass, normalizeMovementType, SUPPORTED_LANGS } from './i18n.js';
 import { ASSET_CLASSES, RENTE_DEFAULTS, currentMonth, parisDate, EURO_FUND_RE, isMonth, normalizeScope, positionValue, totals } from './patrimoine-model.js';
+import { TODO_KINDS, TODO_REPEATS } from './patrimoine-todos.js';
 import { ACCOUNT_KINDS, FEE_PERIODS, managementFees, MOVEMENT_TYPES, positionKey, PRICE_CHANGE_SOURCE } from './patrimoine-ledger.js';
 
 /**
@@ -56,7 +57,7 @@ export const DEFAULT_SETTINGS = {
     ...RENTE_DEFAULTS, gainShare: null, scpiTax: 20, avAllowance: 4600,
   },
   contribution: { envelope: '', mode: 'split' },
-  alerts: { enabled: true, rules: true, drift: 5, dayDrop: 3, drawdown: 10, drawdownDays: 30, lineDrop: 8, staleDays: 5, closeSummary: false },
+  alerts: { enabled: true, rules: true, drift: 5, dayDrop: 3, drawdown: 10, drawdownDays: 30, lineDrop: 8, staleDays: 5, closeSummary: false, tasks: true },
   budget: { cycleStartDay: 1, salaryCarryoverDay: 25, alertPriceChange: true, alertNewRecurring: true },
   profile: {
     birthDate: null,
@@ -139,6 +140,8 @@ const MIGRATIONS = [
   ['positions', 'pending', 'INTEGER'],
   ['positions', 'as_savings', 'INTEGER'],
   ['prices', 'buy', 'REAL'],
+  ['todos', 'repeat', 'TEXT'],
+  ['todos', 'kind', 'TEXT'],
 ];
 const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
@@ -276,7 +279,11 @@ function cleanPoint(p) {
 function cleanTodo(t) {
   const text = str(t.text, 1000);
   if (!text) throw new Error('Task cannot be empty.');
-  return { text, amount: optNum(t.amount), due: str(t.due, 10), done: t.done ? 1 : 0, doneAt: str(t.doneAt, 30), createdAt: str(t.createdAt, 30) || new Date().toISOString() };
+  const due = str(t.due, 10);
+  const repeat = TODO_REPEATS.includes(t.repeat) ? t.repeat : null;
+  if (repeat && !DATE_RE.test(due || '')) throw new Error(`Task "${text}": a yearly task needs a due date.`);
+  const kind = TODO_KINDS.includes(t.kind) ? t.kind : null;
+  return { text, amount: optNum(t.amount), due, repeat, kind, done: t.done ? 1 : 0, doneAt: str(t.doneAt, 30), createdAt: str(t.createdAt, 30) || new Date().toISOString() };
 }
 function cleanNote(n) {
   const title = str(n.title, 200);
@@ -475,7 +482,7 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
       })),
       points: db.prepare('SELECT date, total, invested, source FROM points WHERE person = ? ORDER BY date').all(id).map((r) => ({ ...r })),
       todos: db.prepare('SELECT * FROM todos WHERE person = ? ORDER BY sort, id').all(id).map((r) => ({
-        id: r.id, text: r.text, amount: r.amount, due: r.due, done: !!r.done, doneAt: r.done_at, createdAt: r.created_at,
+        id: r.id, text: r.text, amount: r.amount, due: r.due, repeat: r.repeat || null, kind: r.kind || null, done: !!r.done, doneAt: r.done_at, createdAt: r.created_at,
       })),
       notes: db.prepare('SELECT * FROM notes WHERE person = ? ORDER BY sort, id').all(id).map((r) => ({ id: r.id, title: r.title, body: r.body })),
       movements: db.prepare('SELECT * FROM movements WHERE person = ? ORDER BY date, id').all(id).map((r) => ({
@@ -557,8 +564,8 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
     todos(id, items) {
       const rows = list(items, 'Tasks').map(cleanTodo);
       db.prepare('DELETE FROM todos WHERE person = ?').run(id);
-      const ins = db.prepare('INSERT INTO todos (person, sort, text, amount, due, done, done_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-      rows.forEach((t, i) => ins.run(id, i, t.text, t.amount, t.due, t.done, t.doneAt, t.createdAt));
+      const ins = db.prepare('INSERT INTO todos (person, sort, text, amount, due, repeat, kind, done, done_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      rows.forEach((t, i) => ins.run(id, i, t.text, t.amount, t.due, t.repeat, t.kind, t.done, t.doneAt, t.createdAt));
     },
     notes(id, items) {
       const rows = list(items, 'Notes').map(cleanNote);

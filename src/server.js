@@ -119,6 +119,7 @@ const STATIC = {
   '/countries.js': ['src/countries.js', 'text/javascript; charset=utf-8'],
   '/app.webmanifest': ['public/app.webmanifest', 'application/manifest+json'],
   '/patrimoine-goals.js': ['src/patrimoine-goals.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-todos.js': ['src/patrimoine-todos.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-indicators.js': ['src/patrimoine-indicators.js', 'text/javascript; charset=utf-8'],
   '/brand-logos.js': ['src/brand-logos.js', 'text/javascript; charset=utf-8'],
   '/merchant-logos.js': ['src/merchant-logos.js', 'text/javascript; charset=utf-8'],

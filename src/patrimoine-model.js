@@ -1,11 +1,13 @@
 // Calculs du suivi de patrimoine : allocation, courbe attendue, projection,
 // bilan annuel, conseils et simulation de rente.
 //
-// Module pur (aucune dépendance) : utilisé par le serveur, par les tests et par
+// Module pur (seule dépendance : patrimoine-todos.js, pur aussi) : utilisé par le serveur, par les tests et par
 // la page /patrimoine (servi tel quel à /patrimoine-model.js).
 //
 // Les mois sont des chaînes « AAAA-MM ». Les taux sont saisis en pourcentage
 // (7.5 pour 7,5 %).
+
+import { activeTodos } from './patrimoine-todos.js';
 
 export const ASSET_CLASSES = ['Actions', 'Obligations', 'SCPI', 'Immobilier', 'Crypto', 'Fonds euros', 'Liquidités', 'Autre'];
 /** Classes sans cours ni quantité : seule la valeur se saisit (comptes, livrets, fonds euros). */
@@ -788,7 +790,7 @@ export function adviceFor({ positions, targets, history, todos, settings, today 
       }
     }
   }
-  const open = (todos || []).filter((t) => !t.done);
+  const open = activeTodos(todos, parisDate());
   if (open.length) {
     const s = open.length > 1 ? 's' : '';
     out.push({ level: 'info', title: ui(`${open.length} tâche${s} en cours`, `${open.length} open task${s}`), text: ui(`Prochaine : ${open[0].text}`, `Next: ${open[0].text}`) });
