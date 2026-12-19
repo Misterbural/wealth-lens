@@ -136,18 +136,18 @@ Every tool takes an optional `personne` argument (the profile ID; defaults to th
 - `get_movements` — Transaction ledger (buys, sells, contributions, dividends, fees…), newest first, with filters
 - `get_daily_change` — Today's (or last session's) move of listed holdings, per line and in total
 - `get_goals` — Savings goals with linked holdings, progress, required return, projection and verdict
-- `get_alerts_and_tasks` — Alerts from the last 30 days, to-do tasks, and saved notes
+- `get_alerts_and_tasks` — Alerts from the last 30 days (target bands, drops, bank sync, subscription price changes and new recurring payments, tasks due within a week), to-do tasks (one-off or yearly), and saved notes
 - `get_wealth_indicators` — Wealth pyramid, safety net (months covered), tax profile, savings rate, score out of 100 and observations
 - `get_bank_status` — Open Banking (Enable Banking / PSD2) connections, consent expiry, synced accounts and last reads
 
 **Budget**
 
-- `get_budget_summary` — Pay-cycle or yearly budget overview: income, spending, net savings, savings rate, envelopes, top categories, items to triage
-- `get_budget_cashflow` — Cashflow graph (Sankey): income, savings withdrawals, spending by category, savings contributions, remaining balance
+- `get_budget_summary` — Pay-cycle or yearly budget overview: income, spending, net savings, savings rate, money moved to savings accounts (`savedCash`) and to investments (`invested`), envelopes, top categories, items to triage
+- `get_budget_cashflow` — Cashflow graph (Sankey): income, savings withdrawals, spending by category, savings (`savedCash`) and investment (`invested`) contributions shown apart, remaining balance
 - `get_budget_transactions` — Filterable, paginated bank and manual transactions with category, categorization source, manual locks and subscription flag
 - `get_budget_merchants` — Transactions grouped by normalized merchant (count, total, current categories, rule coverage, raw label samples) to audit history and prepare rules
 - `get_budget_categories` — Budget categories (tree, leaf flag, color) and existing automatic rules
-- `get_budget_subscriptions` — Detected or confirmed subscriptions, normalized monthly cost, 30-day agenda, price increases
+- `get_budget_subscriptions` — Detected or confirmed subscriptions, normalized monthly cost, 30-day agenda, estimated next payday with the bills still due before it, price changes (rises and drops)
 - `get_budget_envelopes` — Progress of each budget envelope over the cycle or year
 
 **Calculations & simulations** (nothing is saved; what-if parameters are accepted)
