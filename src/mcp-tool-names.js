@@ -45,6 +45,7 @@ export const LEGACY_TOOL_NAMES = Object.freeze({
   mettre_a_jour_position: 'update_position',
   mettre_a_jour_profil: 'update_profile',
   enregistrer_releve_mensuel: 'record_monthly_statement',
+  programmer_changement_cible: 'plan_target_change',
   synchroniser_banques: 'sync_banks',
   rafraichir_cours: 'refresh_quotes',
 });

@@ -8,7 +8,7 @@
 import crypto from 'node:crypto';
 
 import { ledger, MOVEMENT_TYPES, positionKey } from './patrimoine-ledger.js';
-import { ASSET_CLASSES, isValueClass, parisDate } from './patrimoine-model.js';
+import { ASSET_CLASSES, isValueClass, parisDate, planEntryDate, targetsAt } from './patrimoine-model.js';
 import { toggleTodo } from './patrimoine-todos.js';
 import { normalizeCategoryName } from './budget-model.js';
 import { ToolError } from './patrimoine-mcp-calc.js';
@@ -314,6 +314,7 @@ const WRITE_TOOL_META = [
   { name: 'update_position', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
   { name: 'update_profile', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
   { name: 'record_monthly_statement', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
+  { name: 'plan_target_change', scope: 'portefeuille:write', bucket: 'write', idempotent: false },
   { name: 'sync_banks', scope: 'sync:trigger', bucket: 'bank_sync', idempotent: true },
   { name: 'refresh_quotes', scope: 'sync:trigger', bucket: 'quotes', idempotent: true },
 ];
@@ -542,6 +543,36 @@ export function writeToolDefinitions(people, allowedScopes) {
         portefeuille: { type: 'string', enum: ['invest', 'securite', 'projet'] },
         commentaire: { type: 'string' },
       }, ['enveloppe', 'support']),
+    },
+    {
+      name: 'plan_target_change',
+      scope: 'portefeuille:write',
+      title: 'Programmer un changement de cible',
+      description: 'Programme un changement de la cible d’allocation (onglet Allocation, « Cibles dans le temps ») : à une date, ou à un âge (calculé depuis la date de naissance du profil), les lignes données prennent une nouvelle part visée et une nouvelle fourchette. Le jour venu, la cible bascule toute seule et une alerte dit quoi acheter ou vendre ; d’ici là, la projection et le Monte Carlo en tiennent compte. Donner les lignes à changer avec leurs valeurs finales (une part libérée doit être reportée sur une autre ligne pour garder 100 %). Aucune suppression (à faire dans l’app). Utiliser dry_run=true pour voir la date et la cible obtenues.',
+      inputSchema: obj({
+        action: { type: 'string', enum: ['ajouter', 'modifier'] },
+        index: { type: 'integer', minimum: 0, description: 'Index 0-based du changement (requis si modifier), voir get_target_allocation › changementsProgrammes.' },
+        date: { type: 'string', description: 'Date d’effet AAAA-MM-JJ (ou bien age).' },
+        age: { type: 'number', description: 'Âge d’effet en années (ou bien date) ; demande la date de naissance du profil.' },
+        changements: {
+          type: 'array',
+          description: 'Lignes de la cible à changer, avec leurs nouvelles valeurs.',
+          items: {
+            type: 'object',
+            properties: {
+              niveau: { type: 'string', enum: ['class', 'pocket', 'bond'], description: 'class = classe d’actifs, pocket = poche actions, bond = poche obligations.' },
+              nom: { type: 'string', description: 'Nom exact de la ligne de la cible (voir get_target_allocation).' },
+              cible: { type: 'number', minimum: 0, maximum: 100, description: 'Nouvelle part visée (%).' },
+              min: { type: ['number', 'null'], minimum: 0, maximum: 100, description: 'Alerte sous (%), null = aucune.' },
+              max: { type: ['number', 'null'], minimum: 0, maximum: 100, description: 'Alerte au-dessus de (%), null = aucune.' },
+            },
+            required: ['niveau', 'nom', 'cible'],
+            additionalProperties: false,
+          },
+        },
+        note: { type: 'string', description: 'Note affichée avec le changement (facultatif).' },
+        dry_run: { type: 'boolean', default: false, description: 'Prévisualise sans écrire.' },
+      }, ['action']),
     },
     {
       name: 'update_profile',
@@ -1283,6 +1314,48 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       ok = true;
       summary = `position mise à jour (${pos.envelope} · ${pos.label})`;
       return { position: pos };
+    }
+
+    if (name === 'plan_target_change') {
+      const data = store.read(id);
+      const plan = structuredClone(data.targetPlan || []).map(({ id: _id, ...e }) => e);
+      let idx = plan.length;
+      if (args.action === 'modifier') {
+        idx = Number(args.index);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= plan.length) throw new ToolError(`Index de changement invalide : ${args.index}`);
+        if (plan[idx].appliedAt) throw new ToolError('Ce changement est déjà appliqué : modifier la cible directement dans l’app.');
+      } else if (args.action !== 'ajouter') throw new ToolError(`Action inconnue : ${args.action}`);
+      const base = plan[idx] || { date: null, age: null, note: null, changes: [], appliedAt: null };
+      const entry = { ...base };
+      if (args.date !== undefined || args.age !== undefined) {
+        entry.date = args.date ? String(args.date).trim() : null;
+        entry.age = entry.date ? null : args.age ?? null;
+      }
+      if (args.note !== undefined) entry.note = String(args.note).trim() || null;
+      if (args.changements !== undefined) {
+        if (!Array.isArray(args.changements) || !args.changements.length) throw new ToolError('Au moins une ligne à changer.');
+        entry.changes = args.changements.map((c) => {
+          const known = data.targets.find((t) => t.kind === c.niveau && t.name.toLowerCase() === String(c.nom || '').trim().toLowerCase());
+          if (!known) throw new ToolError(`Ligne de cible introuvable : ${c.niveau} « ${c.nom} » (voir get_target_allocation).`);
+          return { kind: known.kind, name: known.name, pct: c.cible, min: c.min ?? null, max: c.max ?? null };
+        });
+      }
+      plan[idx] = entry;
+      const when = planEntryDate(entry, data.settings);
+      if (!when) throw new ToolError(entry.age ? 'Date de naissance du profil manquante pour un changement à un âge (update_profile › birthDate).' : 'Date ou âge requis.');
+      if (when <= parisDate()) throw new ToolError(`Date d’effet passée ou du jour (${when}) : changer la cible directement dans l’app.`);
+      const after = targetsAt(data.targets, plan, data.settings, when);
+      const sums = Object.fromEntries(['class', 'pocket', 'bond'].map((k) => [k, after.filter((t) => t.kind === k).reduce((a, t) => a + Number(t.pct || 0), 0)]).filter(([, v]) => v > 0));
+      const preview = { index: idx, dateEffet: when, changement: entry, cibleApres: after.filter((t) => entry.changes.some((c) => c.kind === t.kind)).map((t) => ({ niveau: t.kind, nom: t.name, cible: t.pct, min: t.min, max: t.max })), sommeDesCibles: sums };
+      if (dryRun) {
+        ok = true;
+        summary = `[dry_run] changement de cible au ${when}`;
+        return { dryRun: true, ...preview };
+      }
+      store.write(id, 'targetPlan', plan, data.revisions?.targetPlan);
+      ok = true;
+      summary = `changement de cible programmé #${idx} au ${when}`;
+      return { dryRun: false, ...preview };
     }
 
     if (name === 'update_profile') {

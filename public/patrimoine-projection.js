@@ -167,7 +167,7 @@ function renderMonteCarlo() {
     if (token === mcRun) $('#mc-sub').textContent = tr('· computing…', '· calcul en cours…');
   }, 150);
   runMonteCarlo({
-    settings: { ...d.settings, monteCarlo: mc }, targets: d.targets, startMonth: TODAY, startCapital: start, endMonth: goal,
+    settings: { ...d.settings, monteCarlo: mc }, targets: d.targets, plan: d.targetPlan, startMonth: TODAY, startCapital: start, endMonth: goal,
     seed: state.mcSeed, threshold: needs.needed, thresholdGrowth: needs.inflation, equityHistory: equityHistory?.returns,
   }).then((raw) => {
     clearTimeout(busy);

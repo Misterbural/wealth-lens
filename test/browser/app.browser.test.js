@@ -37,7 +37,7 @@ const OPENERS = [
   'data-row', 'data-open', 'data-today', 'data-bg-tx', 'data-bg-newtx', 'data-bg-newenv', 'data-bg-newrec', 'data-bg-rec-open',
   'data-av-goal', 'data-av-newgoal', 'data-av-params', 'data-av-mcparams', 'data-todo-new', 'data-todo-edit',
   'data-note-new', 'data-note-edit', 'data-pe-row', 'data-pf-pos', 'data-pf-newmv', 'data-pf-cash', 'data-pf-mv', 'data-rg-open', 'data-rg-account',
-  'data-bt-strat', 'data-bt-params',
+  'data-bt-strat', 'data-bt-params', 'data-plan-open',
 ];
 const BY_VALUE = new Set(['data-open', 'data-rg-open']);
 
@@ -3019,5 +3019,68 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
   } finally {
     await new Promise((r) => tdServer.close(r));
     fs.rmSync(testDir, { recursive: true, force: true });
+  }
+});
+
+test('site & appli : cible dans le temps (programmer un changement à un âge, étiquette, panneau mobile)', async () => {
+  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: SHOTS ? 2 : 1, colorScheme: 'dark', locale: 'en-US', timezoneId: 'Europe/Paris' });
+  await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  await context.route('**/api/compute', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(demoCompute(route.request().postDataJSON())) }));
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`Erreur JavaScript : ${e.message}`));
+  page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+  const mobile = await openApp();
+  try {
+    await page.goto(`${base}/patrimoine`);
+    await page.waitForSelector('#hero-total', { state: 'visible' });
+    await page.click('#tabs [data-group="allocation"]');
+    await page.waitForSelector('#plan-card [data-plan-new]', { state: 'visible' });
+    await page.click('#plan-card [data-plan-new]');
+    await page.waitForSelector('.plan-editor');
+    await page.fill('[data-plan-field="age"]', '40');
+    assert.match(await page.locator('[data-plan-when]').innerText(), /September/);
+    const wx = (field) => page.locator(`[data-plan-line="pocket|World x2"][data-plan-field="${field}"]`);
+    await wx('pct').fill('10');
+    await wx('min').fill('7');
+    await wx('max').fill('13');
+    // Total à 95 % : signalé, puis 100 % une fois les 5 points reportés.
+    assert.match(await page.locator('[data-plan-sum="pocket"]').innerText(), /95/);
+    await page.locator('[data-plan-line="pocket|MSCI World"][data-plan-field="pct"]').fill('45');
+    assert.match(await page.locator('[data-plan-sum="pocket"]').innerText(), /100/);
+    await page.click('[data-plan-save]');
+    await page.waitForSelector('#plan-card .plan-item');
+    assert.match(await page.locator('#plan-card .plan-item').innerText(), /World x2.*15 → 10\s?%/s);
+    assert.match(await page.locator('#tab-allocation').innerText(), /→ 10\s?% · Sept? 2034/);
+    await page.waitForFunction(async (u) => (await (await fetch(u)).json()).targetPlan?.length === 1, `${base}/api/patrimoine/alice`);
+    const saved = await (await fetch(`${base}/api/patrimoine/alice`)).json();
+    assert.equal(saved.targetPlan[0].age, 40);
+    assert.deepEqual(saved.targetPlan[0].changes.find((c) => c.name === 'World x2'), { kind: 'pocket', name: 'World x2', pct: 10, min: 7, max: 13 });
+    // La cible actuelle ne change pas avant la date.
+    assert.equal(saved.targets.find((t) => t.name === 'World x2').pct, 15);
+    await page.click('.plan-chart-box summary');
+    await page.waitForSelector('.plan-canvas canvas');
+    await shot(page, 'site--target-plan');
+    assert.deepEqual(errors, []);
+
+    // Appli : étiquette sur la ligne, panneau avec la liste et le graphique, suppression en deux appuis.
+    const m = mobile.page;
+    await m.goto(`${base}/app#allocation`);
+    await m.waitForSelector('#main .screen');
+    await m.click('[data-kind="pocket"]');
+    await m.waitForSelector('.alloc-item .plan-tag');
+    assert.ok((await m.locator('.alloc-item .plan-tag').allInnerTexts()).some((t) => /→ 10\s?%/.test(t)));
+    await m.click('[data-plan-open]');
+    await m.waitForSelector('.sheet.open .plan-item');
+    await m.waitForSelector('.sheet canvas#m-plan-chart-pocket');
+    await shot(m, 'app--target-plan');
+    await m.click('.sheet [data-plan-del="0"]');
+    await m.click('.sheet [data-plan-del="0"]');
+    await m.waitForSelector('.sheet .plan-empty');
+    await m.waitForFunction(async (u) => (await (await fetch(u)).json()).targetPlan?.length === 0, `${base}/api/patrimoine/alice`);
+    assert.deepEqual(mobile.errors, []);
+  } finally {
+    await context.close();
+    await mobile.context.close();
   }
 });

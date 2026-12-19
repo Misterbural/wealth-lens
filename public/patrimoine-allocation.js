@@ -5,6 +5,8 @@ import { allocDonutHtml, drawAllocDonut } from '/lens-donut.js';
 import { labelBondSleeve, labelClass, locale, t, tr } from '/i18n-client.js';
 import { $, esc, euro, pct, signedEuro, state } from '/patrimoine-core.js';
 import { CLASS_COLOR, destroy } from '/patrimoine-charts.js';
+import { planTagText } from '/target-plan-ui.js';
+import { renderPlanCard } from '/patrimoine-target-plan.js';
 
 // ------------------------------------------------------------------ allocation
 
@@ -14,6 +16,12 @@ const ALLOC_SUB = { class: () => tr('Asset class · long-term portfolio', 'Class
 const allocLogo = (kind, name) => (kind === 'class' ? classLogo(name) : kind === 'bond' ? classLogo(name === 'Fonds euros' ? name : 'Obligations') : pocketLogo(name));
 const allocDisplayName = (kind, name) => (kind === 'class' ? labelClass(name) : kind === 'bond' ? labelBondSleeve(name) : name);
 const hasBonds = () => state.data.targets.some((x) => (x.kind === 'class' && x.name === 'Obligations' && Number(x.pct) > 0) || x.kind === 'bond') || allocation(state.data.positions, [], 'bond').base > 0;
+
+/** Prochain changement programmé de la ligne (Cible dans le temps) : « → 10 % · sept. 2034 ». */
+const planTag = (kind, name) => {
+  const txt = planTagText(state.data.targetPlan, state.data.settings, kind, name);
+  return txt ? `<small class="plan-tag" title="${esc(tr('Planned target change (Targets over time below)', 'Changement de cible programmé (Cible dans le temps, plus bas)'))}">${esc(txt)}</small>` : '';
+};
 
 function allocRows(kind) {
   const a = allocation(state.data.positions, state.data.targets, kind);
@@ -42,7 +50,7 @@ function allocRows(kind) {
         <div class="alloc-name"><span class="dot" style="background:${dot}" aria-hidden="true"></span>${logo}<span class="alloc-label">${esc(disp)}${breach ? `<span class="badge-breach">${r.max !== null && r.pct > r.max ? `&gt; ${pct(r.max, 0)}` : `&lt; ${pct(r.min, 0)}`}</span>` : ''}${r.comment ? `<small title="${esc(r.comment)}">${esc(r.comment)}</small>` : ''}</span></div>
         <div class="alloc-bar" title="${esc(tr('Actual', 'Actuel'))} ${pct(r.pct)}${r.targetPct !== null ? ` · ${tr('target', 'cible')} ${pct(r.targetPct)}` : ''}${r.min !== null || r.max !== null ? ` · ${tr('band', 'fourchette')} ${r.min ?? 0}–${r.max ?? 100}%` : ''}">${band}<div class="now ${breach ? 'breach' : near ? 'ok' : over ? 'over' : ''}" style="width:${scale(r.pct)}"></div>${r.targetPct !== null ? `<div class="tgt" style="left:${scale(r.targetPct)}"></div>` : ''}</div>
         <div class="alloc-num ${near && !breach ? 'pos' : ''}">${pct(r.pct)}<small>${euro(r.current)}</small></div>
-        <div class="alloc-num alloc-target">${r.targetPct === null ? '<span class="muted">—</span>' : pct(r.targetPct, r.targetPct % 1 ? 1 : 0)}</div>
+        <div class="alloc-num alloc-target">${r.targetPct === null ? '<span class="muted">—</span>' : pct(r.targetPct, r.targetPct % 1 ? 1 : 0)}${planTag(kind, r.name)}</div>
         <div class="alloc-num opt-col ${r.gap === null ? '' : near ? 'gap-ok' : r.gap >= 0 ? 'gap-under' : 'gap-over'}">${r.gap === null ? '—' : `${near ? '✓ ' : ''}${signedEuro(r.gap)}`}<small>${r.gapPts === null ? '' : `${r.gapPts > 0 ? '+' : ''}${r.gapPts.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} pt`}</small></div>
         <div class="opt-col bounds-ro">${r.min !== null || r.max !== null ? `${r.min ?? 0} – ${r.max ?? 100}%` : '<span class="muted">—</span>'}</div>
         <span class="row-chev" aria-hidden="true">›</span>
@@ -75,6 +83,7 @@ function renderAllocation() {
   const freeBond = BOND_SLEEVES.filter((c) => !usedBond.has(c));
   $('#bond-add').hidden = !freeBond.length;
   $('#bond-add').innerHTML = `<option value="">${esc(tr('+ Add to target…', '+ Ajouter à la cible…'))}</option>${freeBond.map((c) => `<option value="${esc(c)}">${esc(labelBondSleeve(c))}</option>`).join('')}`;
+  renderPlanCard();
   renderContribution();
 }
 

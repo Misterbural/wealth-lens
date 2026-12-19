@@ -25,6 +25,7 @@ import * as conseils from '/mobile-conseils.js';
 import * as reglages from '/mobile-reglages.js';
 import { allocDonutHtml, drawAllocDonut } from '/lens-donut.js';
 import { drawLens, lensHtml, prefetchLens } from '/mobile-lens.js';
+import { planCtaHtml, planTagHtml } from '/mobile-target-plan.js';
 import { createRouteController, evolutionReadoutItems, niceEvolutionYMax, safeLinearGradient } from '/mobile-route.js';
 
 // ------------------------------------------------------------------ 0-profile onboarding
@@ -747,7 +748,7 @@ function allocDonutCard(kind, a) {
           <button type="button" class="bd-go donut-go" data-row="${esc(r.name)}" aria-label="${esc(tr(`Edit target for ${disp}`, `Régler la cible de ${disp}`))}">›</button>
         </div>
         <div class="bar">${band}<div class="now ${breach ? 'breach' : near ? 'ok' : over ? 'over' : ''}" style="width:${scale(r.pct)}"></div>${r.targetPct !== null ? `<div class="tgt" style="left:${scale(r.targetPct)}"></div>` : ''}</div>
-        <div class="nums"><div>${esc(tr('Current', 'Actuel'))}<b>${pct(r.pct)}</b></div><div>${esc(tr('Target', 'Cible'))}<b>${targetVal}${bandRange ? `<span class="band-tag"> · ${bandRange}</span>` : ''}</b></div><div>${esc(tr('Amount', 'Montant'))}<b class="${near && !breach ? 'pos' : ''}">${euro(r.current)}</b></div></div>
+        <div class="nums"><div>${esc(tr('Current', 'Actuel'))}<b>${pct(r.pct)}</b></div><div>${esc(tr('Target', 'Cible'))}<b>${targetVal}${bandRange ? `<span class="band-tag"> · ${bandRange}</span>` : ''}${planTagHtml(kind, r.name)}</b></div><div>${esc(tr('Amount', 'Montant'))}<b class="${near && !breach ? 'pos' : ''}">${euro(r.current)}</b></div></div>
       </div>`,
     };
   });
@@ -771,6 +772,7 @@ function renderAllocation() {
     <div class="sum"><span>${esc(KIND_SUM[kind])} · ${euro(a.base)}</span><span>${esc(tr('Target', 'Cible'))} <b class="${ok ? '' : 'warn'}">${pct(a.targetSum, a.targetSum % 1 ? 1 : 0)}</b></span></div>
     ${a.rows.length ? allocDonutCard(kind, a) : `<div class="card empty">${esc(tr('No holdings yet.', 'Aucune ligne.'))}</div>`}
     <button type="button" class="cta" data-open="contrib"><div><b>${esc(tr('Allocate a contribution', 'Répartir un versement'))}</b><small>${euro(contribAmount())} · ${c.mode === 'single' ? esc(tr('all into most underweight', 'tout sur la plus en retard')) : esc(tr('split across underweight', 'réparti selon les retards'))}${c.envelope ? ` · ${esc(c.envelope)}` : ''}</small></div><span class="sp"></span><span aria-hidden="true" style="font-size:22px">›</span></button>
+    ${planCtaHtml()}
     <button type="button" class="btn block" data-open="add-target">${esc(kind === 'class' ? tr('+ Add asset class to target', '+ Ajouter une classe à la cible') : kind === 'bond' ? tr('+ Add bond sleeve to target', '+ Ajouter une durée à la cible') : tr('+ Add equity pocket to target', '+ Ajouter une poche à la cible'))}</button>
     ${kind === 'pocket' ? `<button type="button" class="cta bt-cta" data-alloc-backtest><div><b>${esc(tr('Backtest my target allocation', 'Tester ma cible sur l’historique'))}</b><small>${esc(tr('Replayed day by day on real markets since 1999', 'Rejouée jour par jour sur les marchés depuis 1999'))}</small></div><span class="sp"></span><span aria-hidden="true" style="font-size:22px">›</span></button>` : ''}
     <p class="note">${esc(tr('Tap a slice or row for details, or › to adjust its target and alert band.', 'Touchez une tranche ou une ligne pour lire le détail, ou › pour régler sa cible et sa fourchette d’alerte.'))} ${ok ? '' : esc(tr('Target total is not 100%.', 'La cible ne fait pas 100 % : à corriger.'))}</p>

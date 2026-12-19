@@ -1310,3 +1310,43 @@ button.subcal-row { cursor: pointer; }
 .m-td .td-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; }
 .m-td .td-kpi > b { font-size: 20px; }
 .m-td .td-add { margin-top: 10px; }
+
+/* Allocation › Cible dans le temps (changements de cible programmés) */
+.alloc-item .plan-tag, .plan-tag { display: block; margin-top: 2px; font-size: 11px; font-weight: 650; color: var(--accent); white-space: nowrap; }
+.plan-empty { margin-top: 12px; }
+.plan-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+.plan-item { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--surface-2); }
+.plan-item.applied { opacity: 0.7; }
+.plan-when { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 14px; }
+.plan-badge { font-size: 11px; color: var(--text-3); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; }
+.plan-lines { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.plan-note { margin-top: 6px; }
+.plan-actions { display: flex; gap: 8px; margin-top: 8px; }
+.plan-actions .btn { padding: 7px 12px; font-size: 13px; }
+.plan-canvas { position: relative; height: 210px; margin-top: 6px; }
+.plan-editor { display: grid; gap: 14px; margin-top: 12px; }
+.plan-when-row { display: grid; gap: 10px; }
+.plan-editor .segmented { display: flex; background: var(--surface-2); border-radius: 10px; padding: 3px; }
+.plan-editor .segmented label { flex: 1; text-align: center; padding: 7px 4px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.plan-editor .segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.plan-editor .segmented label:has(input:checked) { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.plan-field { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text-2); }
+.plan-field input { padding: 9px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.plan-field input[type="number"] { width: 84px; }
+.plan-note-field { display: grid; gap: 6px; }
+.plan-note-field input { width: 100%; }
+.plan-kind-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.plan-kind-head h4 { margin: 0; font-size: 15px; }
+.target-sum { font-size: 12.5px; font-weight: 650; }
+.target-sum.ok { color: var(--ok); }
+.target-sum.warn { color: var(--warn); }
+.plan-grid { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 62px); gap: 6px; align-items: center; margin-top: 8px; }
+.plan-gh { font-size: 11px; color: var(--text-3); line-height: 1.2; }
+.plan-line { font-size: 13.5px; min-width: 0; overflow-wrap: anywhere; }
+.plan-line small { display: block; color: var(--text-3); font-size: 11px; }
+.plan-line.changed { color: var(--accent); font-weight: 650; }
+.plan-grid .pct-input { display: flex; align-items: center; gap: 2px; }
+.plan-grid .pct-input input { width: 100%; min-width: 0; padding: 8px 4px; text-align: right; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); font-size: 14px; }
+.plan-grid .pct-input span { font-size: 11px; color: var(--text-3); }
+.plan-editor-actions { display: flex; gap: 8px; }
+.plan-editor-actions .btn { flex: 1; }

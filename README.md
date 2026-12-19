@@ -33,7 +33,7 @@ Track your total net worth over time **against your theoretical expected curve**
 </table>
 
 ### 2. Allocation Tracking by Asset Class & Sleeve
-Set target weights at three levels (asset classes, equity sleeves, bond sleeve) with your own alert bands. Wealth Lens continuously compares the long-term portfolio with the target, quantifies drifts in points and euros, warns you when a sleeve leaves its band, and works out **where to put your next contribution** to move back toward target without selling anything. Safety savings and goal-based savings are tracked separately, outside the target.
+Set target weights at three levels (asset classes, equity sleeves, bond sleeve) with your own alert bands. Wealth Lens continuously compares the long-term portfolio with the target, quantifies drifts in points and euros, warns you when a sleeve leaves its band, and works out **where to put your next contribution** to move back toward target without selling anything. **Targets can change over time**: schedule a new weight and band for a line at a date or an age (e.g. halve a leveraged sleeve at 40); on the day the target switches by itself and an alert says what to buy or sell, and the projection follows the schedule until then. Safety savings and goal-based savings are tracked separately, outside the target.
 
 <p align="center">
   <img src="docs/screenshots/desktop-allocation.png" alt="Allocation by asset class and sleeve" />
@@ -95,7 +95,7 @@ On launch and on profile switch, **Starting Capital automatically defaults to yo
 ### 7. AI Assistant (MCP)
 Wealth Lens includes a built-in Streamable HTTP **Model Context Protocol** endpoint at `POST /mcp`, so **Claude.ai (Web & Mobile)**, **ChatGPT**, **Claude Code**, **Claude Desktop**, or **Cursor** can query your net worth, allocation drift, performance, projections, and budget, with the same figures as the app.
 
-- **40 English-named tools** (`get_summary`, `get_performance`, `get_budget_cashflow`, `plan_contribution`…): 24 read tools and 16 write tools. Legacy French names are still accepted, so existing prompts keep working.
+- **41 English-named tools** (`get_summary`, `get_performance`, `get_budget_cashflow`, `plan_contribution`…): 24 read tools and 17 write tools. Legacy French names are still accepted, so existing prompts keep working.
 - **Read-only by default** — write tools (logging a transaction, categorizing or renaming bank transactions, creating budget rules, managing tasks and notes, triggering a bank sync or a quote refresh) require a **double lock**: `MCP_WRITE_ENABLED=true` with explicit `MCP_WRITE_SCOPES` on the server *and* per-scope activation in **Settings → AI Access (MCP)**. Most accept `dry_run=true`, and every write is recorded in an audit log.
 - **Built-in OAuth 2.1 + PKCE (`S256`) & Dynamic Client Registration** — connect Claude.ai Web/Mobile or ChatGPT directly to `https://<your-domain>/mcp` with an in-app consent screen and revocable 30-day rotating tokens, **no Cloudflare Access required**. For CLI clients, create scoped per-profile Bearer keys (`wlm_...`) in Settings (Cloudflare Access remains an optional layer).
 
