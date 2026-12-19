@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 
 import { ledger, MOVEMENT_TYPES, positionKey } from './patrimoine-ledger.js';
 import { ASSET_CLASSES, isValueClass, parisDate } from './patrimoine-model.js';
+import { toggleTodo } from './patrimoine-todos.js';
 import { normalizeCategoryName } from './budget-model.js';
 import { ToolError } from './patrimoine-mcp-calc.js';
 import { LEGACY_TOOL_NAMES } from './mcp-tool-names.js';
@@ -484,13 +485,14 @@ export function writeToolDefinitions(people, allowedScopes) {
       name: 'manage_task',
       scope: 'suivi:write',
       title: 'Gérer les tâches de suivi',
-      description: 'Ajoute, termine, rouvre ou modifie une tâche de l’onglet Conseils (sans suppression).',
+      description: 'Ajoute, termine, rouvre ou modifie une tâche de l’onglet Conseils (sans suppression). Une tâche annuelle (repetition = annuelle, échéance obligatoire) recrée son occurrence de l’année suivante quand on la termine ; rouvrir l’occurrence faite retire celle-ci.',
       inputSchema: obj({
         action: { type: 'string', enum: ['ajouter', 'terminer', 'rouvrir', 'modifier'] },
         texte: { type: 'string', description: 'Intitulé de la tâche.' },
         index: { type: 'integer', minimum: 0, description: 'Index 0-based dans la liste (pour terminer, rouvrir, modifier).' },
         montant: { type: 'number', description: 'Montant associé en euros (facultatif).' },
-        echeance: { type: 'string', description: 'Date d’échéance AAAA-MM-JJ (facultatif).' },
+        echeance: { type: 'string', description: 'Date d’échéance AAAA-MM-JJ (facultatif, obligatoire pour une tâche annuelle).' },
+        repetition: { type: 'string', enum: ['aucune', 'annuelle'], description: 'Répéter la tâche chaque année à la même date (facultatif).' },
       }, ['action']),
     },
     {
@@ -1143,7 +1145,7 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       if (args.action === 'ajouter') {
         const txt = String(args.texte || '').trim();
         if (!txt) throw new ToolError('Texte de tâche manquant.');
-        const item = { text: txt, amount: args.montant ?? null, due: args.echeance || null, done: false, doneAt: null, createdAt: new Date().toISOString() };
+        const item = { text: txt, amount: args.montant ?? null, due: args.echeance || null, repeat: args.repetition === 'annuelle' ? 'yearly' : null, done: false, doneAt: null, createdAt: new Date().toISOString() };
         todos.push(item);
         store.write(id, 'todos', todos);
         ok = true;
@@ -1152,17 +1154,20 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       }
       const idx = Number(args.index);
       if (!Number.isInteger(idx) || idx < 0 || idx >= todos.length) throw new ToolError(`Index de tâche invalide : ${args.index}`);
-      if (args.action === 'terminer') { todos[idx].done = true; todos[idx].doneAt = new Date().toISOString(); }
-      else if (args.action === 'rouvrir') { todos[idx].done = false; todos[idx].doneAt = null; }
+      let at = idx;
+      let next = null;
+      if (args.action === 'terminer') ({ index: at, next } = toggleTodo(todos, idx, true, { today: parisDate() }));
+      else if (args.action === 'rouvrir') at = toggleTodo(todos, idx, false).index;
       else if (args.action === 'modifier') {
         if (args.texte !== undefined) todos[idx].text = String(args.texte).trim();
         if (args.montant !== undefined) todos[idx].amount = args.montant;
         if (args.echeance !== undefined) todos[idx].due = args.echeance;
+        if (args.repetition !== undefined) todos[idx].repeat = args.repetition === 'annuelle' ? 'yearly' : null;
       }
       store.write(id, 'todos', todos);
       ok = true;
-      summary = `tâche #${idx} (${args.action})`;
-      return { index: idx, tache: todos[idx] };
+      summary = `tâche #${idx} (${args.action})${next ? `, prochaine le ${next.due}` : ''}`;
+      return { index: at, tache: todos[at], ...(next ? { prochaine: { index: todos.indexOf(next), tache: next } } : {}) };
     }
 
     if (name === 'manage_note') {

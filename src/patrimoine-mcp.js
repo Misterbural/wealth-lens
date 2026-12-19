@@ -473,7 +473,7 @@ function suivi(data, alerts) {
   return {
     personne: data.person,
     alertes: alerts,
-    taches: data.todos.map((t) => ({ texte: t.text, montant: t.amount ?? null, echeance: t.due || null, faite: t.done, faiteLe: t.doneAt || null })),
+    taches: data.todos.map((t) => ({ texte: t.text, montant: t.amount ?? null, echeance: t.due || null, repetition: t.repeat === 'yearly' ? 'annuelle' : null, faite: t.done, faiteLe: t.doneAt || null })),
     notes: data.notes.map((n) => ({ titre: n.title, texte: n.body })),
   };
 }

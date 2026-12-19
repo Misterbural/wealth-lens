@@ -144,6 +144,16 @@ test('MCP : double verrou (env × UI), nouveaux outils lecture, et refus en mode
     assert.equal(todo.result.isError, false);
     const done = await callTool(port, 'manage_task', { personne: 'alice', action: 'terminer', index: 0 });
     assert.equal(done.result.structuredContent.tache.done, true);
+    const yearly = await callTool(port, 'manage_task', { personne: 'alice', action: 'ajouter', texte: 'Sortie PEE', echeance: '2026-06-01', repetition: 'annuelle' });
+    assert.equal(yearly.result.isError, false);
+    const yIdx = yearly.result.structuredContent.index;
+    const yDone = await callTool(port, 'manage_task', { personne: 'alice', action: 'terminer', index: yIdx });
+    assert.equal(yDone.result.structuredContent.tache.done, true);
+    assert.equal(yDone.result.structuredContent.prochaine.tache.repeat, 'yearly');
+    assert.ok(yDone.result.structuredContent.prochaine.tache.due > '2026-06-01');
+    const yReopen = await callTool(port, 'manage_task', { personne: 'alice', action: 'rouvrir', index: yDone.result.structuredContent.index });
+    assert.equal(yReopen.result.structuredContent.tache.done, false);
+    assert.equal((await server.patrimoineStore()).read('alice').todos.filter((t) => t.text === 'Sortie PEE').length, 1);
     const note = await callTool(port, 'manage_note', { personne: 'alice', action: 'ajouter', titre: 'Stratégie', texte: 'DCA mensuel' });
     assert.equal(note.result.isError, false);
 

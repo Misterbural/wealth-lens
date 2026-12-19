@@ -20,7 +20,7 @@ Wealth Lens embarque un serveur **Model Context Protocol (MCP)** (Streamable HTT
 | Scope | Permissions |
 | :--- | :--- |
 | `budget:write` | Catégoriser des opérations, renommer des marchands, créer des règles auto, gérer enveloppes, catégories et abonnements |
-| `suivi:write` | Ajouter/terminer des tâches, éditer vos notes et objectifs |
+| `suivi:write` | Ajouter/terminer des tâches (ponctuelles ou annuelles avec `repetition: annuelle`), éditer vos notes et objectifs |
 | `portefeuille:write` | Enregistrer un mouvement (achat/vente/dividende/versement), modifier des positions |
 | `sync:trigger` | Déclencher un rafraîchissement des cours ou une synchro bancaire |
 

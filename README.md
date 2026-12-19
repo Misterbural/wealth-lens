@@ -120,7 +120,7 @@ Keep an eye on constituent additions, removals, and index weight turnover across
 #### Portfolio, Projections, Tax & Automation
 - **Portfolio** — Group positions by account, asset class, sleeve, or goal; view multi-period returns (`1D` to `All`); assign any broker and built-in or uploaded custom SVG/PNG logos; PEA and PEA-PME accounts show how full their contribution ceiling is (€150,000, €225,000 combined).
 - **Goals, Projections, Monte Carlo & Retirement** — Model savings goals, deterministic growth curves, 10,000-path Monte Carlo simulations, retirement withdrawal horizons, and French tax estimates (PFU / PEA / life insurance).
-- **Advice & Automation** — Guided contribution planner, personal notes & tasks, rule checks, automated email reports (SMTP), Web Push notifications (VAPID), and off-site backups to Cloudflare R2.
+- **Advice & Automation** — Guided contribution planner, personal notes & tasks (one-off or yearly, reminded a week ahead, plus a yearly tax-return reminder that hands your IFU statements to an AI assistant), rule checks, automated email reports (SMTP), Web Push notifications (VAPID), and off-site backups to Cloudflare R2.
 
 <p align="center">
   <img src="docs/screenshots/mobile-portfolio.png" alt="Mobile Portfolio" width="320" />

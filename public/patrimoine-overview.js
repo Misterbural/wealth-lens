@@ -7,6 +7,7 @@ import { $, TODAY, api, compact, curve, esc, euro, fmtMonth, goalMonth, isoDay, 
 import { renderClassesDonut, renderEvolution } from '/patrimoine-charts.js';
 import { posView, renderPositions } from '/patrimoine-positions.js';
 import { adviceCard, renderGoalsCount, todoItem } from '/patrimoine-goals-ui.js';
+import { activeTodos } from '/patrimoine-todos.js';
 
 // ------------------------------------------------------------------ header, profiles & KPIs
 
@@ -200,7 +201,7 @@ function renderKpis() {
   $('#kpis').innerHTML = kpis
     .map(([label, value, sub, cls = '']) => `<div class="k"><div class="l">${esc(label)}</div><div class="v ${cls}">${esc(value)}</div><div class="s" title="${esc(sub)}">${esc(sub)}</div></div>`)
     .join('');
-  const open = d.todos.filter((x) => !x.done).length;
+  const open = activeTodos(d.todos, isoDay()).length;
   $('#todo-count').textContent = open ? String(open) : '';
   renderGoalsCount();
   renderRuleAlerts();
@@ -224,7 +225,7 @@ function renderSynthese() {
   renderEvolution();
   renderClassesDonut();
   renderExposure();
-  const open = state.data.todos.filter((x) => !x.done);
+  const open = activeTodos(state.data.todos, isoDay());
   $('#next-todos').innerHTML = open.length
     ? open.slice(0, 5).map((x) => todoItem(x, state.data.todos.indexOf(x), true)).join('')
     : `<li class="todo-empty">${esc(t('nothingTodo'))}</li>`;
