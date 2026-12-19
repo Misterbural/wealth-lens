@@ -128,7 +128,7 @@ export function toolDefinitions(people) {
     {
       name: 'get_alerts_and_tasks',
       title: 'Alertes, tâches et notes',
-      description: 'Alertes des 30 derniers jours (fourchettes de la cible, baisses, synchro bancaire…), tâches à faire et notes de conseils enregistrées.',
+      description: 'Alertes des 30 derniers jours (fourchettes de la cible, baisses, synchro bancaire, changements de prix d’abonnement, nouveaux prélèvements récurrents, tâches à échéance sous 7 jours…), tâches à faire (ponctuelles ou annuelles) et notes de conseils enregistrées.',
       inputSchema: obj(),
     },
     {
@@ -196,7 +196,7 @@ export function toolDefinitions(people) {
     {
       name: 'get_budget_subscriptions',
       title: 'Abonnements et récurrents',
-      description: 'Liste des abonnements détectés ou confirmés, coût mensuel normalisé, agenda des 30 prochains jours et hausses de prix détectées.',
+      description: 'Liste des abonnements détectés ou confirmés, coût mensuel normalisé, agenda des 30 prochains jours, date estimée du prochain salaire avec ce qui reste à payer d’ici là, et changements de prix détectés (hausses et baisses).',
       inputSchema: obj(),
     },
     {
