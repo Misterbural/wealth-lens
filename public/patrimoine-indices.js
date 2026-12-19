@@ -6,13 +6,13 @@ import { askConfirm } from '/confirm-dialog.js';
 import { bindIsharesWarning, isharesWarningHtml } from '/etf-source-warning.js';
 import { labelCountry, labelSector, locale, t, tr } from '/i18n-client.js';
 import { drawLensDonuts, lensDonutsHtml, revealLensCard, updateLensCompanyCard } from '/lens-donut.js';
-import { bindTracking, drawTrackingChart, loadTracking, trackingHtml } from '/tracking-ui.js';
+import { openTrackingDrawer } from '/patrimoine-tracking.js';
 
 const UNKNOWN = 'Non renseigné';
 const DONUT_GROUP = 'idx-detail';
 const DONUT_PREFIX = 'idx-lens';
 
-export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = () => {}, onIndicesChanged = () => {}, person = () => null, backtestTd = () => ({}), useInBacktest = null }) {
+export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = () => {}, onIndicesChanged = () => {} }) {
   const local = {
     listLoaded: false,
     listLoading: false,
@@ -56,7 +56,6 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     addDraft: { key: '', label: '', url: '', code: '', etfs: '' },
     removeBusy: false,
     tdPickOpen: false,
-    td: { key: null, data: null, loading: false, error: '', busy: false, message: '', chart: null, scroll: false, open: false, selected: null, picker: null },
   };
 
   const nf = (v, d = 2) => Number(v || 0).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -260,7 +259,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
       local.tdPickOpen = !local.tdPickOpen;
       renderListHtml();
     });
-    for (const b of box.querySelectorAll('[data-idx-td-open]')) b.addEventListener('click', () => openIndex(b.dataset.idxTdOpen, { tracking: true }));
+    for (const b of box.querySelectorAll('[data-idx-td-open]')) b.addEventListener('click', () => openTrackingDrawer(b.dataset.idxTdOpen, { label: items.find((x) => x.key === b.dataset.idxTdOpen)?.label }));
     for (const a of box.querySelectorAll('[data-idx-open]')) {
       a.addEventListener('click', (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -396,12 +395,9 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     if (redraw) renderDetail();
   }
 
-  async function openIndex(key, { push = true, tracking = false } = {}) {
+  async function openIndex(key, { push = true } = {}) {
     const k = String(key || '').trim();
     if (!k) return closeIndex({ push });
-    // La carte des ETF reste fermée (et non chargée) tant qu'on ne l'ouvre pas : la fiche s'affiche plus vite.
-    resetTd(tracking);
-    if (tracking) loadTd(k);
     local.cmpOpen = false;
     local.activeKey = k;
     local.detail = null;
@@ -647,62 +643,6 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
       </div>
       <div class="table-wrap"><table>${tableHead}<tbody>${tableBody}</tbody></table></div>
     </div>`;
-  }
-
-  // ------------------------------------------------------------------ ETF tracking difference card
-
-  // Ouverte par le bouton « ETF qui répliquent » (ou « Comparer des ETF », « Mesurer l'écart ») : juste sous l'en-tête.
-  const tdCardOrder = (comp, bottom) => (local.td.open ? `<div class="card" id="idx-td-card"></div>${comp}${bottom}` : `${comp}${bottom}`);
-
-  function resetTd(open = false) {
-    tdSeq++;
-    try { local.td.chart?.destroy(); } catch {}
-    local.td = { ...local.td, key: null, data: null, error: '', message: '', selected: null, picker: null, loading: false, chart: null, open, scroll: open };
-  }
-
-  function toggleTd() {
-    const k = local.activeKey;
-    if (!k) return;
-    local.td.open = !local.td.open;
-    local.td.scroll = local.td.open;
-    renderDetail();
-    if (local.td.open && (local.td.key !== k || (!local.td.data && !local.td.loading))) loadTd(k);
-  }
-
-  // Un seul chargement à la fois : une coche rapide après une autre ne garde que la dernière réponse.
-  let tdSeq = 0;
-  async function loadTd(k, { keep = false } = {}) {
-    if (!keep || local.td.key !== k) local.td = { ...local.td, key: k, data: keep ? local.td.data : null, error: '', message: keep ? local.td.message : '', selected: keep ? local.td.selected : null, picker: keep ? local.td.picker : null };
-    local.td.loading = true;
-    const seq = ++tdSeq;
-    renderTd();
-    try {
-      const data = await loadTracking(api, k, person(), local.td.selected);
-      if (local.td.key !== k || seq !== tdSeq) return;
-      local.td.data = data;
-    } catch (e) {
-      if (local.td.key === k && seq === tdSeq) local.td.error = e.message;
-    } finally {
-      if (local.td.key === k && seq === tdSeq) {
-        local.td.loading = false;
-        renderTd();
-      }
-    }
-  }
-
-  function renderTd() {
-    const box = document.querySelector('#idx-td-card');
-    if (!box || local.td.key !== local.activeKey) return;
-    try { local.td.chart?.destroy(); } catch {}
-    local.td.chart = null;
-    const { data, loading, error, busy, message, picker } = local.td;
-    box.innerHTML = trackingHtml(data, { loading, error, busy, message, picker, usedTd: backtestTd() || {}, canUse: !!useInBacktest });
-    local.td.chart = drawTrackingChart(box.querySelector('#td-chart'), data);
-    if (local.td.scroll && data) {
-      local.td.scroll = false;
-      box.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-    }
-    bindTracking(box, { api, st: local.td, render: renderTd, reload: () => loadTd(local.td.key, { keep: true }), useInBacktest });
   }
 
   function renderDetail() {
@@ -993,7 +933,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
           <button type="button" class="btn-secondary" id="idx-back">← ${esc(tr('Back to Settings', 'Retour aux paramètres'))}</button>
           <div class="idx-page-actions">
             <button type="button" class="btn-secondary" id="idx-compare-from">⇄ ${esc(tr('Compare', 'Comparer'))}</button>
-            ${isActiveFund ? '' : `<button type="button" class="btn-secondary${local.td.open ? ' active' : ''}" id="idx-td-toggle" aria-expanded="${local.td.open}">${esc(tr('Tracking ETFs', 'ETF qui répliquent'))}</button>`}
+            ${isActiveFund ? '' : `<button type="button" class="btn-secondary" id="idx-td-toggle">${esc(tr('Tracking ETFs', 'ETF qui répliquent'))}</button>`}
             ${reb.canWatch ? `<button type="button" class="btn-secondary" id="idx-watch-toggle" ${local.watchBusy ? 'disabled' : ''}>${esc(reb.watched ? t('rebalancesRemove') : t('rebalancesAddBtn'))}</button>` : ''}
             ${d.removable && !reb.watched ? `<button type="button" class="btn-secondary" id="idx-remove-btn" ${local.removeBusy ? 'disabled' : ''}>${esc(tr('Remove from the list', 'Retirer de la liste'))}</button>` : ''}
             <button type="button" class="btn-primary" id="idx-sync-btn" ${local.syncing ? 'disabled' : ''}>${esc(local.syncing ? tr('Synchronizing…', 'Synchronisation…') : tr('↻ Synchronize now', '↻ Synchroniser'))}</button>
@@ -1042,17 +982,16 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
           <ol class="idx-chain">${chainHtml}</ol>
         </details>` : ''}
       </div>
-      ${tdCardOrder(compSectionHtml, bottomCardHtml)}`;
+      ${compSectionHtml}${bottomCardHtml}`;
 
     if (cur) {
       local.charts = drawLensDonuts(DONUT_GROUP);
     }
-    renderTd();
-
     // Bind page actions
     box.querySelector('#idx-back')?.addEventListener('click', () => closeIndex());
     box.querySelector('#idx-compare-from')?.addEventListener('click', () => openCompare(d.key, defaultCompareOther(d.key)));
-    box.querySelector('#idx-td-toggle')?.addEventListener('click', () => toggleTd());
+    // Écart des ETF à l'indice : dans le volet latéral, sans la composition.
+    box.querySelector('#idx-td-toggle')?.addEventListener('click', () => openTrackingDrawer(d.key, { label: d.label }));
     box.querySelector('#idx-sync-btn')?.addEventListener('click', () => syncCurrentIndex());
     box.querySelector('#idx-watch-toggle')?.addEventListener('click', () => toggleWatch());
     box.querySelector('#idx-remove-btn')?.addEventListener('click', () => removeCurrentIndex());

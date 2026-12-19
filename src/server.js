@@ -70,6 +70,8 @@ const STATIC = {
   '/patrimoine-positions.js': ['public/patrimoine-positions.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-allocation.js': ['public/patrimoine-allocation.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-target-plan.js': ['public/patrimoine-target-plan.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-tracking.js': ['public/patrimoine-tracking.js', 'text/javascript; charset=utf-8'],
+  '/mobile-tracking.js': ['public/mobile-tracking.js', 'text/javascript; charset=utf-8'],
   '/target-plan-ui.js': ['public/target-plan-ui.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-goals-ui.js': ['public/patrimoine-goals-ui.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-projection.js': ['public/patrimoine-projection.js', 'text/javascript; charset=utf-8'],
@@ -1449,14 +1451,35 @@ export function createAppServer({
 }
 
 /**
+ * Index pages computed ahead (composition, donuts), kept in memory until the stored copy or the
+ * rebalances change: after the daily download and at night. Stored data only, no download.
+ * Returns the list of indices.
+ */
+export async function warmIndexDetails(getIndicesData) {
+  const data = await getIndicesData();
+  const list = await data.listIndices();
+  for (const ix of list.indices || []) {
+    try {
+      await data.getIndex(ix.key, { fetchIfMissing: false });
+    } catch {
+      // Fiche illisible : elle se calculera à l'ouverture.
+    }
+    // Laisse passer les requêtes en cours entre deux indices.
+    await new Promise((r) => setImmediate(r));
+  }
+  return list;
+}
+
+/**
  * Nightly warm-up of the index pages (scheduler, from 05:00 Paris): the list of indices (which
- * reads the rebalance history once, then keeps it in memory until a new snapshot), and the ETF
+ * reads the rebalance history once, then keeps it in memory until a new snapshot), each index
+ * page (warmIndexDetails), and the ETF
  * tracking card of every index for the default profile (Yahoo price histories, kept for the day;
  * justETF profiles, kept a week). One index at a time, with a pause, to stay gentle with Yahoo.
  * Returns the number of indices warmed up.
  */
 export async function warmIndexPages({ getIndicesData, getTracking, getStore, pauseMs = 1_500 } = {}) {
-  const { indices = [] } = await (await getIndicesData()).listIndices();
+  const { indices = [] } = await warmIndexDetails(getIndicesData);
   const tracking = await getTracking();
   const person = (await getStore()).defaultPerson() || null;
   let n = 0;
@@ -1521,8 +1544,9 @@ function main() {
       afterIndicesRefresh: async () => {
         const done = await (await server.patrimoineLens()).refreshAll();
         if (done.length) console.log(`wealth-lens: composition cache refreshed (${done.join(', ')})`);
-        // New snapshots of the day: the rebalance history is read again now rather than at the next page open.
-        await (await server.patrimoineIndicesData()).listIndices().catch(() => {});
+        // New snapshots of the day: the rebalance history and the index pages are computed again now
+        // rather than at the next page open.
+        await warmIndexDetails(server.patrimoineIndicesData).catch(() => {});
         // Rebalances and new fund reports of the day: in-app alerts + push on the default profile.
         const store = await server.patrimoineStore();
         const id = store.defaultPerson();

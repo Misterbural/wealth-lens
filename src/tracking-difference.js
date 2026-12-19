@@ -25,6 +25,11 @@ import { fetchHistory as defaultFetchHistory, justEtfTotalReturn, yahooRawHistor
 
 export const ISIN_RE = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
 
+// Pour l'instant l'app ne propose que des ETF UCITS : un fonds UCITS est domicilié dans
+// l'Espace économique européen, ce que dit le pays de son ISIN (IE, LU, FR, DE…).
+const EEA = new Set('AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IS IT LI LT LU LV MT NL NO PL PT RO SE SI SK'.split(' '));
+export const isUcitsIsin = (isin) => ISIN_RE.test(String(isin || '')) && EEA.has(String(isin).slice(0, 2));
+
 /** Clé de contrôle d'un ISIN (Luhn sur les chiffres, lettres A=10…Z=35). */
 export function isinChecksumOk(isin) {
   const s = String(isin || '');
@@ -199,7 +204,9 @@ function stdev(xs) {
  *   l'écart, seul compte le rapport ETF / indice des jours voisins) ;
  * - un saut d'un facteur 2,5 au moins qui ne se résorbe pas (unité qui change sur Yahoo, regroupement
  *   de parts mal ajusté), ou égal au cours EUR/USD du jour (cotation passée du dollar à l'euro sans
- *   conversion, comme plusieurs ETF iShares de Xetra le 1er novembre 2010) est corrigé pour la suite. Rien d'autre n'est corrigé : un écart
+ *   conversion, comme plusieurs ETF iShares de Xetra le 1er novembre 2010) est corrigé pour la suite,
+ *   d'après le rapport ETF / indice médian des 5 séances avant et après (un premier cours faux dans
+ *   la nouvelle unité ne fausse pas tout le reste). Rien d'autre n'est corrigé : un écart
  *   plus modéré peut être un vrai décalage d'horaire qui met plusieurs jours à se résorber.
  * Renvoie { dates, levels, repaired }.
  */
@@ -214,6 +221,24 @@ export function repairJumps(s, ref, leverage = 1, fx = null) {
     const v1 = valueAt(ref.dates, ref.levels, s.dates[i]);
     lq[i] = Math.log((s.levels[i] / s.levels[i - 1]) / (v0 > 0 && v1 > 0 ? v1 / v0 : 1));
   }
+  // Taille d'un changement d'unité : écart entre le rapport ETF / indice médian des 5 séances avant
+  // et celui des 5 séances suivantes (Yahoo montre parfois un premier cours faux dans la nouvelle
+  // unité : CL2 le 2 janvier 2012, qui faussait 2012 de 5 points). Repli : le saut du jour.
+  const logRel = (j) => {
+    const v = valueAt(ref.dates, ref.levels, s.dates[j]);
+    return v > 0 ? Math.log(s.levels[j] / v) : null;
+  };
+  const median = (xs) => {
+    const a = xs.filter((x) => x !== null).sort((x, y) => x - y);
+    return a.length >= 3 ? (a.length % 2 ? a[a.length >> 1] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2) : null;
+  };
+  const jumpSize = (i) => {
+    const before = median(Array.from({ length: Math.min(5, i) }, (_, k) => logRel(i - 1 - k)));
+    const after = median(Array.from({ length: Math.min(5, n - i) }, (_, k) => logRel(i + k)));
+    const robust = before !== null && after !== null ? after - before : null;
+    // Garde-fou : l'estimation robuste doit rester proche du saut du jour (même changement d'unité).
+    return robust !== null && Math.abs(robust - lq[i]) < 0.15 ? robust : lq[i];
+  };
   const dates = [];
   const levels = [];
   let factor = 1;
@@ -240,7 +265,7 @@ export function repairJumps(s, ref, leverage = 1, fx = null) {
       const rate = fx ? valueAt(fx.dates, fx.levels, s.dates[i]) : null;
       const currencySwitch = !lev && rate > 0 && Math.abs(lq[i]) > 0.18 && Math.min(Math.abs(lq[i] - Math.log(rate)), Math.abs(lq[i] + Math.log(rate))) < 0.03;
       if (Math.abs(lq[i]) > hard || currencySwitch) {
-        factor /= Math.exp(lq[i]);
+        factor /= Math.exp(jumpSize(i));
         repaired += 1;
       }
     }
@@ -278,6 +303,22 @@ function smoothedRatio(a, b, d) {
   const n = a.smooth || SMOOTH;
   for (let k = lo; k >= 0 && xs.length < n; k--) if (lr[k] !== null) xs.push(lr[k]);
   return xs.length ? Math.exp(xs.reduce((x, y) => x + y, 0) / xs.length) : null;
+}
+
+/**
+ * Courbe affichée : moyenne glissante centrée de l'écart mensuel (7 mois sur 4 ans et plus, 5 mois
+ * dès 18 mois, 3 sinon). La fenêtre se resserre aux bords : le premier point reste 0 et le dernier
+ * l'écart réel, seules les vaguelettes (décalage d'horaire, dividendes, fin d'année à levier) partent.
+ */
+export function smoothCurve(values) {
+  const n = values.length;
+  const h = n >= 48 ? 3 : n >= 18 ? 2 : 1;
+  return values.map((v, i) => {
+    if (v == null) return null;
+    const k = Math.min(h, i, n - 1 - i);
+    const xs = values.slice(i - k, i + k + 1).filter((x) => x != null);
+    return round(xs.reduce((x, y) => x + y, 0) / xs.length, 3);
+  });
 }
 
 /** Écart d'une série sur une période : rendement annualisé, écart total et annualisé, par année, tracking error, courbe. */
@@ -336,6 +377,7 @@ function compare(a, b, start, end) {
     yearly,
     grid,
     gap,
+    trend: smoothCurve(gap),
   };
 }
 
@@ -446,6 +488,8 @@ export function trackingReport({ etfs, benchmark = null, rate = null, usd = null
     if (levBase) out.leverageBase = levBase;
     const fixed = repairJumps(denseStart(e.s), ref, e.leverage, usd?.fx || null);
     e.s = fixed;
+    // Premier cours retenu pour l'analyse (première cotation connue, après nettoyage).
+    out.first = fixed.dates[0] || null;
     if (fixed.repaired) out.repaired = fixed.repaired;
     // Lissage plus long à levier : le décalage d'horaire est multiplié par le levier.
     fixed.smooth = e.leverage > 1 ? 10 : SMOOTH;
@@ -577,12 +621,12 @@ export function openTracking({
   const defaults = async (indexKey) => {
     try {
       const list = await listed(indexKey);
-      return (Array.isArray(list) ? list : []).filter((x) => ISIN_RE.test(String(x?.isin || '')));
+      return (Array.isArray(list) ? list : []).filter((x) => isUcitsIsin(x?.isin));
     } catch {
       return [];
     }
   };
-  const extras = (indexKey) => readMeta(metaKey(indexKey)).filter((x) => ISIN_RE.test(x?.isin));
+  const extras = (indexKey) => readMeta(metaKey(indexKey)).filter((x) => isUcitsIsin(x?.isin));
   const saveExtras = (indexKey, list) => writeMeta(metaKey(indexKey), list);
 
   const readBench = (id) => {
@@ -795,7 +839,7 @@ export function openTracking({
       return {
         source: list?.url || null,
         fetchedAt: list?.fetchedAt || null,
-        etfs: (list?.etfs || []).map((x) => ({ ...x, known: known.has(x.isin) })),
+        etfs: (list?.etfs || []).filter((x) => isUcitsIsin(x?.isin)).map((x) => ({ ...x, known: known.has(x.isin) })),
         listed: (await defaults(indexKey)).map((x) => ({ isin: x.isin, name: x.name, pea: x.pea, leverage: x.leverage })),
       };
     },
@@ -803,6 +847,7 @@ export function openTracking({
       const id = String(isin || '').trim().toUpperCase();
       if (!ISIN_RE.test(id)) throw new Error('ISIN invalide.');
       if (!isinChecksumOk(id)) throw new Error('ISIN invalide : la clé de contrôle ne correspond pas (faute de frappe ?).');
+      if (!isUcitsIsin(id)) throw new Error('Seuls les ETF UCITS (domiciliés en Europe : IE, LU, FR, DE…) sont acceptés pour l’instant.');
       const lev = levOf(indexKey);
       const L = lev ? lev.leverage : [1, 2, 3].includes(Number(leverage)) ? Number(leverage) : 1;
       const list = extras(indexKey).filter((x) => x.isin !== id);

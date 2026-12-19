@@ -334,6 +334,8 @@ let sheetRender = null;
 let sheetTrigger = null;
 export const sheetOpen = () => !!sheetEl;
 export const sheetNode = () => sheetEl;
+/** Rendu du panneau ouvert (pour y revenir depuis un autre panneau). */
+export const sheetRenderFn = () => sheetRender;
 
 /**
  * Ouvre un panneau du bas (renderFn renvoie son HTML). Un panneau ouvert depuis un

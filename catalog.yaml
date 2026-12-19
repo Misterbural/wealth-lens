@@ -247,9 +247,9 @@ indices:
 
   ftse_global_all_cap:
     label: FTSE Global All Cap
-    etfs: Vanguard FTSE Global All-Cap UCITS ETF (VGLA), Vanguard Total World Stock ETF (VT)
+    etfs: Vanguard FTSE Global All-Cap UCITS ETF (VGLA)
     tracking_etfs:
-      - { isin: US9220427424, name: "Vanguard Total World Stock ETF (VT, USD)", pea: false, yahoo: "VT", ter: 0.06 }
+      - { isin: IE000VAHT5T0, name: "Vanguard FTSE Global All-Cap UCITS ETF USD Acc (VGLA)", pea: false, yahoo: "VGLA.DE", ter: 0.07 }
     sources:
       - type: http
         exact: false
