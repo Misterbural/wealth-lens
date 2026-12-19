@@ -465,6 +465,12 @@ div.todo .txt { text-align: left; }
 .arow .t .n { flex: 1; }
 .pg-head .logo { width: 24px; height: 24px; }
 .prow { justify-content: flex-start; }
+.pg-ceiling { margin: 0 2px 8px 22px; }
+.pg-ceiling .track { height: 5px; border-radius: 3px; background: var(--surface-2); position: relative; overflow: hidden; }
+.pg-ceiling .fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--accent); }
+.pg-ceiling.near .fill { background: var(--warn); }
+.pg-ceiling.full .fill { background: var(--ok); }
+.pg-ceiling .legend { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-3); margin-top: 3px; font-variant-numeric: tabular-nums; }
 .pgroup .card.flush { margin-left: 16px; }
 .sheet h3.with-logo { display: flex; align-items: center; gap: 10px; }
 .gap.ok { background: var(--ok-soft); color: var(--ok); }
