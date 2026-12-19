@@ -3,8 +3,9 @@ import { EURO_FUND_RE, RENTE_DEFAULTS, addMonths, defaultMonteCarlo, isMonth, li
 import { revealLensCard } from '/lens-donut.js';
 import { askConfirm, confirmDelete } from '/confirm-dialog.js';
 import { goalAllocationAdvice } from '/patrimoine-goals.js';
-import { setLang, t, tr } from '/i18n-client.js';
-import { $, $$, TODAY, api, esc, euro, masked, numOrNull, save, setSaveState, state } from '/patrimoine-core.js';
+import { locale, setLang, t, tr } from '/i18n-client.js';
+import { $, $$, TODAY, api, esc, euro, isoDay, masked, numOrNull, save, setSaveState, state } from '/patrimoine-core.js';
+import { hasTaxReminder, taxPrompt, taxReminderTodo, toggleTodo } from '/patrimoine-todos.js';
 import { renderEvolution } from '/patrimoine-charts.js';
 import {
   openTodayDrawer, renderExposure, renderHistory, renderKpis, renderPersonSwitch, renderProfilesCard, renderWidgetCard, setExposureDrop, widgetPairingUrl,
@@ -14,7 +15,7 @@ import {
 } from '/patrimoine-positions.js';
 import { contribSettings, renderAllocation, renderContribution } from '/patrimoine-allocation.js';
 import {
-  goalReturns, goalStatuses, newGoalKey, newGoalPicked, refreshGoalResult, renderConseils, renderGoalPreview, renderTodos, updateGoalFormPickSummary,
+  goalReturns, goalStatuses, newGoalKey, newGoalPicked, refreshGoalResult, renderConseils, renderGoalPreview, renderTodos, todoMsg, updateGoalFormPickSummary,
 } from '/patrimoine-goals-ui.js';
 import {
   RENTE_SLIDERS, TAX_SLIDER, mcParams, renderMonteCarlo, renderMonteCarloParams, renderProjection, renderProjectionNumbers, renderRente, renderRenteSliders, scheduleMonteCarlo, setSetting,
@@ -134,10 +135,9 @@ export function bindEvents() {
       return;
     }
     if (el.matches('[data-todo-done]')) {
-      const t = state.data.todos[el.dataset.todoDone];
-      t.done = el.checked;
-      t.doneAt = el.checked ? new Date().toISOString() : null;
+      const { next } = toggleTodo(state.data.todos, Number(el.dataset.todoDone), el.checked, { today: isoDay() });
       save('todos', 0);
+      if (next) todoMsg(tr(`Done. Next one on ${new Date(next.due).toLocaleDateString(locale())}.`, `Fait. Prochaine le ${new Date(next.due).toLocaleDateString(locale())}.`));
       return renderAll();
     }
     if ((el.id === 'class-add' || el.id === 'bond-add') && el.value) {
@@ -417,6 +417,20 @@ export function bindEvents() {
       renderTodos();
       return $(`[data-todo-move="${j}|${dir}"]`)?.focus();
     }
+    if (el.dataset.todoPrompt !== undefined) {
+      const t = state.data.todos[el.dataset.todoPrompt];
+      if (!t) return;
+      navigator.clipboard.writeText(taxPrompt(t.due, document.documentElement.lang))
+        .then(() => todoMsg(tr('Prompt copied: paste it into your AI assistant with every IFU attached.', 'Consigne copiée : collez-la dans votre assistant IA avec tous les IFU en pièces jointes.')))
+        .catch(() => todoMsg(tr('Copy failed.', 'Copie impossible.')));
+      return;
+    }
+    if (el.id === 'todo-tax') {
+      if (hasTaxReminder(state.data.todos)) return;
+      state.data.todos.unshift(taxReminderTodo(isoDay(), document.documentElement.lang));
+      save('todos', 0);
+      return renderAll();
+    }
     if (el.id === 'todo-clear') {
       const done = state.data.todos.filter((t) => t.done).length;
       if (!done || !(await confirmDelete(`${done} tâche${done > 1 ? 's' : ''} terminée${done > 1 ? 's' : ''}`))) return;
@@ -691,7 +705,14 @@ export function bindEvents() {
     e.preventDefault();
     const text = $('#todo-text').value.trim();
     if (!text) return;
-    state.data.todos.unshift({ text, amount: numOrNull($('#todo-amount').value), due: $('#todo-due').value || null, done: false, createdAt: new Date().toISOString() });
+    const due = $('#todo-due').value || null;
+    const repeat = $('#todo-repeat').checked ? 'yearly' : null;
+    if (repeat && !due) {
+      $('#todo-due').setCustomValidity(tr('A yearly task needs a due date.', 'Une tâche annuelle a besoin d’une échéance.'));
+      $('#todo-due').reportValidity();
+      return $('#todo-due').addEventListener('input', () => $('#todo-due').setCustomValidity(''), { once: true });
+    }
+    state.data.todos.unshift({ text, amount: numOrNull($('#todo-amount').value), due, repeat, done: false, createdAt: new Date().toISOString() });
     e.target.reset();
     save('todos', 0);
     renderAll();
