@@ -134,7 +134,7 @@ export function toolDefinitions(people) {
     {
       name: 'get_budget_summary',
       title: 'Synthèse budget du cycle',
-      description: 'Synthèse budgétaire d’un cycle de paie ou d’une année : revenus, dépenses (y compris opérations en attente), épargne nette, taux d’épargne, enveloppes, principales catégories et nombre d’opérations à trier.',
+      description: 'Synthèse budgétaire d’un cycle de paie ou d’une année : revenus, dépenses (y compris opérations en attente), épargne nette, taux d’épargne, versements vers l’épargne (savedCash, livrets) et vers l’investissement (invested, PEA, AV, CTO…), enveloppes, principales catégories et nombre d’opérations à trier.',
       inputSchema: obj({
         mode: { type: 'string', enum: ['cycle', 'year'], default: 'cycle' },
         ancre: { type: 'string', description: 'Date d’ancre AAAA-MM-JJ (facultatif, aujourd’hui par défaut).' },
@@ -144,7 +144,7 @@ export function toolDefinitions(people) {
     {
       name: 'get_budget_cashflow',
       title: 'Flux cashflow (Sankey)',
-      description: 'Graphe de flux cashflow conservatif (sources = sorties) : revenus, retraits livrets, dépenses par catégorie, épargne versée et reste sur comptes courants.',
+      description: 'Graphe de flux cashflow conservatif (sources = sorties) : revenus, retraits livrets, dépenses par catégorie, épargne versée (savedCash) et investissement (invested) séparés, et reste sur comptes courants.',
       inputSchema: obj({
         mode: { type: 'string', enum: ['cycle', 'year'], default: 'cycle' },
         ancre: { type: 'string', description: 'Date d’ancre AAAA-MM-JJ (facultatif).' },

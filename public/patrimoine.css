@@ -857,7 +857,9 @@ p .link-btn { padding: 0; font-size: inherit; }
 .budget-period-lbl { display: flex; flex-direction: column; min-width: 148px; text-align: center; line-height: 1.2; }
 .budget-head-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .budget-triage-chip { background: var(--warn-bg); color: var(--warn-border); border: 1px solid color-mix(in srgb, var(--warn-border) 48%, transparent); cursor: pointer; font-weight: 600; }
-.budget-kgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.budget-kgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+@media (max-width: 760px) { .budget-kgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.budget-kgrid .k .l .flow-dot { margin-right: 6px; }
 #tab-budget > .budget-kgrid:first-child { margin-top: 18px; }
 .budget-grid { margin-bottom: 14px; }
 .b-notice { padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent); margin-bottom: 12px; font-size: 0.9rem; }
