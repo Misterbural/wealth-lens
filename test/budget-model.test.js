@@ -118,6 +118,8 @@ test('buildCashflowGraph garantit sum(sources) === sum(sinks) et annule un aller
   assert.equal(sumIn, sumOut);
   assert.equal(g.hubTotal, 3200);
   assert.equal(g.saved, 900); // 500 Livret A + 400 Investissement externe
+  assert.equal(g.savedCash, 500);
+  assert.equal(g.invested, 400);
   assert.equal(g.unspent, 950); // 3200 - 900 - 450 - 500 - 400
   assert.equal(g.pendingCount, 1);
 
@@ -680,3 +682,32 @@ test('groupUpcomingByDate cumule les échéances par date chronologique', () => 
   assert.deepEqual(days[1].items.map((x) => x.label), ['Orange Fibre', 'YouTube']);
 });
 
+
+test('buildCashflowGraph sépare épargne (livrets) et investissement, y compris sur un compte lié', () => {
+  const accounts = [
+    { accountKey: 'bank:1', name: 'Compte Courant', kind: 'CACC' },
+    { accountKey: 'bank:2', name: 'Livret A', kind: 'SVGS' },
+    { accountKey: 'bank:3', name: 'Espèces PEA épargne', kind: 'SVGS' },
+  ];
+  const txs = [
+    { id: 1, accountKey: 'bank:1', amount: 3000, categoryId: 1, status: 'BOOK' },
+    { id: 2, accountKey: 'bank:1', amount: -300, categoryId: 8, transferPairId: 3, status: 'BOOK' },
+    { id: 3, accountKey: 'bank:2', amount: 300, categoryId: 8, transferPairId: 2, status: 'BOOK' },
+    { id: 4, accountKey: 'bank:1', amount: -700, categoryId: 9, transferPairId: 5, status: 'BOOK' },
+    { id: 5, accountKey: 'bank:3', amount: 700, categoryId: 9, transferPairId: 4, status: 'BOOK' },
+    // Versements externes non appairés : livret non lié et assurance-vie.
+    { id: 6, accountKey: 'bank:1', amount: -150, categoryId: 8, status: 'BOOK' },
+    { id: 7, accountKey: 'bank:1', amount: -500, categoryId: 9, status: 'BOOK' },
+  ];
+  const g = buildCashflowGraph({ transactions: txs, categories: CATS, accounts });
+  assert.equal(g.savedCash, 450);
+  assert.equal(g.invested, 1200);
+  assert.equal(g.saved, 1650);
+  assert.equal(g.unspent, 1350);
+  const pea = g.sinks.find((x) => x.key === 'save:bank:3');
+  assert.equal(pea.kind, 'investment');
+  assert.equal(g.sinks.find((x) => x.key === 'save:bank:2').kind, 'savings');
+  const sumIn = Math.round(g.sources.reduce((s, x) => s + x.value, 0) * 100) / 100;
+  const sumOut = Math.round(g.sinks.reduce((s, x) => s + x.value, 0) * 100) / 100;
+  assert.equal(sumIn, sumOut);
+});
