@@ -1622,3 +1622,35 @@ button.subcal-row { cursor: pointer; }
 .td-add input { width: 230px; }
 .td-pick { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
 .td-pick .chip { border: 1px solid var(--border); cursor: pointer; font-family: inherit; }
+
+/* Allocation › Cible dans le temps (changements de cible programmés) */
+.alloc-target .plan-tag { display: block; color: var(--accent); font-size: 0.74rem; font-weight: 550; white-space: nowrap; }
+.plan-card .card-head { gap: 10px; }
+.plan-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.plan-item { border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; background: var(--surface); }
+.plan-item.applied { opacity: 0.7; }
+.plan-when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.plan-badge { font-size: 0.76rem; color: var(--text-3); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; }
+.plan-lines { margin: 6px 0 0; padding-left: 18px; font-variant-numeric: tabular-nums; }
+.plan-note { margin: 6px 0 0; }
+.plan-actions { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.plan-actions .btn-danger-link { margin-top: 0; }
+.plan-chart-box { margin-top: 14px; }
+.plan-chart-box summary { cursor: pointer; font-weight: 550; }
+.plan-chart h4 { margin: 12px 0 4px; font-size: 0.9rem; color: var(--text-2); }
+.plan-canvas { position: relative; height: 230px; }
+.plan-editor { display: grid; gap: 16px; }
+.plan-when-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.plan-field { display: inline-flex; align-items: center; gap: 8px; }
+.plan-field input[type="number"] { width: 80px; }
+.plan-note-field { display: grid; gap: 4px; }
+.plan-note-field input { width: 100%; }
+.plan-kind-head { display: flex; align-items: center; gap: 10px; }
+.plan-kind-head h4 { margin: 0; font-size: 0.95rem; }
+.plan-grid { display: grid; grid-template-columns: minmax(120px, 1fr) repeat(3, auto); gap: 6px 8px; align-items: center; margin-top: 8px; }
+.plan-gh { font-size: 0.76rem; color: var(--text-3); }
+.plan-line small { display: block; color: var(--text-3); font-size: 0.76rem; }
+.plan-line.changed { color: var(--accent); font-weight: 600; }
+.plan-grid .pct-input { gap: 3px; }
+.plan-grid .pct-input input { width: 60px; padding-left: 6px; padding-right: 6px; }
+.plan-editor-actions { display: flex; gap: 10px; }

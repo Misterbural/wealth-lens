@@ -265,7 +265,7 @@ function drawMonteCarlo() {
   // Calcul dans un Worker : l'écran reste fluide pendant le calcul.
   if (!box.querySelector('canvas')) box.innerHTML = `<p class="empty">${esc(tr('Running simulation…', 'Calcul de la simulation…'))}</p>`;
   runMonteCarlo({
-    settings: { ...d.settings, monteCarlo: mc }, targets: d.targets, startMonth: TODAY, startCapital: totals(d.positions).total, endMonth: goal,
+    settings: { ...d.settings, monteCarlo: mc }, targets: d.targets, plan: d.targetPlan, startMonth: TODAY, startCapital: totals(d.positions).total, endMonth: goal,
     seed: local.seed, threshold: needs.needed, thresholdGrowth: Number(d.settings.rente.inflation) || 0, equityHistory: mc.method === 'normale' ? null : hist?.returns,
   }).then((raw) => {
     const card = $('#mc-card');

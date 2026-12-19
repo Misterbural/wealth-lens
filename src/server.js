@@ -69,6 +69,8 @@ const STATIC = {
   '/patrimoine-overview.js': ['public/patrimoine-overview.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-positions.js': ['public/patrimoine-positions.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-allocation.js': ['public/patrimoine-allocation.js', 'text/javascript; charset=utf-8'],
+  '/patrimoine-target-plan.js': ['public/patrimoine-target-plan.js', 'text/javascript; charset=utf-8'],
+  '/target-plan-ui.js': ['public/target-plan-ui.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-goals-ui.js': ['public/patrimoine-goals-ui.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-projection.js': ['public/patrimoine-projection.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-lens.js': ['public/patrimoine-lens.js', 'text/javascript; charset=utf-8'],
@@ -110,6 +112,7 @@ const STATIC = {
   '/mobile-portefeuille.js': ['public/mobile-portefeuille.js', 'text/javascript; charset=utf-8'],
   '/mobile-perf.js': ['public/mobile-perf.js', 'text/javascript; charset=utf-8'],
   '/mobile-avenir.js': ['public/mobile-avenir.js', 'text/javascript; charset=utf-8'],
+  '/mobile-target-plan.js': ['public/mobile-target-plan.js', 'text/javascript; charset=utf-8'],
   '/mobile-backtest.js': ['public/mobile-backtest.js', 'text/javascript; charset=utf-8'],
   '/mobile-conseils.js': ['public/mobile-conseils.js', 'text/javascript; charset=utf-8'],
   '/mobile-reglages.js': ['public/mobile-reglages.js', 'text/javascript; charset=utf-8'],
@@ -438,6 +441,8 @@ async function apiPatrimoine(req, url, getStore, options) {
   if (!id && req.method === 'GET') return { people: store.people(), defaultPerson: store.defaultPerson(), androidPackage: androidConfig().package, lang: store.language() };
   if (id && !action && req.method === 'GET') {
     const pid = decodeURIComponent(id);
+    // Sans planificateur (ou avant son passage), un changement de cible arrivé à échéance s'applique à l'ouverture.
+    if (store.applyTargetPlan(pid).length) await (await options.getAlerts()).check(pid, { today: parisNow().date }).catch(() => {});
     return { ...store.read(pid), bankSynced: (await options.getBank()).synced(pid) };
   }
   if (id && action === 'budget' && sub) {

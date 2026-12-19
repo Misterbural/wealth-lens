@@ -33,7 +33,7 @@ Suivez l’évolution de votre patrimoine total **face à la courbe théorique a
 </table>
 
 ### 2. Suivi de l’allocation par classe d’actifs et par poche
-Définissez vos pondérations cibles à trois niveaux (classes d’actifs, poches Actions, poche obligataire) avec vos fourchettes d’alerte. Wealth Lens compare en permanence le portefeuille long terme à la cible, chiffre les écarts en points et en euros, vous alerte quand une poche sort de sa fourchette et calcule **où placer votre prochain versement** pour revenir vers la cible sans rien vendre. L’épargne de sécurité et les projets restent suivis à part, hors cible.
+Définissez vos pondérations cibles à trois niveaux (classes d’actifs, poches Actions, poche obligataire) avec vos fourchettes d’alerte. Wealth Lens compare en permanence le portefeuille long terme à la cible, chiffre les écarts en points et en euros, vous alerte quand une poche sort de sa fourchette et calcule **où placer votre prochain versement** pour revenir vers la cible sans rien vendre. **La cible peut évoluer dans le temps** : programmez une nouvelle part et une nouvelle fourchette pour une ligne à une date ou à un âge (par exemple réduire de moitié une poche à levier à 40 ans) ; le jour venu, la cible bascule toute seule et une alerte dit quoi acheter ou vendre, et d’ici là la projection suit ce calendrier. L’épargne de sécurité et les projets restent suivis à part, hors cible.
 
 <p align="center">
   <img src="docs/screenshots/desktop-allocation.png" alt="Allocation par classe d’actifs et par poche" />
@@ -95,7 +95,7 @@ Au lancement de l’application et à chaque changement de profil, le **capital 
 ### 7. Assistant IA (MCP)
 Wealth Lens intègre un serveur **Model Context Protocol** (Streamable HTTP) sur `POST /mcp`, pour que **Claude.ai (Web & Mobile)**, **ChatGPT**, **Claude Code**, **Claude Desktop** ou **Cursor** puissent interroger votre patrimoine, vos dérives d’allocation, votre performance, vos projections et votre budget, avec les mêmes chiffres que l’application.
 
-- **40 outils aux noms anglais** (`get_summary`, `get_performance`, `get_budget_cashflow`, `plan_contribution`…) : 24 outils de lecture et 16 outils d’écriture. Les anciens noms français restent acceptés pour ne pas casser les prompts existants.
+- **41 outils aux noms anglais** (`get_summary`, `get_performance`, `get_budget_cashflow`, `plan_contribution`…) : 24 outils de lecture et 17 outils d’écriture. Les anciens noms français restent acceptés pour ne pas casser les prompts existants.
 - **Lecture seule par défaut** — les outils d’écriture (saisir un mouvement, catégoriser ou renommer des opérations, créer des règles de budget, gérer tâches et notes, déclencher une synchro bancaire ou un rafraîchissement des cours) sont protégés par un **double verrou** : activation serveur (`MCP_WRITE_ENABLED=true` + `MCP_WRITE_SCOPES`) **et** activation par scope dans **Paramètres → Accès IA (MCP)**. La plupart acceptent `dry_run=true` et chaque écriture est journalisée.
 - **OAuth 2.1 + PKCE (`S256`) & Dynamic Client Registration intégré** — connectez Claude.ai Web/Mobile ou ChatGPT directement sur `https://<votre-domaine>/mcp` avec écran de consentement intégré et jetons rotatifs de 30 jours révocables, **sans Cloudflare Access**. Pour les clients CLI, créez des clés Bearer dédiées (`wlm_...`) par profil dans les Paramètres (Cloudflare Access reste possible en option).
 

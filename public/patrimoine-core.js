@@ -181,7 +181,7 @@ function goalMonth() {
 function curve() {
   const d = state.data;
   const until = [goalMonth(), TODAY].sort((a, b) => monthIndex(b) - monthIndex(a))[0];
-  return buildCurve(d.settings, d.targets, d.history, until);
+  return buildCurve(d.settings, d.targets, d.history, until, d.targetPlan);
 }
 function sortedHistory() {
   return [...state.data.history].sort((a, b) => monthIndex(a.month) - monthIndex(b.month));

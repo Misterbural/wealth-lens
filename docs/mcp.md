@@ -131,7 +131,7 @@ Every tool takes an optional `personne` argument (the profile ID; defaults to th
 - `list_profiles` — Tracked profiles (one profile = one independent household) with their total and quote timestamp
 - `get_summary` — Net worth overview: totals, long-term portfolio vs savings, split by asset class / account / cash, effective equity exposure (leverage included), gap to the expected curve and projection to goal
 - `get_positions` — Holdings with account, ISIN, asset class, pocket, quantity, price, value, weight, plus cost basis and unrealized / realized gains from the ledger (optional filters)
-- `get_target_allocation` — Current vs target weights at three levels (asset classes, equity pockets, bond sleeve) with bands, drifts in points and euros, and broken band rules
+- `get_target_allocation` — Current vs target weights at three levels (asset classes, equity pockets, bond sleeve) with bands, drifts in points and euros, broken band rules, and planned target changes (`changementsProgrammes`: effective date or age, new weights and bands)
 - `get_history` — Net worth history (monthly snapshots and daily closing points) by day, week, or month
 - `get_movements` — Transaction ledger (buys, sells, contributions, dividends, fees…), newest first, with filters
 - `get_daily_change` — Today's (or last session's) move of listed holdings, per line and in total
@@ -163,7 +163,7 @@ Every tool takes an optional `personne` argument (the profile ID; defaults to th
 
 - **Budget (`budget:write`):** `categorize_transactions`, `update_transactions`, `create_budget_rule`, `manage_budget_rule`, `manage_budget_category`, `create_manual_transaction`, `manage_budget_envelope`, `manage_subscription`
 - **Tracking (`suivi:write`):** `manage_task`, `manage_note`
-- **Portfolio (`portefeuille:write`):** `add_movement`, `update_position`, `update_profile`, `record_monthly_statement`
+- **Portfolio (`portefeuille:write`):** `add_movement`, `update_position`, `update_profile`, `record_monthly_statement`, `plan_target_change` (schedule a target change at a date or an age; applied automatically on the day)
 - **Sync (`sync:trigger`):** `sync_banks`, `refresh_quotes`
 
 Most write tools accept `dry_run=true` to preview changes. Every write call is recorded in the audit log shown in **Settings → AI Access (MCP)**.
