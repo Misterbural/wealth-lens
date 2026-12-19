@@ -1239,10 +1239,12 @@ button.subcal-row { cursor: pointer; }
 .td-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
 .td-used { font-size: 12.5px; color: var(--ok); }
 .td-chart { position: relative; height: 200px; margin: 12px 0 6px; }
-.td-years summary { font-size: 13px; color: var(--accent); margin: 8px 0; cursor: pointer; }
+.td-years summary, .td-hidden summary { font-size: 13px; color: var(--accent); margin: 8px 0; cursor: pointer; }
 .td-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .td-table th, .td-table td { padding: 6px 4px; border-bottom: 1px solid var(--border); text-align: left; }
 .td-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .m-td .table-wrap { overflow-x: auto; }
 .td-add { display: flex; gap: 6px; margin-top: 10px; }
 .td-add input { flex: 1; min-width: 0; text-transform: uppercase; }
+
+.td-hidden-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; }

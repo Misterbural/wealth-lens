@@ -45,7 +45,7 @@ import { loadSnapshot } from './reference.js';
 import { authConfigFromEnv, clientIp, openAuth, safeNextPath } from './auth.js';
 import { authorizationServerMetadata, openOAuthMcp, protectedResourceMetadata, publicOrigin } from './oauth-mcp.js';
 import { openUpdates, readPackageVersion } from './updates.js';
-import { openTracking } from './tracking-difference.js';
+import { openTracking, sourceEtfIsins } from './tracking-difference.js';
 
 const MAX_BODY = 25 * 1024 * 1024;
 
@@ -287,6 +287,14 @@ function indexStillListed(db, key) {
   } catch {
     return false;
   }
+}
+
+/** ETF listés par défaut dans la carte d'écart de suivi : catalogue, sinon l'ETF source d'un indice ajouté. */
+function trackingDefaults(key, customEntries = []) {
+  const entry = loadCatalog().indices[key];
+  if (entry?.trackingEtfs?.length) return entry.trackingEtfs;
+  const custom = (customEntries || []).find((e) => e.key === key) || entry;
+  return sourceEtfIsins(custom?.sources || []).map((isin) => ({ isin, name: null, leverage: 1 }));
 }
 
 async function apiCatalog(getIndicesData = null) {
@@ -862,6 +870,7 @@ export function createAppServer({
     backtestDirs: [runtimeBacktestDir, defaultBacktestDir()],
     ...(fetchHistory && { fetchHistory }),
     ...(searchIsin && { searchIsin }),
+    listed: async (key) => trackingDefaults(key, await (await getIndicesData()).customEntries()),
   })));
   const getIndicesData = () => (indicesDataPromise ||= getStore().then((store) => openIndicesData(store, {
     getRebalances,
@@ -1328,7 +1337,8 @@ export function createAppServer({
             if (req.method === 'POST') {
               const body = await readJson(req);
               if (body.op === 'add') return send(res, 200, await tracking.addEtf(idxKey, { isin: body.isin, leverage: body.leverage }));
-              if (body.op === 'remove') return send(res, 200, tracking.removeEtf(idxKey, body.isin));
+              if (body.op === 'remove') return send(res, 200, await tracking.removeEtf(idxKey, body.isin));
+              if (body.op === 'show') return send(res, 200, tracking.showEtf(idxKey, body.isin));
               throw new Error('Unknown tracking operation.');
             }
           }

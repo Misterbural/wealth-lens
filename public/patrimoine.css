@@ -1564,8 +1564,10 @@ button.subcal-row { cursor: pointer; }
 .td-link + .td-link { margin-left: 10px; }
 .td-used { font-size: 0.78rem; color: var(--ok); }
 .td-chart { position: relative; height: 240px; margin: 14px 0 6px; }
-.td-years { margin-top: 8px; }
+.td-years, .td-hidden { margin-top: 8px; }
 .td-add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 .td-add input { width: 210px; text-transform: uppercase; }
 .td-pick { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
 .td-pick .chip { border: 1px solid var(--border); cursor: pointer; font-family: inherit; }
+
+.td-hidden-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; }

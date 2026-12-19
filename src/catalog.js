@@ -18,6 +18,10 @@ export function loadCatalog(file = CATALOG_PATH) {
       label: value.label,
       kind: value.kind || 'index',
       etfs: value.etfs || '',
+      // ETF listed by default in the tracking-difference card: [{ isin, name, leverage }].
+      trackingEtfs: (value.tracking_etfs || [])
+        .filter((x) => x && /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(String(x.isin || '')))
+        .map((x) => ({ isin: String(x.isin), name: x.name ? String(x.name) : null, leverage: [2, 3].includes(Number(x.leverage)) ? Number(x.leverage) : 1 })),
       sources: value.sources || [],
       watchRebalances: value.watch_rebalances === true,
       // Rebalance alerts: `changes` (smart beta: significant changes, detail) or `entries`

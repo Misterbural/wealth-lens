@@ -704,6 +704,18 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
         }
       });
     }
+    for (const b of box.querySelectorAll('[data-td-show]')) {
+      b.addEventListener('click', async () => {
+        const k = local.td.key;
+        try {
+          await api(`/api/indices/${encodeURIComponent(k)}/tracking`, { op: 'show', isin: b.dataset.tdShow });
+          await loadTd(k, { keep: true });
+        } catch (err) {
+          local.td.error = err.message;
+          renderTd();
+        }
+      });
+    }
     for (const b of box.querySelectorAll('[data-td-use]')) {
       b.addEventListener('click', () => {
         const row = local.td.data?.etfs.find((x) => x.id === b.dataset.tdUse);

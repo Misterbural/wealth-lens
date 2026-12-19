@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { leveragedSeries, openTracking, trackingReport, valueAt } from '../src/tracking-difference.js';
+import { isinChecksumOk, leveragedSeries, openTracking, sourceEtfIsins, trackingReport, valueAt } from '../src/tracking-difference.js';
+import { loadCatalog } from '../src/catalog.js';
 import { openStore } from '../src/patrimoine-store.js';
 import { createAppServer } from '../src/server.js';
 
@@ -32,31 +33,36 @@ test('valueAt : dernière valeur connue au plus tard à la date', () => {
   assert.equal(valueAt(d, [1, 2, 3], '2030-01-01'), 3);
 });
 
-test('écart annuel mesuré sur la période commune, frais compris', () => {
-  const bench = { id: 'msci_world', label: 'MSCI World', ...series('2015-01-01', '2025-12-31', 8) };
-  const old = rowsOf(series('2015-01-01', '2025-12-31', 7.7)); // −0,3 pt/an
-  const young = rowsOf(series('2020-06-01', '2025-11-30', 7.9)); // −0,1 pt/an, plus récent
+test('écart annualisé sur 1, 3, 5, 10 ans et depuis le lancement, propre à chaque ETF', () => {
+  const bench = { id: 'msci_world', label: 'MSCI World', ...series('2012-01-01', '2025-12-31', 8) };
+  const old = rowsOf(series('2013-01-01', '2025-12-31', 7.7)); // −0,3 pt/an
+  const young = rowsOf(series('2023-06-01', '2025-12-31', 7.9)); // −0,1 pt/an, lancé il y a 2,5 ans
   const r = trackingReport({ etfs: [{ id: 'A', label: 'Vieux', rows: old }, { id: 'B', label: 'Jeune', rows: young }], benchmark: bench });
   assert.equal(r.relative, false);
-  assert.equal(r.start, '2020-06-01');
-  assert.equal(r.end, '2025-11-28'); // dernier jour ouvré commun
-  const [a, b] = r.etfs;
-  assert.ok(Math.abs(a.common.diff - -0.3) < 0.02, `A ${a.common.diff}`);
-  assert.ok(Math.abs(b.common.diff - -0.1) < 0.02, `B ${b.common.diff}`);
-  // Le plus ancien a aussi son écart sur toute sa vie.
-  assert.equal(a.own.start, '2015-01-01');
+  assert.deepEqual(r.periods, [1, 3, 5, 10]);
+  assert.equal(r.end, '2025-12-31');
+  const a = r.etfs.find((e) => e.id === 'A');
+  const b = r.etfs.find((e) => e.id === 'B');
+  // Le jeune ETF ne raccourcit pas la période du vieux : 10 ans pour A, 1 an seulement pour B.
+  assert.deepEqual(Object.keys(a.periods).map(Number), [1, 3, 5, 10]);
+  assert.deepEqual(Object.keys(b.periods).map(Number), [1]);
+  assert.equal(a.periods[10].start, '2015-12-31');
+  for (const n of [1, 3, 5, 10]) assert.ok(Math.abs(a.periods[n].diff - -0.3) < 0.02, `A ${n} ans ${a.periods[n].diff}`);
+  assert.ok(Math.abs(b.periods[1].diff - -0.1) < 0.02, `B ${b.periods[1].diff}`);
+  assert.equal(a.own.start, '2013-01-01');
+  assert.equal(b.own.start, '2023-06-01');
   assert.ok(Math.abs(a.own.diff - -0.3) < 0.02);
-  assert.equal(b.own, undefined);
+  // Classement sur la plus longue période commune aux deux (1 an) : B (−0,1) avant A (−0,3).
+  assert.deepEqual(r.etfs.map((e) => e.id), ['B', 'A']);
   // Par année : années partielles marquées, écart ≈ −0,3 sur une année pleine.
-  const y2021 = a.common.yearly.find((y) => y.year === 2021);
+  const y2021 = a.own.yearly.find((y) => y.year === 2021);
   assert.equal(y2021.partial, false);
   assert.ok(Math.abs(y2021.diff - -0.3 * 1.08) < 0.05, `${y2021.diff}`);
-  assert.equal(a.common.yearly[0].partial, true);
-  // Écart cumulé : 0 au départ, de plus en plus négatif.
-  assert.equal(a.common.gap[0], 0);
-  assert.ok(a.common.gap.at(-1) < -1);
-  // Suivi régulier : tracking error quasi nulle.
-  assert.ok(a.common.trackingError < 0.05);
+  assert.equal(b.own.yearly[0].partial, true);
+  // Écart cumulé : 0 au départ, de plus en plus négatif ; suivi régulier : tracking error quasi nulle.
+  assert.equal(a.own.gap[0], 0);
+  assert.ok(a.own.gap.at(-1) < -3);
+  assert.ok(a.periods[5].trackingError < 0.05);
   assert.deepEqual(r.warnings, []);
 });
 
@@ -67,25 +73,48 @@ test('ETF à levier : comparé à l’indice à levier journalier reconstitué (
   // ETF = indice à levier moins 0,5 %/an.
   const etf = lev.dates.map((date, i) => ({ date, price: lev.levels[i] * (1 - 0.005) ** ((Date.parse(date) - Date.parse(lev.dates[0])) / (365.25 * DAY)) }));
   const r = trackingReport({ etfs: [{ id: 'X', label: 'USA x2', leverage: 2, rows: etf }], benchmark: bench, rate });
-  const growth = (1 + r.etfs[0].common.indexAnnual / 100);
-  assert.ok(Math.abs(r.etfs[0].common.diff - -0.5 * growth) < 0.05, `${r.etfs[0].common.diff}`);
+  const growth = (1 + r.etfs[0].periods[3].indexAnnual / 100);
+  assert.ok(Math.abs(r.etfs[0].periods[3].diff - -0.5 * growth) < 0.05, `${r.etfs[0].periods[3].diff}`);
   assert.equal(r.etfs[0].leverage, 2);
   // Sans €STR : avertissement.
   const r2 = trackingReport({ etfs: [{ id: 'X', label: 'USA x2', leverage: 2, rows: etf }], benchmark: bench, rate: null });
   assert.match(r2.warnings.join(' '), /€STR/);
 });
 
-test('indice sans série : ETF comparés au premier ; période courte signalée ; ETF sans cours', () => {
-  const a = rowsOf(series('2026-03-01', '2026-11-30', 5));
-  const b = rowsOf(series('2026-03-01', '2026-11-30', 6));
-  const r = trackingReport({ etfs: [{ id: 'A', label: 'Ref', rows: a }, { id: 'B', label: 'Autre', rows: b }, { id: 'C', label: 'Vide', rows: [], error: 'HTTP 404' }], benchmark: null });
+test('indice sans série : ETF comparés au plus ancien ; ETF trop récent ; ETF sans cours', () => {
+  const a = rowsOf(series('2024-03-01', '2026-11-30', 6));
+  const ref = rowsOf(series('2020-03-02', '2026-11-30', 5));
+  const young = rowsOf(series('2026-06-01', '2026-11-30', 5));
+  const r = trackingReport({ etfs: [{ id: 'A', label: 'Autre', rows: a }, { id: 'R', label: 'Ref', rows: ref }, { id: 'Y', label: 'Jeune', rows: young }, { id: 'C', label: 'Vide', rows: [], error: 'HTTP 404' }], benchmark: null });
   assert.equal(r.relative, true);
+  assert.deepEqual(r.etfs.map((e) => e.id), ['R', 'A', 'Y', 'C']);
   assert.equal(r.etfs[0].reference, true);
-  assert.ok(r.etfs[1].common.diff > 0.8 && r.etfs[1].common.diff < 1.2, `${r.etfs[1].common.diff}`);
-  assert.ok(r.etfs[1].common.trackingError < 0.05);
-  assert.equal(r.etfs[2].error, 'HTTP 404');
-  assert.match(r.warnings.join(' '), /moins d’un an/);
+  const other = r.etfs[1];
+  assert.ok(other.periods[1].diff > 0.8 && other.periods[1].diff < 1.2, `${other.periods[1].diff}`);
+  assert.equal(other.periods[3], undefined);
+  assert.ok(other.periods[1].trackingError < 0.05);
+  assert.deepEqual(r.etfs[2].periods, {}, 'moins d’un an : aucune période standard');
+  assert.ok(r.etfs[2].own.years < 1);
+  assert.equal(r.etfs[3].error, 'HTTP 404');
   assert.match(r.warnings.join(' '), /comparés à Ref/);
+});
+
+test('ISIN : clé de contrôle, ISIN des sources d’un indice ajouté, liste du catalogue valide', () => {
+  assert.equal(isinChecksumOk('IE00B4L5Y983'), true);
+  assert.equal(isinChecksumOk('IE00B4L5Y984'), false);
+  assert.deepEqual(sourceEtfIsins([
+    { url: 'https://etf.deutsche-am.com/etfdata/export/GBR/ENG/excel/product/constituent/IE00BJ0KDQ92/' },
+    { url: 'https://www.amundietf.fr/mapi/ProductAPI/getProductsData#FR0007054358', body: { productIds: ['FR0007054358'] } },
+    { type: 'msci', index_code: '990100' },
+  ]), ['IE00BJ0KDQ92', 'FR0007054358']);
+  const { indices } = loadCatalog();
+  for (const [key, e] of Object.entries(indices)) {
+    if (e.kind === 'active') continue;
+    assert.ok(e.trackingEtfs.length >= 1, `${key} : liste d’ETF par défaut`);
+    for (const x of e.trackingEtfs) assert.ok(isinChecksumOk(x.isin) && x.name, `${key} ${x.isin}`);
+    assert.equal(new Set(e.trackingEtfs.map((x) => x.isin)).size, e.trackingEtfs.length, `${key} : doublon`);
+  }
+  assert.deepEqual(indices.nasdaq100.trackingEtfs.filter((x) => x.leverage === 2).map((x) => x.isin), ['FR0010342592']);
 });
 
 test('service : lignes du profil reliées à l’indice + ISIN ajoutés, historique en cache pour la journée', async () => {
@@ -104,17 +133,35 @@ test('service : lignes du profil reliées à l’indice + ISIN ajoutés, histori
     return rowsOf(series('2021-01-01', '2026-12-01', symbol === 'AMU.PA' ? 7.7 : 7.85));
   };
   const searchIsin = async (isin) => (isin === 'FR0014017NX3' ? { symbol: 'AMU.PA', name: 'Amundi' } : { symbol: 'ISH.PA', name: 'iShares MSCI ACWI PEA' });
-  const t = openTracking({ store, backtestDirs: [dir], fetchHistory, searchIsin });
+  // Liste par défaut : une ligne déjà détenue (dédoublonnée) et un ETF qu'on ne détient pas.
+  const listed = async (key) => (key === 'msci_acwi' ? [{ isin: 'FR0014017NX3', name: 'Amundi PEA Global ACWI' }, { isin: 'IE00B44Z5B48', name: 'SPDR MSCI ACWI' }] : []);
+  const t = openTracking({ store, backtestDirs: [dir], fetchHistory, searchIsin, listed });
   await assert.rejects(() => t.addEtf('msci_acwi', { isin: 'pas un isin' }), /ISIN/);
-  await t.addEtf('msci_acwi', { isin: 'fr0000000001' });
+  await assert.rejects(() => t.addEtf('msci_acwi', { isin: 'FR0000000001' }), /clé de contrôle/);
+  await t.addEtf('msci_acwi', { isin: 'fr0000120271' });
   const r = await t.report('msci_acwi', { person: pid });
-  assert.deepEqual(r.etfs.map((e) => [e.label, e.mine, e.extra, e.envelopes]), [['Amundi ACWI', true, false, ['PEA', 'CTO']], ['iShares MSCI ACWI PEA', false, true, []]]);
+  const flags = (e) => [e.isin, e.mine, e.listed, e.extra, e.envelopes];
+  assert.deepEqual(flags(r.etfs[0]), ['FR0014017NX3', true, true, false, ['PEA', 'CTO']], 'ma ligne d’abord, reconnue dans la liste');
+  assert.deepEqual(r.etfs.slice(1).map(flags).sort(), [['FR0000120271', false, false, true, []], ['IE00B44Z5B48', false, true, false, []]]);
+  assert.equal(r.etfs[0].label, 'Amundi ACWI', 'ma ligne garde son libellé');
+  assert.deepEqual(r.etfs.slice(1).map((e) => e.isin).sort(), ['FR0000120271', 'IE00B44Z5B48']);
   assert.equal(r.benchmark.label, 'MSCI ACWI');
-  assert.ok(r.etfs[0].common.diff < r.etfs[1].common.diff);
+  assert.ok(r.etfs[0].periods[5].diff < r.etfs[1].periods[5].diff);
   await t.report('msci_acwi', { person: pid });
-  assert.equal(calls.length, 2, 'cours en cache pour la journée');
-  t.removeEtf('msci_acwi', 'FR0000000001');
-  assert.equal((await t.report('msci_acwi', { person: pid })).etfs.length, 1);
+  assert.equal(calls.length, 3, 'cours en cache pour la journée (un appel par symbole)');
+  // Retirer un ISIN ajouté ; masquer puis réafficher un ETF de la liste par défaut.
+  await t.removeEtf('msci_acwi', 'FR0000120271');
+  await t.removeEtf('msci_acwi', 'IE00B44Z5B48');
+  const masked = await t.report('msci_acwi', { person: pid });
+  assert.deepEqual(masked.etfs.map((e) => e.isin), ['FR0014017NX3']);
+  assert.deepEqual(masked.hidden, [{ isin: 'IE00B44Z5B48', label: 'SPDR MSCI ACWI' }]);
+  t.showEtf('msci_acwi', 'IE00B44Z5B48');
+  assert.equal((await t.report('msci_acwi', { person: pid })).etfs.length, 2);
+  // Ajouter l'ISIN d'un ETF masqué le réaffiche (pas de doublon dans les ajouts).
+  await t.removeEtf('msci_acwi', 'IE00B44Z5B48');
+  await t.addEtf('msci_acwi', { isin: 'IE00B44Z5B48' });
+  assert.deepEqual(t.extras('msci_acwi'), []);
+  assert.equal((await t.report('msci_acwi', { person: pid })).hidden.length, 0);
   // Indice du catalogue sans série (EURO STOXX 50) : pas d'indice de référence.
   assert.equal((await t.report('euro_stoxx_50', { person: pid })).hasSeries, false);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -136,11 +183,21 @@ test('API : GET /api/indices/:key/tracking et ajout/retrait d’un ISIN', async 
     const post = (u, b) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
     assert.equal((await post('/api/indices/msci_world/tracking', { op: 'add', isin: 'IE00B4L5Y983' })).status, 200);
     const r = await (await fetch(`${base}/api/indices/msci_world/tracking?lang=en`)).json();
-    assert.equal(r.etfs.length, 1);
-    assert.equal(r.etfs[0].label, 'iShares Core MSCI World');
-    assert.ok(Math.abs(r.etfs[0].common.diff - -0.2) < 0.03, `${r.etfs[0].common.diff}`);
+    // Liste par défaut du catalogue (7 ETF du MSCI World) ; IE00B4L5Y983 en fait partie, donc pas d'ajout.
+    const listedIsins = loadCatalog().indices.msci_world.trackingEtfs.map((x) => x.isin);
+    assert.deepEqual(r.etfs.map((e) => e.isin).sort(), [...listedIsins].sort());
+    assert.ok(r.etfs.every((e) => e.listed && !e.extra));
+    assert.ok(Math.abs(r.etfs[0].periods[5].diff - -0.2) < 0.03, `${r.etfs[0].periods[5].diff}`);
     assert.equal((await post('/api/indices/msci_world/tracking', { op: 'add', isin: 'nope' })).status >= 400, true);
-    assert.equal((await (await post('/api/indices/msci_world/tracking', { op: 'remove', isin: 'IE00B4L5Y983' })).json()).etfs.length, 0);
+    const hid = await (await post('/api/indices/msci_world/tracking', { op: 'remove', isin: 'IE00B4L5Y983' })).json();
+    assert.deepEqual(hid.hidden, ['IE00B4L5Y983']);
+    const after = await (await fetch(`${base}/api/indices/msci_world/tracking?lang=en`)).json();
+    assert.equal(after.etfs.length, listedIsins.length - 1);
+    assert.equal(after.hidden[0].isin, 'IE00B4L5Y983');
+    assert.deepEqual((await (await post('/api/indices/msci_world/tracking', { op: 'show', isin: 'IE00B4L5Y983' })).json()).hidden, []);
+    // S&P 500 : indice brut signalé.
+    const sp = await (await fetch(`${base}/api/indices/sp500/tracking?lang=fr`)).json();
+    assert.equal(sp.etfs.length, loadCatalog().indices.sp500.trackingEtfs.length);
   } finally {
     await new Promise((r) => server.close(r));
     fs.rmSync(dir, { recursive: true, force: true });
@@ -152,8 +209,8 @@ test('retard continu (drag) = écart de suivi du backtest ; strategyFromTargets 
   // ETF = indice × e^(−0,4 % × t) : retard continu de 0,4 %/an, comme les frais retirés chaque jour du backtest.
   const etf = bench.dates.map((date, i) => ({ date, price: bench.levels[i] * Math.exp(-0.004 * ((Date.parse(date) - Date.parse(bench.dates[0])) / (365.25 * DAY))) }));
   const r = trackingReport({ etfs: [{ id: 'A', label: 'A', rows: etf }], benchmark: bench });
-  assert.ok(Math.abs(r.etfs[0].common.drag - 0.4) < 0.005, `${r.etfs[0].common.drag}`);
-  assert.ok(Math.abs(r.etfs[0].common.diff - -0.4 * 1.08) < 0.01, `${r.etfs[0].common.diff}`);
+  assert.ok(Math.abs(r.etfs[0].periods[10].drag - 0.4) < 0.005, `${r.etfs[0].periods[10].drag}`);
+  assert.ok(Math.abs(r.etfs[0].periods[10].diff - -0.4 * 1.08) < 0.01, `${r.etfs[0].periods[10].diff}`);
   const { strategyFromTargets } = await import('../src/backtest-engine.js');
   const targets = [{ kind: 'pocket', name: 'Monde', pct: 80 }, { kind: 'pocket', name: 'USA x2', pct: 20 }];
   const positions = [{ pocket: 'Monde', indexKey: 'msci_world', quantity: 1, price: 100 }, { pocket: 'USA x2', indexKey: 'msci_usa', leverage: 2, quantity: 1, price: 100 }];

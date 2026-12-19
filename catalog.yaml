@@ -30,6 +30,11 @@
 #   type: report  Active fund reconstructed from monthly manager reports (YAML files in `dir`).
 #                 Always flagged as an estimate.
 #
+# tracking_etfs: ETFs listed by default in the index's tracking-difference card (Settings > Index
+#   data): ISIN, display name, leverage for a daily leveraged ETF. Prices come from Yahoo Finance,
+#   so an iShares ETF is fine here (the server ban above only concerns holdings files). Prefer
+#   accumulating share classes: Yahoo's adjusted prices often miss European dividends.
+#
 # watch_rebalances: true marks the default index watched on initial setup (MSCI World).
 
 indices:
@@ -37,6 +42,14 @@ indices:
     label: MSCI World
     etfs: Xtrackers MSCI World (XDWD), SPDR MSCI World (SPPW), iShares Core MSCI World (SWDA / IWDA), Amundi MSCI World (CW8)
     watch_rebalances: true
+    tracking_etfs:
+      - { isin: IE00B4L5Y983, name: "iShares Core MSCI World (SWDA / IWDA)" }
+      - { isin: LU1781541179, name: "Amundi Core MSCI World (MWRD)" }
+      - { isin: LU1681043599, name: "Amundi MSCI World (CW8)" }
+      - { isin: FR0011869353, name: "Amundi PEA Monde MSCI World (EWLD)" }
+      - { isin: IE00BJ0KDQ92, name: "Xtrackers MSCI World 1C (XDWD)" }
+      - { isin: IE00BFY0GT14, name: "SPDR MSCI World (SPPW)" }
+      - { isin: IE00B60SX394, name: "Invesco MSCI World (MXWO, synthetic)" }
     sources:
       - type: http
         exact: false
@@ -54,6 +67,11 @@ indices:
   msci_acwi:
     label: MSCI ACWI
     etfs: SPDR MSCI ACWI (SPYY), iShares MSCI ACWI (SSAC / ACWI), Amundi MSCI All Country World
+    tracking_etfs:
+      - { isin: IE00B6R52259, name: "iShares MSCI ACWI (SSAC)" }
+      - { isin: IE00B44Z5B48, name: "SPDR MSCI ACWI (SPYY)" }
+      - { isin: LU1829220216, name: "Amundi MSCI All Country World (ACWI)" }
+      - { isin: FR0014017NX3, name: "Amundi PEA Global ACWI" }
     sources:
       - type: http
         exact: false
@@ -66,6 +84,12 @@ indices:
   msci_em:
     label: MSCI Emerging Markets
     etfs: SPDR MSCI EM (SPYM), Xtrackers MSCI EM (XMME), iShares MSCI EM (EEM / IEMA), Amundi PEA Emerging Markets
+    tracking_etfs:
+      - { isin: IE00B4L5YC18, name: "iShares MSCI EM Acc (IEMA)" }
+      - { isin: IE00BTJRMP35, name: "Xtrackers MSCI Emerging Markets 1C (XMME)" }
+      - { isin: IE00B469F816, name: "SPDR MSCI Emerging Markets (SPYM)" }
+      - { isin: LU1681045370, name: "Amundi MSCI Emerging Markets (AEEM)" }
+      - { isin: FR0013412020, name: "Amundi PEA Emergents MSCI EM (PAEEM)" }
     sources:
       - type: http
         exact: false
@@ -84,6 +108,9 @@ indices:
     label: MSCI World Momentum
     rebalance_tracking: changes   # smart beta: alert on significant changes (default for indices: significant entries only)
     etfs: Xtrackers MSCI World Momentum (XDEM), iShares MSCI World Momentum Factor (IWMO)
+    tracking_etfs:
+      - { isin: IE00BP3QZ825, name: "iShares MSCI World Momentum Factor (IWMO)" }
+      - { isin: IE00BL25JP72, name: "Xtrackers MSCI World Momentum 1C (XDEM)" }
     sources:
       - type: http
         exact: false
@@ -96,6 +123,10 @@ indices:
   msci_usa:
     label: MSCI USA
     etfs: Xtrackers MSCI USA (XD9U), iShares MSCI USA UCITS (CSUS / CU1), Amundi MSCI USA Daily 2x (CL2)
+    tracking_etfs:
+      - { isin: IE00B52SFT06, name: "iShares MSCI USA Acc (CSUS)" }
+      - { isin: IE00BJ0KDR00, name: "Xtrackers MSCI USA 1C (XD9U)" }
+      - { isin: FR0010755611, name: "Amundi MSCI USA Daily 2x Leveraged (CL2)", leverage: 2 }
     sources:
       - type: http
         exact: false
@@ -108,6 +139,14 @@ indices:
   sp500:
     label: S&P 500
     etfs: SPDR S&P 500 (SPY5 / SPY), iShares Core S&P 500 (CSPX / IVV), Amundi PEA S&P 500
+    tracking_etfs:
+      - { isin: IE00B5BMR087, name: "iShares Core S&P 500 (CSPX)" }
+      - { isin: IE00BFMXXD54, name: "Vanguard S&P 500 Acc (VUAA)" }
+      - { isin: IE00B6YX5C33, name: "SPDR S&P 500 (SPY5)" }
+      - { isin: IE00B3YCGJ38, name: "Invesco S&P 500 (SPXS, synthetic)" }
+      - { isin: LU1135865084, name: "Amundi S&P 500 (500)" }
+      - { isin: FR0011871128, name: "Amundi PEA S&P 500 (PE500)" }
+      - { isin: FR0011550185, name: "BNP Paribas Easy S&P 500 (ESE)" }
     sources:
       - type: http
         label: SPDR S&P 500 UCITS ETF (SPY5, daily holdings)
@@ -119,6 +158,13 @@ indices:
   nasdaq100:
     label: Nasdaq-100
     etfs: Xtrackers Nasdaq 100 (XNAS), Invesco QQQ / EQQQ, iShares Nasdaq 100 (CNDX), Amundi PEA Nasdaq-100
+    tracking_etfs:
+      - { isin: IE00B53SZB19, name: "iShares Nasdaq 100 (CNDX)" }
+      - { isin: IE00BFZXGZ54, name: "Invesco EQQQ Nasdaq-100 Acc (EQAC)" }
+      - { isin: IE00BMFKG444, name: "Xtrackers Nasdaq 100 1C (XNAS)" }
+      - { isin: LU1681038243, name: "Amundi Nasdaq-100 (ANX)" }
+      - { isin: FR0011871110, name: "Amundi PEA Nasdaq-100 (PUST)" }
+      - { isin: FR0010342592, name: "Amundi Nasdaq-100 Daily 2x Leveraged (LQQ)", leverage: 2 }
     sources:
       - type: http
         label: Xtrackers Nasdaq 100 UCITS ETF 1C (XNAS, daily holdings)
@@ -127,6 +173,10 @@ indices:
   euro_stoxx_50:
     label: EURO STOXX 50
     etfs: Xtrackers EURO STOXX 50 (XESC), iShares Core EURO STOXX 50 (EUE / CSX5), Amundi EURO STOXX 50
+    tracking_etfs:
+      - { isin: IE00B53L3W79, name: "iShares Core EURO STOXX 50 Acc (CSX5)" }
+      - { isin: LU0380865021, name: "Xtrackers EURO STOXX 50 1C (XESC)" }
+      - { isin: FR0007054358, name: "Amundi EURO STOXX 50 II (MSE)" }
     sources:
       - type: http
         label: Xtrackers EURO STOXX 50 UCITS ETF 1C (XESC, daily holdings)
@@ -145,6 +195,10 @@ indices:
   stoxx_europe_600:
     label: STOXX Europe 600
     etfs: Xtrackers STOXX Europe 600 (XSX6), iShares STOXX Europe 600 (EXSA), Amundi STOXX Europe 600
+    tracking_etfs:
+      - { isin: LU0908500753, name: "Amundi Core STOXX Europe 600 (MEUD)" }
+      - { isin: LU0328475792, name: "Xtrackers STOXX Europe 600 1C (XSX6)" }
+      - { isin: DE0002635307, name: "iShares STOXX Europe 600 (EXSA)" }
     sources:
       - type: http
         label: Xtrackers STOXX Europe 600 UCITS ETF 1C (XSX6, daily holdings)
@@ -163,6 +217,8 @@ indices:
   ftse_global_all_cap:
     label: FTSE Global All Cap
     etfs: Vanguard FTSE Global All-Cap UCITS ETF (VGLA), Vanguard Total World Stock ETF (VT)
+    tracking_etfs:
+      - { isin: US9220427424, name: "Vanguard Total World Stock ETF (VT, USD)" }
     sources:
       - type: http
         exact: false

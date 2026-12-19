@@ -2797,12 +2797,14 @@ test('Écart de suivi des ETF : fiche d’indice, raccourci depuis une ligne, aj
   const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-td-e2e-'));
   writeSyntheticBacktest(path.join(testDir, 'backtest'));
   const world = JSON.parse(fs.readFileSync(path.join(testDir, 'backtest', 'msci_world.json'), 'utf8'));
-  // Cours fictifs : MSCI World moins un écart annuel propre à chaque ISIN, depuis 2015 (ou 2021).
-  const LAG = { IE0002XZSHO1: 0.3, FR0010342592: 0, IE00B4L5Y983: 0.15 };
+  // Cours fictifs : MSCI World moins un écart annuel propre à chaque ISIN, depuis 2015 (ou 2024 :
+  // trop récent pour 3, 5 et 10 ans). Les ETF du MSCI World Momentum n'ont pas de cours.
+  const LAG = { IE0002XZSHO1: 0.3, FR0010342592: 0, IE00B4L5Y983: 0.15, LU1781541179: 0.1, LU1681043599: 0.35, FR0011869353: 0.32, IE00BJ0KDQ92: 0.2, IE00BFY0GT14: 0.12, IE00B60SX394: 0.05, IE00B4X9L533: 0.25 };
+  const NAMES = { IE00B4X9L533: 'HSBC MSCI World' };
   const fetchHistory = async (symbol) => {
     const isin = String(symbol).replace(/^TD\./, '');
     if (!(isin in LAG)) return [];
-    const from = isin === 'IE00B4L5Y983' ? '2021-01-04' : '2015-01-02';
+    const from = isin === 'IE00B4L5Y983' ? '2024-01-02' : '2015-01-02';
     const i0 = world.dates.findIndex((d) => d >= from);
     const t0 = Date.parse(world.dates[i0]);
     return world.dates.slice(i0).map((date, j) => ({ date, price: world.levels[i0 + j] * (1 - LAG[isin] / 100) ** ((Date.parse(date) - t0) / (365.25 * 86400000)) }));
@@ -2812,7 +2814,7 @@ test('Écart de suivi des ETF : fiche d’indice, raccourci depuis une ligne, aj
     computeLens: async (b) => demoCompute(b), pushSend: async () => {}, mailSend: async () => {},
     // Pas de rafraîchissement des cours : les lignes gardent leur ISIN sans code de cotation (recherche par ISIN ci-dessous).
     fetchQuotes: async () => [],
-    fetchHistory, searchIsin: async (isin) => ({ symbol: `TD.${isin}`, name: isin === 'IE00B4L5Y983' ? 'iShares Core MSCI World' : null }),
+    fetchHistory, searchIsin: async (isin) => ({ symbol: `TD.${isin}`, name: NAMES[isin] || null }),
     updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } },
   });
   await new Promise((r) => tdServer.listen(0, '127.0.0.1', r));
@@ -2843,7 +2845,14 @@ test('Écart de suivi des ETF : fiche d’indice, raccourci depuis une ligne, aj
         assert.match(txt, /Amundi Nasdaq-100 Daily 2x/);
         assert.match(txt, /×2/);
         assert.match(txt, /−0\.3\d %/, 'écart annuel ≈ −0,3 % (moins bien que l’indice)');
+        // Liste par défaut du MSCI World, par période ; un ETF récent n'a que l'écart sur 1 an.
+        assert.match(txt, /iShares Core MSCI World/);
+        assert.match(txt, /Xtrackers MSCI World 1C/);
+        assert.match(txt, /10 yrs/i);
+        assert.match(txt, /too recent/);
         assert.doesNotMatch(txt, /undefined|NaN|\[object/);
+        // Mes lignes d'abord.
+        assert.match(await card.locator('tbody tr').first().innerText(), /My line/);
         // Carte placée au-dessus de la composition quand on vient d'une ligne.
         assert.ok(await page.evaluate(() => {
           const td = document.querySelector('#idx-td-card');
@@ -2853,13 +2862,27 @@ test('Écart de suivi des ETF : fiche d’indice, raccourci depuis une ligne, aj
         assert.ok(await page.locator('#td-chart').count());
         await shot(page, 'desktop-tracking-difference');
         if (SHOTS) await card.screenshot({ path: path.join(SHOTS, 'desktop-tracking-card.png') });
-        // Ajout d'un ISIN, nom repris de la recherche, période commune raccourcie.
-        await page.fill('#idx-td-card [name="td-isin"]', 'ie00b4l5y983');
+        // Masquer un ETF de la liste, puis le réafficher.
+        await card.locator('.td-table').first().locator('tbody tr', { hasText: 'Invesco MSCI World' }).locator('[data-td-remove]').click();
+        await page.waitForSelector('#idx-td-card .td-hidden', { state: 'visible', timeout: 15000 });
+        assert.equal(await card.locator('tbody tr', { hasText: 'Invesco MSCI World' }).count(), 0);
+        await card.locator('.td-hidden summary').click();
+        await card.locator('[data-td-show="IE00B60SX394"]').click();
+        await page.waitForFunction(() => document.querySelectorAll('#idx-td-card tbody tr').length > 0 && !document.querySelector('#idx-td-card .td-hidden') && /Invesco MSCI World/.test(document.querySelector('#idx-td-card .td-table')?.innerText || ''), { timeout: 15000 });
+        // Clé de contrôle fausse : refusée.
+        await page.fill('#idx-td-card [name="td-isin"]', 'IE00B4X9L534');
         await page.click('#idx-td-card .td-add button');
-        await page.waitForFunction(() => /iShares Core MSCI World/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
-        assert.match(await card.innerText(), /Common period 0?4\/01\/2021/);
+        await page.waitForSelector('#idx-td-card .td-err', { state: 'visible', timeout: 15000 });
+        // Refus attendu (HTTP 400) : retiré des erreurs de la page.
+        const refused = errs.findIndex((e) => / 400 /.test(e));
+        if (refused >= 0) errs.splice(refused, 1);
+        // Ajout d'un ISIN hors liste, nom repris de la recherche.
+        await page.fill('#idx-td-card [name="td-isin"]', 'ie00b4x9l533');
+        await page.click('#idx-td-card .td-add button');
+        await page.waitForFunction(() => /HSBC MSCI World/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
+        assert.match(await card.locator('.td-table').first().locator('tbody tr', { hasText: 'HSBC MSCI World' }).innerText(), /Added/);
         // « Utiliser dans le backtest » : enregistré dans les réglages du profil.
-        await page.locator('#idx-td-card tr', { hasText: 'iShares MSCI World Swap PEA' }).locator('[data-td-use]').click();
+        await card.locator('.td-table').first().locator('tbody tr', { hasText: 'iShares MSCI World Swap PEA' }).locator('[data-td-use]').click();
         await page.waitForSelector('#idx-td-card .td-info', { state: 'visible' });
         await page.waitForFunction(async () => {
           const r = await fetch('/api/patrimoine/alice').then((x) => x.json());
@@ -2867,8 +2890,8 @@ test('Écart de suivi des ETF : fiche d’indice, raccourci depuis une ligne, aj
         }, null, { timeout: 10000 });
         assert.match(await card.innerText(), /Used in the backtest/);
         // Retrait de l'ISIN ajouté.
-        await page.locator('#idx-td-card tr', { hasText: 'iShares Core MSCI World' }).locator('[data-td-remove]').click();
-        await page.waitForFunction(() => !/iShares Core MSCI World/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
+        await card.locator('.td-table').first().locator('tbody tr', { hasText: 'HSBC MSCI World' }).locator('[data-td-remove]').click();
+        await page.waitForFunction(() => !/HSBC MSCI World/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
         // Bouton « Comparer des ETF » de la liste des indices.
         await page.click('#idx-back');
         await page.waitForSelector('#idx-td-pick', { state: 'visible' });

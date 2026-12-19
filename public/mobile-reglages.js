@@ -1580,6 +1580,15 @@ document.addEventListener('click', (e) => {
         refreshSheet();
       });
   }
+  if (el.dataset.tdShow && el.closest('#m-td')) {
+    const k = local.idxTd.key;
+    return api(`/api/indices/${encodeURIComponent(k)}/tracking`, { op: 'show', isin: el.dataset.tdShow })
+      .then(() => loadMobileTd(k, { keep: true }))
+      .catch((err) => {
+        local.idxTd.error = err.message;
+        refreshSheet();
+      });
+  }
   if (el.dataset.tdUse && el.closest('#m-td') && state.data) {
     const r = local.idxTd.data;
     const row = r?.etfs.find((x) => x.id === el.dataset.tdUse);

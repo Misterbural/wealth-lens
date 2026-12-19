@@ -153,22 +153,32 @@ The **⇄ Compare ETFs** button of the index list and the **Measure the gap vs i
 open it directly. Computed by [`src/tracking-difference.js`](../src/tracking-difference.js)
 (`GET /api/indices/:key/tracking`), shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
 
-- **ETFs compared**: the profile's lines linked to the index (one per ISIN, with their quote symbol and
-  leverage), plus ISINs added on the card (stored for the whole instance in the SQLite `meta` table,
-  key `tracking:<index>`). An added ISIN is looked up on Yahoo Finance (symbol and name), with justETF as fallback.
+- **ETFs compared**, in this order: the profile's lines linked to the index (one per ISIN, with their quote
+  symbol and leverage), the index's default list, then ISINs added on the card. The default list is
+  `tracking_etfs` in [`catalog.yaml`](../catalog.yaml) for a default index (the main UCITS ETFs of each issuer,
+  accumulating share classes first, leveraged ones flagged), or the ETF of the composition source for an index
+  you added (ISIN read from its URL). A default ETF can be hidden and shown again; added ISINs (checked with
+  their check digit) and hidden ones are stored for the whole instance in the SQLite `meta` table, keys
+  `tracking:<index>` and `tracking-hidden:<index>`. An ISIN is looked up on Yahoo Finance (symbol and name), with
+  justETF as fallback. iShares ETFs are fine here: only their holdings files block servers.
 - **Prices**: daily prices adjusted for distributions, in euros (`fetchHistory`), so every cost of the fund
-  is included (fees, swap or lending costs, withholding tax on dividends). Cached for the day.
-- **Index**: the daily backtest series (MSCI net in euros, S&P 500 total return, Nasdaq-100 price plus estimated
-  dividend, flagged as approximate). For a daily leveraged ETF, the index is rebuilt day by day like the backtest:
+  is included (fees, swap or lending costs, withholding tax on dividends). Cached for the day. Yahoo's adjusted
+  prices sometimes miss the dividends of a European distributing share class, which is why the default lists
+  prefer accumulating classes.
+- **Index**: the daily backtest series (MSCI net in euros, S&P 500 gross total return, Nasdaq-100 price plus
+  estimated dividend). S&P 500 and Nasdaq-100 are flagged: European ETFs track the net S&P 500, so the gap shown
+  is about 0.2 to 0.3 %/yr worse than the issuer's, but right for the backtest, which uses the same gross series.
+  For a daily leveraged ETF, the index is rebuilt day by day like the backtest:
   `L × index return − (L − 1) × €STR × days/360`. An index without a series (EURO STOXX 50, STOXX Europe 600,
-  FTSE Global All Cap, active funds) compares the ETFs with the first one of the list.
-- **Common period**: from the latest first date to the earliest last date of all the series, so every ETF is
-  measured on the same days. A period under one year is flagged as not reliable. Each ETF also shows its gap
-  since its launch when that is longer.
-- **Figures**: yearly gap = ETF annualised return − index annualised return (negative: the ETF did worse);
-  cumulative gap; tracking error = standard deviation of monthly return differences × √12 (6 months minimum);
-  gap per calendar year.
-- **Use in the backtest**: saves the gap as the tracking difference of the "My target" strategy for this index and
-  leverage (profile setting `backtestTd`, key `index|leverage`). The value saved is the continuous lag
+  FTSE Global All Cap, active funds) compares the ETFs with the one that has the longest history.
+- **Periods**: each ETF is measured over 1, 3, 5 and 10 years up to its last price, and since its launch. A young
+  ETF therefore never shortens the period of the others: it shows "too recent" for the periods it does not cover,
+  and two ETFs compare in the same column. Rows are sorted with my lines first, then from best to worst over the
+  longest period both have.
+- **Figures**: gap = ETF annualised return − index annualised return (negative: the ETF did worse); tracking
+  error = standard deviation of monthly return differences × √12 (6 months minimum), over 5 years or the longest
+  period available; cumulative gap since launch (chart); gap per calendar year.
+- **Use in the backtest**: saves the 5-year gap (else 3 years, else since launch if at least one year) as the
+  tracking difference of the "My target" strategy for this index and leverage (profile setting `backtestTd`, key `index|leverage`). The value saved is the continuous lag
   `−ln(cumulative ratio) / years`, the form the backtest removes day by day, which is the yearly gap divided by
   (1 + index return).

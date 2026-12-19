@@ -170,23 +170,34 @@ Chaque fiche d'indice (Paramètres → Données d'indices & sources, sur ordinat
 [`src/tracking-difference.js`](../../src/tracking-difference.js) (`GET /api/indices/:key/tracking`), affichage :
 [`public/tracking-ui.js`](../../public/tracking-ui.js).
 
-- **ETF comparés** : les lignes du profil reliées à l'indice (une par ISIN, avec leur code de cotation et leur
-  levier), plus les ISIN ajoutés sur la carte (enregistrés pour toute l'instance dans la table SQLite `meta`,
-  clé `tracking:<indice>`). Un ISIN ajouté est cherché sur Yahoo Finance (symbole et nom), avec justETF en secours.
+- **ETF comparés**, dans cet ordre : les lignes du profil reliées à l'indice (une par ISIN, avec leur code de
+  cotation et leur levier), la liste par défaut de l'indice, puis les ISIN ajoutés sur la carte. La liste par
+  défaut est `tracking_etfs` dans [`catalog.yaml`](../../catalog.yaml) pour un indice par défaut (les principaux
+  ETF UCITS de chaque émetteur, parts capitalisantes d'abord, ETF à levier signalés), ou l'ETF de la source de
+  composition pour un indice que vous avez ajouté (ISIN lu dans son adresse). Un ETF de la liste peut être masqué
+  puis réaffiché ; les ISIN ajoutés (vérifiés par leur clé de contrôle) et les ETF masqués sont enregistrés pour
+  toute l'instance dans la table SQLite `meta`, clés `tracking:<indice>` et `tracking-hidden:<indice>`. Un ISIN est
+  cherché sur Yahoo Finance (symbole et nom), avec justETF en secours. Les ETF iShares sont acceptés ici : seuls
+  leurs fichiers de composition bloquent les serveurs.
 - **Cours** : cours quotidiens ajustés des distributions, en euros (`fetchHistory`) : tous les frais du fonds sont
   inclus (frais courants, coûts de swap ou de prêt de titres, retenues à la source sur les dividendes). Mis en
-  cache pour la journée.
-- **Indice** : la série quotidienne du backtest (MSCI net en euros, S&P 500 rendement global, Nasdaq-100 cours plus
-  dividende estimé, signalé comme approximatif). Pour un ETF à levier journalier, l'indice est reconstitué jour par
+  cache pour la journée. Les cours ajustés de Yahoo oublient parfois les dividendes d'une part distribuante
+  européenne : les listes par défaut privilégient donc les parts capitalisantes.
+- **Indice** : la série quotidienne du backtest (MSCI net en euros, S&P 500 rendement global brut, Nasdaq-100
+  cours plus dividende estimé). S&P 500 et Nasdaq-100 sont signalés : les ETF européens suivent le S&P 500 net,
+  donc l'écart affiché est plus défavorable d'environ 0,2 à 0,3 %/an que celui de l'émetteur, mais juste pour le
+  backtest, qui utilise la même série brute. Pour un ETF à levier journalier, l'indice est reconstitué jour par
   jour comme dans le backtest : `L × rendement de l'indice − (L − 1) × €STR × jours/360`. Un indice sans série
-  (EURO STOXX 50, STOXX Europe 600, FTSE Global All Cap, fonds actifs) compare les ETF au premier de la liste.
-- **Période commune** : de la plus tardive des premières dates à la plus précoce des dernières, pour mesurer tous
-  les ETF sur les mêmes jours. Une période de moins d'un an est signalée comme peu fiable. Chaque ETF montre aussi
-  son écart depuis son lancement quand il est plus long.
-- **Chiffres** : écart annuel = rendement annualisé de l'ETF − rendement annualisé de l'indice (négatif : l'ETF a
-  fait moins bien) ; écart cumulé ; tracking error = écart-type des écarts de rendement mensuels × √12 (6 mois
-  minimum) ; écart par année civile.
-- **Utiliser dans le backtest** : enregistre l'écart comme écart de suivi de la stratégie « Ma cible » pour cet
-  indice et ce levier (réglage du profil `backtestTd`, clé `indice|levier`). La valeur enregistrée est le retard
+  (EURO STOXX 50, STOXX Europe 600, FTSE Global All Cap, fonds actifs) compare les ETF à celui qui a l'historique
+  le plus long.
+- **Périodes** : chaque ETF est mesuré sur 1, 3, 5 et 10 ans jusqu'à son dernier cours, et depuis son lancement.
+  Un ETF récent ne raccourcit donc jamais la période des autres : il affiche « trop récent » pour les périodes
+  qu'il ne couvre pas, et deux ETF se comparent dans la même colonne. Tri : mes lignes d'abord, puis du meilleur
+  au moins bon sur la plus longue période qu'ils ont tous les deux.
+- **Chiffres** : écart = rendement annualisé de l'ETF − rendement annualisé de l'indice (négatif : l'ETF a fait
+  moins bien) ; tracking error = écart-type des écarts de rendement mensuels × √12 (6 mois minimum), sur 5 ans ou
+  la plus longue période disponible ; écart cumulé depuis le lancement (courbe) ; écart par année civile.
+- **Utiliser dans le backtest** : enregistre l'écart sur 5 ans (sinon 3 ans, sinon depuis le lancement s'il a au
+  moins un an) comme écart de suivi de la stratégie « Ma cible » pour cet indice et ce levier (réglage du profil `backtestTd`, clé `indice|levier`). La valeur enregistrée est le retard
   continu `−ln(écart cumulé) / années`, la forme que le backtest retire jour après jour, soit l'écart annuel divisé
   par (1 + rendement de l'indice).
