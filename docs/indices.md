@@ -92,7 +92,13 @@ Providers are called once a day per index, not on every view:
 - **Look-through**: `/api/compute` reads `index_holdings`. An index never downloaded (just added) is downloaded
   once, then stored. The portfolio composition is recomputed after the daily download, and in the background
   after each change to positions, movements or targets (`src/lens-cache.js`).
-- **Index pages** read `index_composition_cache`. **Sync** forces a download of that index.
+- **Index pages** read `index_composition_cache`. **Sync** forces a download of that index. The page shows as
+  soon as the composition is read; the detail of the latest rebalance or fund report loads afterwards. The
+  rebalance history (snapshots) is read once, then kept in memory until a snapshot is added or changed.
+- **Nightly warm-up** (from 05:00 Paris, or at the first pass after a restart; `warmIndexPages` in
+  [`src/server.js`](../src/server.js), run in the background by `runPeriodicJobs`): reads the list of indices (and
+  so the rebalance history), then computes the ETF tracking card of each index for the default profile, one index
+  at a time, so Yahoo price histories (kept for the day) and justETF profiles (kept a week) are already there.
 - **Rebalances**: each daily download is compared with the previous snapshot of the same index
   (`checkFetched` in [`src/rebalances.js`](../src/rebalances.js)), with no second download. Every index of the
   list is tracked automatically (active funds excepted); turning tracking off for one index is remembered.
@@ -148,14 +154,18 @@ Providers are called once a day per index, not on every view:
 
 ## ETF tracking difference (real gap, fees included)
 
-Each index page (Settings → Index Data & Sources, desktop and mobile) has an **ETFs tracking this index** card.
-The **⇄ Compare ETFs** button of the index list and the **Measure the gap vs its index** button of a position
-open it directly. Computed by [`src/tracking-difference.js`](../src/tracking-difference.js)
+Each index page (Settings → Index Data & Sources, desktop and mobile) has a **Tracking ETFs** button next to the
+page's other buttons. It opens the **ETFs tracking this index** card just under the page header, above the
+composition; the card is not loaded until it is opened (active funds have no such button). The **⇄ Compare
+ETFs** button of the index list and the **Measure the gap vs its index** button of a position open the page with
+the card already open. Computed by [`src/tracking-difference.js`](../src/tracking-difference.js)
 (`GET /api/indices/:key/tracking?selected=<ids>`), ETF profiles by [`src/etf-info.js`](../src/etf-info.js),
 shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
 
 - **ETF list**: the profile's lines linked to the index (one per ISIN; a sold line, 0 units, stays shown but is not
-  selected), the index's list, then ETFs added on the card. The list is `tracking_etfs` in
+  selected), the index's list, then ETFs added on the card. Only ETFs: a line of the profile that is not one (an
+  employee-savings fund with a French `QS…` code, or an ISIN justETF does not know, remembered a week in
+  `etf_info`) is left out, even when linked to the index. Comparing an active fund is for the Performance tab. The list is `tracking_etfs` in
   [`catalog.yaml`](../catalog.yaml) for a default index (ISIN, name, PEA eligibility, Yahoo symbol, leverage, and
   the leveraged index's currency when it is not the euro), or the ETF of the composition source for an index you
   added (ISIN read from its URL). Assets under management and fees are market data, read live (below), not stored

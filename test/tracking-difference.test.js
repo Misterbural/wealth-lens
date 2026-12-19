@@ -8,7 +8,8 @@ import { dropStale, isinChecksumOk, leveragedSeries, openTracking, repairJumps, 
 import { leverageOf, openEtfInfo, parseIndexList, parseProfile } from '../src/etf-info.js';
 import { loadCatalog } from '../src/catalog.js';
 import { openStore } from '../src/patrimoine-store.js';
-import { createAppServer } from '../src/server.js';
+import { createAppServer, warmIndexPages } from '../src/server.js';
+import { runPeriodicJobs } from '../src/patrimoine-sync.js';
 
 const DAY = 86400000;
 /** Jours ouvrés entre deux dates, avec un niveau qui croît de `annual` %/an (composé chaque jour). */
@@ -235,6 +236,10 @@ test('fiches justETF : fiche ETF et liste d’un indice (HTML de test, sans rés
   fail = true;
   assert.equal((await info.profile('FR0014010HV4')).ticker, 'LWLD');
   assert.equal(calls, 2);
+  // ISIN sans fiche (fonds actif : justETF renvoie vers sa recherche) : « pas un ETF », retenu une semaine.
+  fail = false;
+  const search = openEtfInfo({ store, now: () => at, fetchText: async () => '<html><body><div>Taille du fonds</div></body></html>' });
+  assert.equal((await search.profile('LU1832175001')).notFound, true);
 });
 
 test('service : mes lignes (vendues comprises), liste de l’indice, ajouts épinglés, cache du jour', async () => {
@@ -244,6 +249,8 @@ test('service : mes lignes (vendues comprises), liste de l’indice, ajouts épi
     { label: 'Amundi ACWI', envelope: 'PEA', isin: 'FR0014017NX3', indexKey: 'msci_acwi', assetClass: 'Actions', quantity: 1, price: 10 },
     { label: 'Amundi ACWI', envelope: 'CTO', isin: 'FR0014017NX3', indexKey: 'msci_acwi', assetClass: 'Actions', quantity: 1, price: 10 },
     { label: 'iShares ACWI', envelope: 'CTO', isin: 'IE00B6R52259', indexKey: 'msci_acwi', assetClass: 'Actions', quantity: 0, price: 10 },
+    // Fonds de PEE (FCPE, code « QS… ») relié à l'indice : pas un ETF, pas sur la carte.
+    { label: 'Amundi Actions Internationales ESR', envelope: 'PEE', isin: 'QS0009080175', indexKey: 'msci_acwi', assetClass: 'Actions', quantity: 3, price: 100 },
     { label: 'Autre', isin: 'IE00B4L5Y983', indexKey: 'msci_world', assetClass: 'Actions', quantity: 1, price: 10 },
   ]);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-'));
@@ -390,4 +397,39 @@ test('retard continu (drag) = écart de suivi du backtest ; strategyFromTargets 
   const positions = [{ pocket: 'Monde', indexKey: 'msci_world', quantity: 1, price: 100 }, { pocket: 'USA x2', indexKey: 'msci_usa', leverage: 2, quantity: 1, price: 100 }];
   const { strategy } = strategyFromTargets(targets, positions, ['msci_world', 'msci_usa'], { measuredTd: { 'msci_usa|2': 0.42, 'msci_world|1': null } });
   assert.deepEqual(strategy.lines.map((l) => [l.index, l.leverage, l.td, !!l.measured]), [['msci_world', 1, 0.2, false], ['msci_usa', 2, 0.42, true]]);
+});
+
+test('préchargement nocturne des fiches : une fois par jour à partir de 5 h (Paris), à part, fonds actifs exclus', async () => {
+  const seen = [];
+  const n = await warmIndexPages({
+    getIndicesData: async () => ({ listIndices: async () => ({ indices: [{ key: 'msci_world' }, { key: 'msci_world_x2', leveragedOf: 'msci_world' }, { key: 'independance_europe_small', kind: 'active' }, { key: 'boom' }] }) }),
+    getTracking: async () => ({ report: async (key, { person }) => { seen.push(`${key}:${person}`); if (key === 'boom') throw new Error('x'); return {}; } }),
+    getStore: async () => ({ defaultPerson: () => 'eliott' }),
+    pauseMs: 0,
+  });
+  assert.equal(n, 2);
+  assert.deepEqual(seen, ['msci_world:eliott', 'msci_world_x2:eliott', 'boom:eliott']);
+
+  const state = {};
+  let runs = 0;
+  let release;
+  const warm = () => { runs++; return new Promise((r) => { release = () => r(3); }); };
+  const store = await openStore(':memory:', { people: [{ id: 'alex', name: 'Alex' }] });
+  try {
+    // 03:59 UTC = 04:59 à Paris : trop tôt.
+    assert.deepEqual(await runPeriodicJobs(store, { state, warmIndexPages: warm, now: new Date('2026-12-01T03:59:00Z') }), []);
+    // 05:00 à Paris : lancé sans être attendu.
+    const done = await runPeriodicJobs(store, { state, warmIndexPages: warm, now: new Date('2026-12-01T04:00:00Z') });
+    assert.ok(done.includes('index pages warm-up started'));
+    assert.equal(runs, 1);
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    await runPeriodicJobs(store, { state, warmIndexPages: warm, now: new Date('2026-12-01T15:00:00Z') });
+    assert.equal(runs, 1);
+    await runPeriodicJobs(store, { state, warmIndexPages: warm, now: new Date('2026-12-02T05:00:00Z') });
+    assert.equal(runs, 2);
+    release();
+  } finally {
+    store.close?.();
+  }
 });

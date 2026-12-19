@@ -56,7 +56,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     addDraft: { key: '', label: '', url: '', code: '', etfs: '' },
     removeBusy: false,
     tdPickOpen: false,
-    td: { key: null, data: null, loading: false, error: '', busy: false, message: '', chart: null, scroll: false, top: false, selected: null, picker: null },
+    td: { key: null, data: null, loading: false, error: '', busy: false, message: '', chart: null, scroll: false, open: false, selected: null, picker: null },
   };
 
   const nf = (v, d = 2) => Number(v || 0).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -363,40 +363,45 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     local.rebDate = date;
     local.rebDetail = null;
     local.rebLoading = true;
-    if (redraw) renderDetail();
+    if (redraw === true) renderDetail();
+    let detail = null;
     try {
       const qs = new URLSearchParams({ indice: key, date });
-      local.rebDetail = await api(`/api/rebalances/detail?${qs}`);
+      detail = await api(`/api/rebalances/detail?${qs}`);
     } catch {
-      local.rebDetail = null;
-    } finally {
-      local.rebLoading = false;
-      if (redraw) renderDetail();
+      detail = null;
     }
+    // Une autre fiche ou un autre événement a été ouvert entre-temps : on ne touche à rien.
+    if (local.activeKey !== key || local.rebDate !== date) return;
+    local.rebDetail = detail;
+    local.rebLoading = false;
+    if (redraw) renderDetail();
   }
 
   async function selectFundReport(key, date, redraw = true) {
     local.fundDate = date;
     local.fundDetail = null;
     local.fundLoading = true;
-    if (redraw) renderDetail();
+    if (redraw === true) renderDetail();
+    let detail = null;
     try {
       const qs = date ? `?${new URLSearchParams({ date })}` : '';
-      local.fundDetail = await api(`/api/indices/${encodeURIComponent(key)}/history${qs}`);
+      detail = await api(`/api/indices/${encodeURIComponent(key)}/history${qs}`);
     } catch {
-      local.fundDetail = null;
-    } finally {
-      local.fundLoading = false;
-      if (redraw) renderDetail();
+      detail = null;
     }
+    if (local.activeKey !== key || local.fundDate !== date) return;
+    local.fundDetail = detail;
+    local.fundLoading = false;
+    if (redraw) renderDetail();
   }
 
   async function openIndex(key, { push = true, tracking = false } = {}) {
     const k = String(key || '').trim();
     if (!k) return closeIndex({ push });
-    local.td.scroll = tracking;
-    local.td.top = tracking;
-    loadTd(k);
+    // La carte des ETF reste fermée (et non chargée) tant qu'on ne l'ouvre pas : la fiche s'affiche plus vite.
+    resetTd(tracking);
+    if (tracking) loadTd(k);
     local.cmpOpen = false;
     local.activeKey = k;
     local.detail = null;
@@ -428,13 +433,18 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
       if (local.activeKey !== k || local.cmpOpen) return;
       local.detail = detail;
       local.logos = logos;
+      // Le détail du dernier rebalancement arrive après : la fiche s'affiche sans l'attendre.
       const latestEv = detail.rebalance?.events?.[0];
       if (latestEv) {
-        await selectRebalanceEvent(k, latestEv.after, false);
+        local.rebDate = latestEv.after;
+        local.rebLoading = true;
+        selectRebalanceEvent(k, latestEv.after, 'end');
       }
       const latestFundRep = detail.kind === 'active' ? (detail.fundHistory?.reports || []).find((r) => !r.first) : null;
       if (latestFundRep) {
-        await selectFundReport(k, latestFundRep.asOf, false);
+        local.fundDate = latestFundRep.asOf;
+        local.fundLoading = true;
+        selectFundReport(k, latestFundRep.asOf, 'end');
       }
     } catch (e) {
       if (local.activeKey !== k || local.cmpOpen) return;
@@ -641,8 +651,23 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
 
   // ------------------------------------------------------------------ ETF tracking difference card
 
-  // Ouverte depuis « Comparer des ETF » ou « Mesurer l'écart » : la carte vient juste sous l'en-tête.
-  const tdCardOrder = (comp, bottom) => (local.td.top ? `<div class="card" id="idx-td-card"></div>${comp}${bottom}` : `${comp}<div class="card" id="idx-td-card"></div>${bottom}`);
+  // Ouverte par le bouton « ETF qui répliquent » (ou « Comparer des ETF », « Mesurer l'écart ») : juste sous l'en-tête.
+  const tdCardOrder = (comp, bottom) => (local.td.open ? `<div class="card" id="idx-td-card"></div>${comp}${bottom}` : `${comp}${bottom}`);
+
+  function resetTd(open = false) {
+    tdSeq++;
+    try { local.td.chart?.destroy(); } catch {}
+    local.td = { ...local.td, key: null, data: null, error: '', message: '', selected: null, picker: null, loading: false, chart: null, open, scroll: open };
+  }
+
+  function toggleTd() {
+    const k = local.activeKey;
+    if (!k) return;
+    local.td.open = !local.td.open;
+    local.td.scroll = local.td.open;
+    renderDetail();
+    if (local.td.open && (local.td.key !== k || (!local.td.data && !local.td.loading))) loadTd(k);
+  }
 
   // Un seul chargement à la fois : une coche rapide après une autre ne garde que la dernière réponse.
   let tdSeq = 0;
@@ -968,6 +993,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
           <button type="button" class="btn-secondary" id="idx-back">← ${esc(tr('Back to Settings', 'Retour aux paramètres'))}</button>
           <div class="idx-page-actions">
             <button type="button" class="btn-secondary" id="idx-compare-from">⇄ ${esc(tr('Compare', 'Comparer'))}</button>
+            ${isActiveFund ? '' : `<button type="button" class="btn-secondary${local.td.open ? ' active' : ''}" id="idx-td-toggle" aria-expanded="${local.td.open}">${esc(tr('Tracking ETFs', 'ETF qui répliquent'))}</button>`}
             ${reb.canWatch ? `<button type="button" class="btn-secondary" id="idx-watch-toggle" ${local.watchBusy ? 'disabled' : ''}>${esc(reb.watched ? t('rebalancesRemove') : t('rebalancesAddBtn'))}</button>` : ''}
             ${d.removable && !reb.watched ? `<button type="button" class="btn-secondary" id="idx-remove-btn" ${local.removeBusy ? 'disabled' : ''}>${esc(tr('Remove from the list', 'Retirer de la liste'))}</button>` : ''}
             <button type="button" class="btn-primary" id="idx-sync-btn" ${local.syncing ? 'disabled' : ''}>${esc(local.syncing ? tr('Synchronizing…', 'Synchronisation…') : tr('↻ Synchronize now', '↻ Synchroniser'))}</button>
@@ -1026,6 +1052,7 @@ export function setupIndicesSettings({ api, esc, showTab, onRebalancesChanged = 
     // Bind page actions
     box.querySelector('#idx-back')?.addEventListener('click', () => closeIndex());
     box.querySelector('#idx-compare-from')?.addEventListener('click', () => openCompare(d.key, defaultCompareOther(d.key)));
+    box.querySelector('#idx-td-toggle')?.addEventListener('click', () => toggleTd());
     box.querySelector('#idx-sync-btn')?.addEventListener('click', () => syncCurrentIndex());
     box.querySelector('#idx-watch-toggle')?.addEventListener('click', () => toggleWatch());
     box.querySelector('#idx-remove-btn')?.addEventListener('click', () => removeCurrentIndex());
