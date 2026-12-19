@@ -136,18 +136,18 @@ Chaque outil accepte un argument facultatif `personne` (identifiant du profil ; 
 - `get_movements` — Journal des opérations (achats, ventes, versements, dividendes, frais…), du plus récent au plus ancien, avec filtres
 - `get_daily_change` — Variation de la séance en cours (ou de la dernière séance) des lignes cotées, ligne par ligne et au total
 - `get_goals` — Objectifs d’épargne avec positions rattachées, avancement, rendement nécessaire, projection et verdict
-- `get_alerts_and_tasks` — Alertes des 30 derniers jours, tâches à faire et notes enregistrées
+- `get_alerts_and_tasks` — Alertes des 30 derniers jours (fourchettes de la cible, baisses, synchro bancaire, changements de prix d’abonnement et nouveaux prélèvements récurrents, tâches à échéance sous 7 jours), tâches à faire (ponctuelles ou annuelles) et notes enregistrées
 - `get_wealth_indicators` — Pyramide du patrimoine, matelas de sécurité (mois couverts), profil fiscal, taux d’épargne, score /100 et observations
 - `get_bank_status` — État des connexions bancaires DSP2 (Enable Banking), expiration du consentement, comptes synchronisés et dernières lectures
 
 **Budget**
 
-- `get_budget_summary` — Synthèse d’un cycle de paie ou d’une année : revenus, dépenses, épargne nette, taux d’épargne, enveloppes, principales catégories, opérations à trier
-- `get_budget_cashflow` — Graphe de flux (Sankey) : revenus, retraits livrets, dépenses par catégorie, épargne versée, reste sur comptes courants
+- `get_budget_summary` — Synthèse d’un cycle de paie ou d’une année : revenus, dépenses, épargne nette, taux d’épargne, versements vers les livrets (`savedCash`) et vers l’investissement (`invested`), enveloppes, principales catégories, opérations à trier
+- `get_budget_cashflow` — Graphe de flux (Sankey) : revenus, retraits livrets, dépenses par catégorie, épargne (`savedCash`) et investissement (`invested`) séparés, reste sur comptes courants
 - `get_budget_transactions` — Opérations bancaires et manuelles filtrables et paginées, avec catégorie, source de catégorisation, verrous manuels et statut d’abonnement
 - `get_budget_merchants` — Opérations regroupées par marchand normalisé (nombre, total, catégories, présence d’une règle, exemples de libellés bruts) pour auditer l’historique et préparer des règles
 - `get_budget_categories` — Catégories budgétaires (arbre, feuilles, couleurs) et règles automatiques existantes
-- `get_budget_subscriptions` — Abonnements détectés ou confirmés, coût mensuel normalisé, agenda à 30 jours, hausses de prix
+- `get_budget_subscriptions` — Abonnements détectés ou confirmés, coût mensuel normalisé, agenda à 30 jours, date estimée du prochain salaire avec ce qui reste à payer d’ici là, changements de prix (hausses et baisses)
 - `get_budget_envelopes` — Avancement de chaque enveloppe budgétaire sur le cycle ou l’année
 
 **Calculs & simulations** (rien n’est enregistré ; paramètres « et si » acceptés)
