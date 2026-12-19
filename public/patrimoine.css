@@ -1588,6 +1588,7 @@ button.subcal-row { cursor: pointer; }
 .td-c-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .td-card-name { font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .td-card-isin { flex: none; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.td-card-since { flex: none; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .td-c-v { text-align: right; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .td-group-h .td-c-v { font-size: 11px; font-weight: 650; }
 .td-c-err { grid-column: 3 / -1; text-align: right; font-size: 12px; color: var(--text-3); }
@@ -1654,3 +1655,25 @@ button.subcal-row { cursor: pointer; }
 .plan-grid .pct-input { gap: 3px; }
 .plan-grid .pct-input input { width: 60px; padding-left: 6px; padding-right: 6px; }
 .plan-editor-actions { display: flex; gap: 10px; }
+
+/* Écart à son indice : volet latéral (étroit, comme l'appli mobile) */
+.td-narrow .td-group-h, .td-narrow .td-card { grid-template-columns: minmax(0, 1fr) 64px 58px 44px; column-gap: 8px; }
+.td-narrow .td-group-h { padding: 0 10px 4px; }
+.td-narrow .td-group-h > span:first-child { grid-column: 1; grid-row: 1; }
+.td-narrow .td-card { padding: 8px 28px 8px 10px; row-gap: 1px; }
+.td-narrow .td-card-wrap.has-x .td-card, .td-narrow .td-group-h { padding-right: 28px; }
+.td-narrow .td-c-id { grid-column: 1; grid-row: 1; }
+.td-narrow .td-c-name { grid-column: 1 / -1; grid-row: 2; }
+.td-narrow .td-c-v { grid-row: 1; font-size: 12.5px; }
+.td-narrow .td-c-err { grid-column: 2 / -1; grid-row: 1; }
+.td-narrow .td-card-name { font-size: 12px; }
+.td-narrow .td-card-x { right: 3px; }
+.td-narrow .td-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; }
+.td-narrow .td-kpi > b { font-size: 20px; }
+.td-narrow .td-table th, .td-narrow .td-table td { padding: 6px 6px; }
+.td-kpis.td-kpis-3, .td-narrow .td-kpis.td-kpis-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.td-focus-h { margin: 0 0 10px; font-size: 0.95rem; }
+.td-back { display: inline-block; margin: 0 0 10px; font-size: 0.85rem; }
+.td-use-btn { display: block; width: 100%; margin-top: 10px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
+.td-use-btn:hover { border-color: var(--accent); }
+.td-panel .td-used { display: block; margin-top: 10px; }

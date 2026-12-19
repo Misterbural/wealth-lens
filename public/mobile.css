@@ -1266,6 +1266,7 @@ button.subcal-row { cursor: pointer; }
 .td-c-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .td-card-name { font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .td-card-isin { flex: none; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.td-card-since { flex: none; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .td-c-v { text-align: right; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .td-group-h .td-c-v { font-size: 11px; font-weight: 650; }
 .td-c-err { grid-column: 3 / -1; text-align: right; font-size: 12px; color: var(--text-3); }
@@ -1350,3 +1351,11 @@ button.subcal-row { cursor: pointer; }
 .plan-grid .pct-input span { font-size: 11px; color: var(--text-3); }
 .plan-editor-actions { display: flex; gap: 8px; }
 .plan-editor-actions .btn { flex: 1; }
+
+/* Écart à son indice : panneau du bas dédié */
+.td-kpis.td-kpis-3, .m-td .td-kpis.td-kpis-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.m-td .td-kpis-3 .td-kpi > b { font-size: 18px; }
+.td-focus-h { margin: 4px 0 10px; font-size: 15px; }
+.td-back { display: inline-block; margin: 0 0 8px; font-size: 14px; }
+.td-use-btn { display: block; width: 100%; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 14px; font-weight: 650; }
+.m-td .td-used { display: block; margin-top: 10px; }

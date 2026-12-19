@@ -105,7 +105,9 @@ Les fournisseurs sont appelés une fois par jour et par indice, pas à chaque af
   quotidien, et en arrière-plan après chaque changement des lignes, des mouvements ou de la cible
   (`src/lens-cache.js`).
 - **Fiches d'indice** : elles lisent `index_composition_cache`. **Synchroniser** force le téléchargement de l'indice.
-  La fiche s'affiche dès la composition lue ; le détail du dernier rebalancement ou rapport du gérant arrive
+  Le détail de la fiche est gardé en mémoire tant que la composition, sa date de synchronisation, les
+  rebalancements ou l'entrée du catalogue ne changent pas, et il est reconstruit pour chaque indice après le
+  téléchargement de 10 h et au préchargement nocturne (`warmIndexDetails`). La fiche s'affiche dès la composition lue ; le détail du dernier rebalancement ou rapport du gérant arrive
   ensuite. L'historique des rebalancements (relevés) est lu une fois, puis gardé en mémoire jusqu'à l'ajout ou la
   modification d'un relevé.
 - **Préchargement nocturne** (à partir de 5 h, heure de Paris, ou au premier passage après un redémarrage ;
@@ -172,14 +174,19 @@ Les fournisseurs sont appelés une fois par jour et par indice, pas à chaque af
 
 ## Écart de suivi des ETF (écart réel, frais compris)
 
-Chaque fiche d'indice (Paramètres → Données d'indices & sources, sur ordinateur et mobile) a un bouton
-**ETF qui répliquent** à côté des autres boutons de la fiche. Il ouvre la carte **ETF qui répliquent l'indice**
-juste sous l'en-tête, au-dessus de la composition ; la carte n'est chargée qu'à son ouverture (pas de bouton sur
-la fiche d'un fonds actif). Le bouton **⇄ Comparer des ETF** de la liste des indices et le bouton **Mesurer
-l'écart à son indice** d'une ligne ouvrent la fiche avec la carte déjà ouverte. Calcul :
+Un panneau léger à part (volet latéral sur ordinateur, panneau du bas sur mobile) qui ne charge jamais la
+composition de l'indice. Trois entrées : le bouton **Écart à son indice (frais compris)** d'une ligne (ETF
+seulement, pas les fonds actifs ni d'épargne salariale) montre cette ligne seule : écart par an, frais et hors
+frais en grand, courbe de l'écart cumulé, **Utiliser dans le backtest**, le reste replié, et **Comparer à
+d'autres ETF de cet indice** ; **‹ <ligne>** ramène à la ligne. Le bouton **ETF qui répliquent** d'une fiche
+d'indice (pas sur les fonds actifs) et **⇄ Comparer des ETF** de la liste des indices ouvrent directement la
+comparaison, par-dessus la page, qui reste où elle était. Rien n'est chargé avant l'ouverture du panneau. Calcul :
 [`src/tracking-difference.js`](../../src/tracking-difference.js) (`GET /api/indices/:key/tracking?selected=<ids>`),
 fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tracking-ui.js`](../../public/tracking-ui.js).
 
+- **ETF UCITS seulement**, pour l'instant : listes du catalogue, liste justETF et ISIN ajoutés ne gardent que les
+  ETF domiciliés dans l'Espace économique européen (ISIN commençant par IE, LU, FR, DE… ; `isUcitsIsin`). Le FTSE
+  Global All Cap s'appuie sur le Vanguard FTSE Global All-Cap UCITS ETF (VGLA, IE000VAHT5T0), pas sur le VT américain.
 - **Liste d'ETF** : les lignes du profil reliées à l'indice (une par ISIN ; une ligne vendue, à 0 part, reste
   affichée mais n'est pas sélectionnée), la liste de l'indice, puis les ETF ajoutés sur la carte. Seulement des
   ETF : une ligne du profil qui n'en est pas un (fonds d'épargne salariale à code français `QS…`, ou ISIN inconnu
@@ -190,7 +197,7 @@ fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tr
   composition pour un indice que vous avez ajouté (ISIN lu dans son adresse). Encours et frais sont des données de
   marché, lues en direct (plus bas), pas enregistrées dans le dépôt ; des frais ne sont écrits dans le catalogue que
   pour un ETF que justETF ne référence pas encore.
-- **Fiches** : une ligne pleine largeur par ETF (ticker, nom, ISIN, encours, prix de la part avec sa devise, frais,
+- **Fiches** : une ligne pleine largeur par ETF (ticker, nom, ISIN, premier cours retenu pour la mesure, encours, prix de la part avec sa devise, frais,
   badges PEA et ×2), sélectionnée d'un clic (contour de la couleur de sa courbe),
   groupées éligibles au PEA / hors PEA, par encours. Affichées : mes lignes, les 3 plus gros ETF éligibles au PEA
   et les 3 plus gros autres de la liste, et ceux que j'ai ajoutés ; un ETF sans historique de cours n'est pas affiché (sauf si je l'ai ajouté). **+ Ajouter un ETF** propose les
@@ -203,7 +210,9 @@ fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tr
   départ). Résumé : écart total sur la période, écart par an, frais (TER) et **hors frais** = écart par an + frais
   (négatif : le fonds a perdu plus que ses frais affichés ; positif : prêt de titres ou fiscalité des dividendes
   plus favorable), tracking error ; en grand quand un seul ETF est sélectionné, en tableau sinon. Courbe : écart cumulé
-  de chaque ETF sélectionné, de la couleur de sa fiche. Dessous, repliés : écart par an sur 1, 3, 5, 10 ans et depuis le
+  de chaque ETF sélectionné, de la couleur de sa fiche, lissé par une moyenne glissante centrée (7 mois sur 4 ans et
+  plus, 5 dès 18 mois, 3 en dessous ; la fenêtre se resserre aux deux bouts : la courbe part de 0 et finit sur
+  l'écart réel). Dessous, repliés : écart par an sur 1, 3, 5, 10 ans et depuis le
   lancement de chaque ETF affiché (chacun sur ses propres périodes), et année par année pour les ETF sélectionnés.
 - **Indices à levier** : MSCI World ×2, MSCI USA ×2 et Nasdaq-100 ×2 (`leveraged_indices` dans
   [`catalog.yaml`](../../catalog.yaml), clé `<base>_x2`) ont leur propre fiche, juste après leur indice de base, avec
@@ -225,7 +234,9 @@ fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tr
   n'a pas. Nettoyage avant la mesure : à partir de 5 cours identiques d'affilée, seul le premier est gardé ; les
   premières semaines clairsemées d'une cotation sont écartées ; un pic d'un jour qui revient en 3 séances est
   écarté ; un saut de ×2,5 ou plus (changement d'unité) et un passage du dollar à l'euro non converti sont remis à
-  l'échelle. Les extrémités prennent la moyenne géométrique du rapport ETF / indice sur les 5 dernières séances
+  l'échelle. La taille d'un tel saut est le rapport ETF / indice médian des 5 séances d'après moins celui des 5
+  d'avant : un premier cours faux dans la nouvelle unité ne décale plus tous les suivants (CL2.PA le 2 janvier
+  2012 noircissait 2012 de 5 points). Les extrémités prennent la moyenne géométrique du rapport ETF / indice sur les 5 dernières séances
   (10 à levier), car Paris et l'indice ne clôturent pas au même moment. Les parts distribuantes peuvent encore
   perdre des dividendes chez Yahoo : préférez les parts capitalisantes.
 - **Indice** : la série quotidienne du backtest (MSCI net en euros, S&P 500 rendement global brut, Nasdaq-100

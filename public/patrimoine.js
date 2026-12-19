@@ -5,6 +5,7 @@ import { setupPerf } from '/patrimoine-perf.js';
 import { setupBacktest } from '/patrimoine-backtest.js';
 import { setupRebalances } from '/patrimoine-rebalances.js';
 import { setupIndicesSettings } from '/patrimoine-indices.js';
+import { setupTrackingDrawer } from '/patrimoine-tracking.js';
 import { setupHistoryImport } from '/patrimoine-history-import.js';
 import { initAlerts } from '/patrimoine-alerts-ui.js';
 import { initBank } from '/patrimoine-bank-ui.js';
@@ -108,13 +109,31 @@ const indicesUi = setupIndicesSettings({
   onRebalancesChanged: () => rebalancesUi.reload(),
   // Indice ajouté ou retiré : la liste proposée pour relier une position est rechargée.
   onIndicesChanged: () => api('/api/catalog').then((c) => { state.catalog = c.indices || []; }).catch(() => null),
+});
+
+// « Écart à son indice » (ligne du portefeuille, fiche d'un indice) : dans le volet latéral.
+setupTrackingDrawer({
+  api: (path, body) => api(path, body),
+  esc,
   person: () => state.person,
   backtestTd: () => state.data?.settings?.backtestTd || {},
-  // Écart de suivi mesuré sur la fiche d'un indice : repris par la stratégie « Ma cible » du backtest.
+  // Écart de suivi mesuré : repris par la stratégie « Ma cible » du backtest.
   useInBacktest: (key, td) => {
     if (!state.data) return;
     state.data.settings.backtestTd = { ...(state.data.settings.backtestTd || {}), [key]: td };
     save('settings', 0);
+  },
+  openDrawer: () => {
+    state.posOpen = null;
+    state.allocOpen = null;
+    state.planDraft = null;
+    if ($('#pos-drawer').hidden) state.posDrawerReturn = document.activeElement;
+    $('#pos-drawer').hidden = false;
+    $('#pos-drawer-bg').hidden = false;
+    document.body.classList.add('drawer-open');
+    for (const row of document.querySelectorAll('tr[data-pos-open]')) row.classList.remove('open');
+    requestAnimationFrame(() => $('#pos-drawer').classList.add('in'));
+    $('#pos-drawer-close').focus({ preventScroll: true });
   },
 });
 

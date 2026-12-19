@@ -21,6 +21,7 @@ import {
   RENTE_SLIDERS, TAX_SLIDER, mcParams, renderMonteCarlo, renderMonteCarloParams, renderProjection, renderProjectionNumbers, renderRente, renderRenteSliders, scheduleMonteCarlo, setSetting,
 } from '/patrimoine-projection.js';
 import { refreshLensCompany, renderLens, runLens } from '/patrimoine-lens.js';
+import { openTrackingDrawer } from '/patrimoine-tracking.js';
 import { authUi, backtestUi, historyImportUi, importFile, indicesUi, loadPerson, perf, renderAll, setMasked, showError, showGroup, showOnboarding, showTab } from '/patrimoine.js';
 
 export function bindEvents() {
@@ -288,9 +289,11 @@ export function bindEvents() {
     if (el.closest('#subtabs')) return showTab(el.dataset.tab);
     if (el.dataset.goto) return showTab(el.dataset.goto);
     if (el.dataset.tdMeasure) {
-      closePosDrawer();
-      showTab('reglages');
-      return indicesUi.openIndex(el.dataset.tdMeasure, { tracking: true });
+      const i = Number(el.dataset.tdPos);
+      const p = state.data.positions[i];
+      const base = state.catalog.find((c) => c.key === p?.indexKey)?.label || p?.indexKey || el.dataset.tdMeasure;
+      const label = Number(p?.leverage) > 1 ? `${base} ×${Number(p.leverage)}` : base;
+      return openTrackingDrawer(el.dataset.tdMeasure, { label, isin: String(p?.isin || '').trim().toUpperCase() || null, back: p ? { label: p.label, open: () => openPosDrawer(i) } : null });
     }
     if (el.id === 'refresh-prices') return refreshQuotes(el);
     if (el.id === 'rente-defaults') {

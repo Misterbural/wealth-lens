@@ -96,6 +96,10 @@ test('HTTP API /api/indices: zero-network list, per-index detail with source/syn
     assert.ok(synced.composition.companies.some((c) => /Palantir/i.test(c.company)));
     assert.equal(synced.rebalance.lastCheck.status, 'baseline');
     assert.ok(synced.rebalance.since);
+    // The page kept in memory follows the new stored copy (no stale composition after a sync).
+    const afterSync = await (await fetch(`${base}/api/indices/msci_world`)).json();
+    assert.ok(afterSync.composition.companies.some((c) => /Palantir/i.test(c.company)));
+    assert.ok(afterSync.rebalance.since);
 
     // 6. Custom watched index (with physical iShares product URL) appears automatically in /api/indices and opens cleanly.
     const addedCustom = await (await fetch(`${base}/api/rebalances`, {
