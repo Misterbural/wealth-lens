@@ -161,3 +161,32 @@ Les fournisseurs sont appelés une fois par jour et par indice, pas à chaque af
 - Le suivi des rebalancements ne compare que deux relevés de la même source. Quand la source change (par exemple
   outil MSCI → ETF physique), un nouveau point de départ est enregistré au lieu d'un faux rebalancement
   ([`src/rebalances.js`](../../src/rebalances.js), `sourceChanged`).
+
+## Écart de suivi des ETF (écart réel, frais compris)
+
+Chaque fiche d'indice (Paramètres → Données d'indices & sources, sur ordinateur et mobile) a une carte
+**ETF qui le répliquent**. Le bouton **⇄ Comparer des ETF** de la liste des indices et le bouton
+**Mesurer l'écart à son indice** d'une ligne l'ouvrent directement. Calcul :
+[`src/tracking-difference.js`](../../src/tracking-difference.js) (`GET /api/indices/:key/tracking`), affichage :
+[`public/tracking-ui.js`](../../public/tracking-ui.js).
+
+- **ETF comparés** : les lignes du profil reliées à l'indice (une par ISIN, avec leur code de cotation et leur
+  levier), plus les ISIN ajoutés sur la carte (enregistrés pour toute l'instance dans la table SQLite `meta`,
+  clé `tracking:<indice>`). Un ISIN ajouté est cherché sur Yahoo Finance (symbole et nom), avec justETF en secours.
+- **Cours** : cours quotidiens ajustés des distributions, en euros (`fetchHistory`) : tous les frais du fonds sont
+  inclus (frais courants, coûts de swap ou de prêt de titres, retenues à la source sur les dividendes). Mis en
+  cache pour la journée.
+- **Indice** : la série quotidienne du backtest (MSCI net en euros, S&P 500 rendement global, Nasdaq-100 cours plus
+  dividende estimé, signalé comme approximatif). Pour un ETF à levier journalier, l'indice est reconstitué jour par
+  jour comme dans le backtest : `L × rendement de l'indice − (L − 1) × €STR × jours/360`. Un indice sans série
+  (EURO STOXX 50, STOXX Europe 600, FTSE Global All Cap, fonds actifs) compare les ETF au premier de la liste.
+- **Période commune** : de la plus tardive des premières dates à la plus précoce des dernières, pour mesurer tous
+  les ETF sur les mêmes jours. Une période de moins d'un an est signalée comme peu fiable. Chaque ETF montre aussi
+  son écart depuis son lancement quand il est plus long.
+- **Chiffres** : écart annuel = rendement annualisé de l'ETF − rendement annualisé de l'indice (négatif : l'ETF a
+  fait moins bien) ; écart cumulé ; tracking error = écart-type des écarts de rendement mensuels × √12 (6 mois
+  minimum) ; écart par année civile.
+- **Utiliser dans le backtest** : enregistre l'écart comme écart de suivi de la stratégie « Ma cible » pour cet
+  indice et ce levier (réglage du profil `backtestTd`, clé `indice|levier`). La valeur enregistrée est le retard
+  continu `−ln(écart cumulé) / années`, la forme que le backtest retire jour après jour, soit l'écart annuel divisé
+  par (1 + rendement de l'indice).

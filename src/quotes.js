@@ -28,13 +28,19 @@ async function getJson(url) {
   return res.json();
 }
 
-/** Symbole Yahoo d'un ISIN (préférence : euro, place de Paris, puis la première réponse). */
-export async function yahooSymbolForIsin(isin) {
+/** Cotation Yahoo d'un ISIN (préférence : euro, place de Paris, puis la première réponse) : { symbol, name } ou null. */
+export async function yahooSearchIsin(isin) {
   const data = await getJson(`${YAHOO}/v1/finance/search?q=${encodeURIComponent(isin)}&quotesCount=10&newsCount=0`);
   const quotes = (data.quotes || []).filter((q) => q.symbol && q.isYahooFinance !== false);
   if (!quotes.length) return null;
   const rank = (q) => (q.symbol.endsWith('.PA') ? 0 : /\.(AS|DE|MI|F|BR)$/.test(q.symbol) ? 1 : 2);
-  return quotes.sort((a, b) => rank(a) - rank(b))[0].symbol;
+  const best = quotes.sort((a, b) => rank(a) - rank(b))[0];
+  return { symbol: best.symbol, name: best.longname || best.shortname || null };
+}
+
+/** Symbole Yahoo d'un ISIN (préférence : euro, place de Paris, puis la première réponse). */
+export async function yahooSymbolForIsin(isin) {
+  return (await yahooSearchIsin(isin))?.symbol ?? null;
 }
 
 const fxCache = new Map();

@@ -558,9 +558,10 @@ const INDEX_ALIASES = { msci_usa_quality_ats: 'msci_usa', msci_world_small_cap: 
  * écart le plus large entre la cible et ses seuils d'alerte. Une poche sans indice disponible
  * (fonds actif…) prend l'indice le plus proche (MSCI Europe pour un fonds européen, MSCI ACWI
  * sinon) et le signale dans `substitutes`.
- * targets, positions : données du patrimoine ; available : ids des séries du backtest.
+ * targets, positions : données du patrimoine ; available : ids des séries du backtest ;
+ * measuredTd : { 'indice|levier': écart de suivi mesuré en %/an } (réglage backtestTd du profil).
  */
-export function strategyFromTargets(targets, positions, available, { name = 'Ma cible' } = {}) {
+export function strategyFromTargets(targets, positions, available, { name = 'Ma cible', measuredTd = {} } = {}) {
   const ids = new Set(available);
   const value = (p) => Math.max(0, Number(p.quantity) * Number(p.price) || Number(p.value) || 0);
   const lines = [];
@@ -582,7 +583,10 @@ export function strategyFromTargets(targets, positions, available, { name = 'Ma 
     const pct = Number(t.pct);
     const lo = Number.isFinite(Number(t.min)) && t.min !== null && t.min !== '' ? pct - Number(t.min) : 0;
     const hi = Number.isFinite(Number(t.max)) && t.max !== null && t.max !== '' ? Number(t.max) - pct : 0;
-    lines.push({ index, leverage, weight: pct, band: Math.max(0, lo, hi), pocket: t.name, ...LEVERAGE_DEFAULTS[leverage] });
+    // Écart de suivi mesuré sur la fiche de l'indice (« Utiliser dans le backtest »), sinon valeur par défaut du levier.
+    const raw = index === key ? measuredTd?.[`${index}|${leverage}`] : null;
+    const measured = raw !== null && raw !== undefined && raw !== '' && Number.isFinite(Number(raw)) ? Number(raw) : null;
+    lines.push({ index, leverage, weight: pct, band: Math.max(0, lo, hi), pocket: t.name, ...LEVERAGE_DEFAULTS[leverage], ...(measured !== null && { td: measured, measured: true }) });
   }
   return { strategy: { name, lines, dca: 'laggard', rebalance: { band: lines.some((l) => l.band > 0), minGapMonths: 3, calendar: 'none' } }, substitutes };
 }

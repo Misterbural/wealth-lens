@@ -2792,3 +2792,134 @@ test('Wealth Lens : Settings Index Data list, openable per-index page, two-index
 
 
 
+
+test('Écart de suivi des ETF : fiche d’indice, raccourci depuis une ligne, ajout d’un ISIN et reprise dans le backtest (site & appli)', async () => {
+  const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-td-e2e-'));
+  writeSyntheticBacktest(path.join(testDir, 'backtest'));
+  const world = JSON.parse(fs.readFileSync(path.join(testDir, 'backtest', 'msci_world.json'), 'utf8'));
+  // Cours fictifs : MSCI World moins un écart annuel propre à chaque ISIN, depuis 2015 (ou 2021).
+  const LAG = { IE0002XZSHO1: 0.3, FR0010342592: 0, IE00B4L5Y983: 0.15 };
+  const fetchHistory = async (symbol) => {
+    const isin = String(symbol).replace(/^TD\./, '');
+    if (!(isin in LAG)) return [];
+    const from = isin === 'IE00B4L5Y983' ? '2021-01-04' : '2015-01-02';
+    const i0 = world.dates.findIndex((d) => d >= from);
+    const t0 = Date.parse(world.dates[i0]);
+    return world.dates.slice(i0).map((date, j) => ({ date, price: world.levels[i0 + j] * (1 - LAG[isin] / 100) ** ((Date.parse(date) - t0) / (365.25 * 86400000)) }));
+  };
+  const tdServer = createAppServer({
+    patrimoineDb: path.join(testDir, 'p.db'), dataDir: testDir, access: null,
+    computeLens: async (b) => demoCompute(b), pushSend: async () => {}, mailSend: async () => {},
+    // Pas de rafraîchissement des cours : les lignes gardent leur ISIN sans code de cotation (recherche par ISIN ci-dessous).
+    fetchQuotes: async () => [],
+    fetchHistory, searchIsin: async (isin) => ({ symbol: `TD.${isin}`, name: isin === 'IE00B4L5Y983' ? 'iShares Core MSCI World' : null }),
+    updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } },
+  });
+  await new Promise((r) => tdServer.listen(0, '127.0.0.1', r));
+  const tdBase = `http://127.0.0.1:${tdServer.address().port}`;
+  const post = (url, body) => fetch(tdBase + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  await post('/api/patrimoine-import', demo.data);
+  await post('/api/patrimoine/preferences', { lang: 'en' });
+  try {
+    // 1. Site : panneau d'une ligne → « Mesurer l'écart » → fiche MSCI World, carte en haut.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'dark', locale: 'en-US', timezoneId: 'Europe/Paris' });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      await ctx.route('**/api/compute', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(demoCompute(route.request().postDataJSON())) }));
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(`JS: ${e.message}`));
+      page.on('console', (m) => m.type() === 'error' && errs.push(`Console: ${m.text()}`));
+      try {
+        await page.goto(`${tdBase}/?onglet=positions`);
+        await page.waitForSelector('tr[data-pos-open]', { state: 'visible', timeout: 15000 });
+        await page.locator('tr[data-pos-open]', { hasText: 'iShares MSCI World Swap PEA' }).first().click();
+        await page.click('[data-td-measure="msci_world"]');
+        await page.waitForSelector('#idx-td-card .td-table', { state: 'visible', timeout: 15000 });
+        const card = page.locator('#idx-td-card');
+        const txt = await card.innerText();
+        assert.match(txt, /iShares MSCI World Swap PEA/);
+        assert.match(txt, /My line/);
+        assert.match(txt, /Amundi Nasdaq-100 Daily 2x/);
+        assert.match(txt, /×2/);
+        assert.match(txt, /−0\.3\d %/, 'écart annuel ≈ −0,3 % (moins bien que l’indice)');
+        assert.doesNotMatch(txt, /undefined|NaN|\[object/);
+        // Carte placée au-dessus de la composition quand on vient d'une ligne.
+        assert.ok(await page.evaluate(() => {
+          const td = document.querySelector('#idx-td-card');
+          const comp = document.querySelector('#idx-lens-donuts')?.closest('.card');
+          return !comp || (td.compareDocumentPosition(comp) & Node.DOCUMENT_POSITION_FOLLOWING);
+        }));
+        assert.ok(await page.locator('#td-chart').count());
+        await shot(page, 'desktop-tracking-difference');
+        if (SHOTS) await card.screenshot({ path: path.join(SHOTS, 'desktop-tracking-card.png') });
+        // Ajout d'un ISIN, nom repris de la recherche, période commune raccourcie.
+        await page.fill('#idx-td-card [name="td-isin"]', 'ie00b4l5y983');
+        await page.click('#idx-td-card .td-add button');
+        await page.waitForFunction(() => /iShares Core MSCI World/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
+        assert.match(await card.innerText(), /Common period 0?4\/01\/2021/);
+        // « Utiliser dans le backtest » : enregistré dans les réglages du profil.
+        await page.locator('#idx-td-card tr', { hasText: 'iShares MSCI World Swap PEA' }).locator('[data-td-use]').click();
+        await page.waitForSelector('#idx-td-card .td-info', { state: 'visible' });
+        await page.waitForFunction(async () => {
+          const r = await fetch('/api/patrimoine/alice').then((x) => x.json());
+          return Math.abs((r.settings.backtestTd || {})['msci_world|1'] - 0.3) < 0.02;
+        }, null, { timeout: 10000 });
+        assert.match(await card.innerText(), /Used in the backtest/);
+        // Retrait de l'ISIN ajouté.
+        await page.locator('#idx-td-card tr', { hasText: 'iShares Core MSCI World' }).locator('[data-td-remove]').click();
+        await page.waitForFunction(() => !/iShares Core MSCI World/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
+        // Bouton « Comparer des ETF » de la liste des indices.
+        await page.click('#idx-back');
+        await page.waitForSelector('#idx-td-pick', { state: 'visible' });
+        await page.click('#idx-td-pick');
+        await page.click('[data-idx-td-open="msci_world_momentum"]');
+        await page.waitForFunction(() => /iShares MSCI World Momentum/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
+        assert.match(await card.innerText(), /No price history/);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'pas de débordement horizontal');
+        assert.deepEqual(errs, []);
+      } finally {
+        await ctx.close();
+      }
+    }
+    // 2. Appli : fiche d'une ligne → « Mesurer l'écart » → carte de la fiche d'indice.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', locale: 'en-US', timezoneId: 'Europe/Paris' });
+      await ctx.route((u) => u.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      await ctx.route('**/api/compute', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(demoCompute(route.request().postDataJSON())) }));
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(`JS: ${e.message}`));
+      page.on('console', (m) => m.type() === 'error' && errs.push(`Console: ${m.text()}`));
+      page.on('response', (r) => r.status() >= 400 && errs.push(`${r.status()} ${r.url()}`));
+      try {
+        await page.goto(`${tdBase}/app#reglages`);
+        await page.waitForSelector('[data-rg-open="indices"]', { state: 'visible', timeout: 10000 });
+        await page.click('[data-rg-open="indices"]');
+        await page.waitForSelector('[data-m-td-pick]', { state: 'visible', timeout: 10000 });
+        await page.click('[data-m-td-pick]');
+        await page.click('[data-m-td-open="msci_world"]');
+        await page.waitForSelector('#m-td .td-etf', { state: 'visible', timeout: 15000 });
+        const txt = await page.locator('#m-td').innerText();
+        assert.match(txt, /iShares MSCI World Swap PEA/);
+        assert.match(txt, /−0\.3\d %/);
+        assert.match(txt, /Used in the backtest/, 'réglage enregistré depuis le site');
+        assert.ok(await page.locator('#m-td-chart').count());
+        await shot(page, 'mobile-tracking-difference');
+        if (SHOTS) {
+          await page.locator('#m-td').scrollIntoViewIfNeeded();
+          await page.evaluate(() => document.querySelector('#m-td').scrollIntoView({ block: 'start' }));
+          await page.screenshot({ path: path.join(SHOTS, 'mobile-tracking-card.png') });
+        }
+        assert.doesNotMatch(txt, /undefined|NaN|\[object/);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'pas de débordement horizontal (mobile)');
+        assert.deepEqual(errs, []);
+      } finally {
+        await ctx.close();
+      }
+    }
+  } finally {
+    await new Promise((r) => tdServer.close(r));
+    fs.rmSync(testDir, { recursive: true, force: true });
+  }
+});

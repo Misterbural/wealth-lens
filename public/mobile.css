@@ -1220,3 +1220,29 @@ button.subcal-row { cursor: pointer; }
 .subcal-card { padding: 12px 10px; }
 .bg-rec-all { margin-top: 12px; }
 .bg-rec-all > summary { cursor: pointer; font-weight: 700; padding: 8px 4px; color: var(--text-2); }
+
+/* Écart de suivi des ETF (fiche d'un indice) : public/tracking-ui.js */
+.m-td { margin-top: 14px; }
+.m-td .td-title { margin-top: 0; }
+.td-note { font-size: 12.5px; color: var(--text-3); margin: 4px 2px 8px; }
+.td-small { font-size: 12.5px; }
+.td-warn, .td-err, .td-info { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 8px 10px; border-radius: 10px; margin: 8px 0; font-size: 12.5px; }
+.td-err { border-color: var(--neg); background: var(--neg-soft); }
+.td-info { border-color: var(--accent); background: var(--accent-soft); }
+.td-pos { color: var(--ok); }
+.td-neg { color: var(--neg); }
+.td-etf { margin-top: 8px; }
+.td-etf-name { padding: 10px 12px 2px; font-size: 13.5px; }
+.td-tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); }
+.td-tag.mine { background: var(--accent-soft); color: var(--accent); }
+.td-actions { display: flex; gap: 14px; padding: 6px 12px 10px; }
+.td-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
+.td-used { font-size: 12.5px; color: var(--ok); }
+.td-chart { position: relative; height: 200px; margin: 12px 0 6px; }
+.td-years summary { font-size: 13px; color: var(--accent); margin: 8px 0; cursor: pointer; }
+.td-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.td-table th, .td-table td { padding: 6px 4px; border-bottom: 1px solid var(--border); text-align: left; }
+.td-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.m-td .table-wrap { overflow-x: auto; }
+.td-add { display: flex; gap: 6px; margin-top: 10px; }
+.td-add input { flex: 1; min-width: 0; text-transform: uppercase; }

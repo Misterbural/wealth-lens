@@ -45,6 +45,7 @@ import { loadSnapshot } from './reference.js';
 import { authConfigFromEnv, clientIp, openAuth, safeNextPath } from './auth.js';
 import { authorizationServerMetadata, openOAuthMcp, protectedResourceMetadata, publicOrigin } from './oauth-mcp.js';
 import { openUpdates, readPackageVersion } from './updates.js';
+import { openTracking } from './tracking-difference.js';
 
 const MAX_BODY = 25 * 1024 * 1024;
 
@@ -124,6 +125,7 @@ const STATIC = {
   '/brand-logos.js': ['src/brand-logos.js', 'text/javascript; charset=utf-8'],
   '/merchant-logos.js': ['src/merchant-logos.js', 'text/javascript; charset=utf-8'],
   '/subscription-calendar.js': ['public/subscription-calendar.js', 'text/javascript; charset=utf-8'],
+  '/tracking-ui.js': ['public/tracking-ui.js', 'text/javascript; charset=utf-8'],
   '/data/sp500-eur-tr-monthly-1971-2000.json': ['data/sp500-eur-tr-monthly-1971-2000.json', 'application/json; charset=utf-8'],
   '/backtest-engine.js': ['src/backtest-engine.js', 'text/javascript; charset=utf-8'],
   '/vendor/chart.js': ['node_modules/chart.js/dist/chart.umd.min.js', 'text/javascript; charset=utf-8'],
@@ -781,6 +783,7 @@ export function createAppServer({
   computeLens,
   fetchQuotes,
   fetchHistory,
+  searchIsin,
   rebalanceFetchRaw,
   pushSend,
   mailSend,
@@ -853,6 +856,13 @@ export function createAppServer({
     throw e;
   }));
   let indicesDataPromise = null;
+  let trackingPromise = null;
+  const getTracking = () => (trackingPromise ||= getStore().then((store) => openTracking({
+    store,
+    backtestDirs: [runtimeBacktestDir, defaultBacktestDir()],
+    ...(fetchHistory && { fetchHistory }),
+    ...(searchIsin && { searchIsin }),
+  })));
   const getIndicesData = () => (indicesDataPromise ||= getStore().then((store) => openIndicesData(store, {
     getRebalances,
     dataDir: runtimeDir,
@@ -1298,7 +1308,7 @@ export function createAppServer({
         return send(res, 200, await (await getIndicesData()).compareIndices(url.searchParams.get('a'), url.searchParams.get('b')));
       }
       {
-        const mIdx = /^\/api\/indices\/([^/]+?)(?:\/(sync|history))?$/.exec(url.pathname);
+        const mIdx = /^\/api\/indices\/([^/]+?)(?:\/(sync|history|tracking))?$/.exec(url.pathname);
         if (mIdx) {
           const idxKey = decodeURIComponent(mIdx[1]);
           const idxAct = mIdx[2] || null;
@@ -1308,6 +1318,19 @@ export function createAppServer({
           }
           if (req.method === 'GET' && idxAct === 'history') {
             return send(res, 200, (await getIndicesData()).getFundHistoryDetail(idxKey, url.searchParams.get('date')));
+          }
+          if (idxAct === 'tracking') {
+            const tracking = await getTracking();
+            if (req.method === 'GET') {
+              const lang = url.searchParams.get('lang') === 'en' ? 'en' : url.searchParams.get('lang') === 'fr' ? 'fr' : (await getStore()).language() || 'fr';
+              return send(res, 200, await tracking.report(idxKey, { person: url.searchParams.get('person') || (await getStore()).defaultPerson(), lang }));
+            }
+            if (req.method === 'POST') {
+              const body = await readJson(req);
+              if (body.op === 'add') return send(res, 200, await tracking.addEtf(idxKey, { isin: body.isin, leverage: body.leverage }));
+              if (body.op === 'remove') return send(res, 200, tracking.removeEtf(idxKey, body.isin));
+              throw new Error('Unknown tracking operation.');
+            }
           }
           if (req.method === 'POST' && idxAct === 'sync') {
             return send(res, 200, await (await getIndicesData()).syncIndex(idxKey));

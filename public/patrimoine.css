@@ -1542,3 +1542,30 @@ button.subcal-row { cursor: pointer; }
 @media (max-width: 980px) { .b-subcal-wrap { grid-template-columns: 1fr; } }
 .b-rec-all > summary { cursor: pointer; list-style: revert; }
 .b-rec-all > summary h3 { display: inline; }
+
+/* Écart de suivi des ETF (fiche d'un indice) : public/tracking-ui.js */
+.td-title { margin: 0 0 4px; }
+.td-note { color: var(--text-3); font-size: 0.82rem; margin: 4px 0 8px; }
+.td-small { font-size: 0.82rem; }
+.td-warn, .td-err, .td-info { border: 1px solid var(--warn-border); border-left-width: 3px; background: var(--warn-bg); padding: 8px 12px; border-radius: var(--radius-sm); margin: 8px 0; font-size: 0.85rem; }
+.td-err { border-color: var(--error-border); background: var(--error-bg); }
+.td-info { border-color: var(--accent); background: var(--accent-soft); }
+.td-pos { color: var(--ok); }
+.td-neg { color: var(--error-border); }
+.td-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.td-table th, .td-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.td-table th { color: var(--text-3); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.02em; }
+.td-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.td-tag { display: inline-block; font-size: 0.72rem; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); }
+.td-tag.mine { background: var(--accent-soft); color: var(--accent); }
+.td-actions { white-space: nowrap; }
+.td-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: 0.82rem; cursor: pointer; }
+.td-link:hover { text-decoration: underline; }
+.td-link + .td-link { margin-left: 10px; }
+.td-used { font-size: 0.78rem; color: var(--ok); }
+.td-chart { position: relative; height: 240px; margin: 14px 0 6px; }
+.td-years { margin-top: 8px; }
+.td-add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.td-add input { width: 210px; text-transform: uppercase; }
+.td-pick { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+.td-pick .chip { border: 1px solid var(--border); cursor: pointer; font-family: inherit; }

@@ -145,3 +145,30 @@ Providers are called once a day per index, not on every view:
 - Rebalance tracking compares two snapshots only when they come from the same source. When the source changes
   (for example MSCI tool → physical ETF), a new baseline is recorded instead of a false rebalance
   ([`src/rebalances.js`](../src/rebalances.js), `sourceChanged`).
+
+## ETF tracking difference (real gap, fees included)
+
+Each index page (Settings → Index Data & Sources, desktop and mobile) has an **ETFs tracking this index** card.
+The **⇄ Compare ETFs** button of the index list and the **Measure the gap vs its index** button of a position
+open it directly. Computed by [`src/tracking-difference.js`](../src/tracking-difference.js)
+(`GET /api/indices/:key/tracking`), shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
+
+- **ETFs compared**: the profile's lines linked to the index (one per ISIN, with their quote symbol and
+  leverage), plus ISINs added on the card (stored for the whole instance in the SQLite `meta` table,
+  key `tracking:<index>`). An added ISIN is looked up on Yahoo Finance (symbol and name), with justETF as fallback.
+- **Prices**: daily prices adjusted for distributions, in euros (`fetchHistory`), so every cost of the fund
+  is included (fees, swap or lending costs, withholding tax on dividends). Cached for the day.
+- **Index**: the daily backtest series (MSCI net in euros, S&P 500 total return, Nasdaq-100 price plus estimated
+  dividend, flagged as approximate). For a daily leveraged ETF, the index is rebuilt day by day like the backtest:
+  `L × index return − (L − 1) × €STR × days/360`. An index without a series (EURO STOXX 50, STOXX Europe 600,
+  FTSE Global All Cap, active funds) compares the ETFs with the first one of the list.
+- **Common period**: from the latest first date to the earliest last date of all the series, so every ETF is
+  measured on the same days. A period under one year is flagged as not reliable. Each ETF also shows its gap
+  since its launch when that is longer.
+- **Figures**: yearly gap = ETF annualised return − index annualised return (negative: the ETF did worse);
+  cumulative gap; tracking error = standard deviation of monthly return differences × √12 (6 months minimum);
+  gap per calendar year.
+- **Use in the backtest**: saves the gap as the tracking difference of the "My target" strategy for this index and
+  leverage (profile setting `backtestTd`, key `index|leverage`). The value saved is the continuous lag
+  `−ln(cumulative ratio) / years`, the form the backtest removes day by day, which is the yearly gap divided by
+  (1 + index return).
