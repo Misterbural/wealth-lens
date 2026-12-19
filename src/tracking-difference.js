@@ -744,8 +744,13 @@ export function openTracking({
   return {
     async report(indexKey, { person = null, lang = 'fr', selected = null } = {}) {
       const list = await candidates(indexKey, person);
-      const etfs = await mapLimit(list, 4, async (e) => {
-        const info = etfInfo && e.isin ? await etfInfo.profile(e.isin).catch(() => null) : null;
+      const all = await mapLimit(list, 4, async (e) => {
+        // Une ligne du profil qui n'est pas un ETF (fonds actif, FCPE d'un PEE…) n'a rien à faire ici :
+        // code de FCPE (« QS… »), ou ISIN sans fiche justETF (et absent de la liste de l'indice).
+        if ((e.mine || e.sold) && !e.listed && !e.extra && /^QS/.test(e.isin || '')) return null;
+        const found = etfInfo && e.isin ? await etfInfo.profile(e.isin).catch(() => null) : null;
+        if ((e.mine || e.sold) && !e.listed && !e.extra && found?.notFound) return null;
+        const info = found?.notFound ? null : found;
         const card = {
           ticker: info?.ticker || null,
           pea: e.pea ?? info?.pea ?? null,
@@ -769,6 +774,7 @@ export function openTracking({
           return { ...e, ...card, label, leverage, leverageBase, rows: [], error: err.message };
         }
       });
+      const etfs = all.filter(Boolean);
       // Indice à levier : la série de son indice de base, mise à levier jour par jour (MSCI ne publie pas
       // gratuitement les niveaux de ses indices à levier).
       const lev = levOf(indexKey);

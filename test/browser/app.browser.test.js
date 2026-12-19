@@ -2941,6 +2941,28 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
         await page.click('[data-idx-td-open="msci_world_momentum"]');
         await page.waitForFunction(() => /No price history for the ETFs of this index yet/.test(document.querySelector('#idx-td-card')?.innerText || ''), { timeout: 15000 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'pas de débordement horizontal');
+        // Fiche ouverte normalement : carte fermée et non chargée ; le bouton « Tracking ETFs » (avec les
+        // autres boutons de la fiche) l'ouvre juste sous l'en-tête, au-dessus de la composition.
+        const tdCalls = [];
+        page.on('request', (r) => /\/tracking(\?|$)/.test(r.url()) && tdCalls.push(r.url()));
+        await page.goto(`${tdBase}/?onglet=reglages&indice=msci_world`);
+        await page.waitForSelector('.idx-page-actions #idx-td-toggle', { state: 'visible', timeout: 15000 });
+        assert.equal(await page.locator('#idx-td-card').count(), 0);
+        assert.equal(tdCalls.length, 0, 'pas de chargement des ETF à l’ouverture de la fiche');
+        await page.click('#idx-td-toggle');
+        await page.waitForSelector('#idx-td-card .td-kpis', { state: 'visible', timeout: 15000 });
+        assert.equal(await page.evaluate(() => document.querySelector('.idx-hero-card').nextElementSibling?.id), 'idx-td-card');
+        assert.equal(await page.getAttribute('#idx-td-toggle', 'aria-expanded'), 'true');
+        if (SHOTS) {
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await page.screenshot({ path: path.join(SHOTS, 'desktop-tracking-button.png') });
+        }
+        await page.click('#idx-td-toggle');
+        await page.waitForFunction(() => !document.querySelector('#idx-td-card'));
+        // Fonds actif : pas de bouton.
+        await page.goto(`${tdBase}/?onglet=reglages&indice=independance_europe_small`);
+        await page.waitForSelector('.idx-page-actions #idx-sync-btn', { state: 'visible', timeout: 15000 });
+        assert.equal(await page.locator('#idx-td-toggle').count(), 0);
         assert.deepEqual(errs, []);
       } finally {
         await ctx.close();
@@ -2981,6 +3003,14 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
         assert.equal(await pressed(page, '#m-td'), 2);
         assert.doesNotMatch(await page.locator('#m-td').innerText(), /undefined|NaN|\[object/);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'pas de débordement horizontal (mobile)');
+        // Fiche ouverte depuis la liste : carte fermée, le bouton l'ouvre.
+        await page.click('[data-m-idx-back]');
+        await page.waitForSelector('[data-m-idx-open="msci_usa"]', { state: 'visible', timeout: 10000 });
+        await page.click('[data-m-idx-open="msci_usa"]');
+        await page.waitForSelector('[data-m-idx-td]', { state: 'visible', timeout: 15000 });
+        assert.equal(await page.locator('#m-td').count(), 0);
+        await page.click('[data-m-idx-td]');
+        await page.waitForSelector('#m-td', { state: 'visible', timeout: 15000 });
         assert.deepEqual(errs, []);
       } finally {
         await ctx.close();

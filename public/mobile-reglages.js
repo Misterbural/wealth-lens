@@ -37,7 +37,7 @@ const local = {
   idxErr: '', idxMsg: '', idxLogos: null, idxOpen: {}, idxFilter: {}, idxSearchOpen: false, idxGeo: 'country',
   idxRebDate: null, idxRebDetail: null, idxRebLoading: false,
   idxFundDate: null, idxFundDetail: null, idxFundLoading: false,
-  idxTd: { key: null, data: null, loading: false, error: '', busy: false, message: '', top: false }, idxTdChart: null, idxTdPick: false,
+  idxTd: { key: null, data: null, loading: false, error: '', busy: false, message: '', open: false, scroll: false }, idxTdChart: null, idxTdPick: false,
   idxCmpA: 'msci_world', idxCmpB: 'sp500', idxCmpData: null, idxCmpLoading: false, idxCmpErr: '', idxCmpTab: 'companies', idxCmpQuery: '',
 };
 
@@ -1023,9 +1023,22 @@ function mobileTdHtml() {
   return `<div class="m-td" id="m-td">${trackingHtml(d.data, { mobile: true, loading: d.loading, error: d.error, busy: d.busy, message: d.message, picker: d.picker, usedTd: state.data?.settings?.backtestTd || {}, canUse: !!state.data })}</div>`;
 }
 
+// Fond de fiche (rebalancement, rapport du gérant) chargé après l'affichage, sans bloquer l'ouverture.
+function mLoadIdxBackground(key, url, field) {
+  const date = local[`${field}Date`];
+  api(url).catch(() => null).then((v) => {
+    if (local.idxKey !== key || local[`${field}Date`] !== date) return;
+    local[`${field}Detail`] = v;
+    local[`${field}Loading`] = false;
+    if (sheetOpen()) refreshSheet();
+  });
+}
+
 async function openMobileIndexDetail(key, { tracking = false } = {}) {
-  local.idxTd.top = tracking;
-  loadMobileTd(key);
+  // La carte des ETF reste fermée (et non chargée) tant qu'on ne l'ouvre pas.
+  mTdSeq++;
+  local.idxTd = { ...local.idxTd, key: null, data: null, error: '', message: '', selected: null, picker: null, loading: false, open: tracking, scroll: tracking };
+  if (tracking) loadMobileTd(key);
   local.idxKey = key;
   local.idxDetail = null;
   local.idxLoading = true;
@@ -1049,12 +1062,14 @@ async function openMobileIndexDetail(key, { tracking = false } = {}) {
     local.idxLogos = logos;
     if (detail.rebalance?.events?.[0]) {
       local.idxRebDate = detail.rebalance.events[0].after;
-      local.idxRebDetail = await api(`/api/rebalances/detail?${new URLSearchParams({ indice: key, date: local.idxRebDate })}`).catch(() => null);
+      local.idxRebLoading = true;
+      mLoadIdxBackground(key, `/api/rebalances/detail?${new URLSearchParams({ indice: key, date: local.idxRebDate })}`, 'idxReb');
     }
     const latestFundRep = detail.kind === 'active' ? (detail.fundHistory?.reports || []).find((r) => !r.first) : null;
     if (latestFundRep) {
       local.idxFundDate = latestFundRep.asOf;
-      local.idxFundDetail = await api(`/api/indices/${encodeURIComponent(key)}/history?${new URLSearchParams({ date: latestFundRep.asOf })}`).catch(() => null);
+      local.idxFundLoading = true;
+      mLoadIdxBackground(key, `/api/indices/${encodeURIComponent(key)}/history?${new URLSearchParams({ date: latestFundRep.asOf })}`, 'idxFund');
     }
   } catch (e) {
     local.idxErr = e.message;
@@ -1394,9 +1409,9 @@ function indexDetailSheet() {
       ${reb.canWatch ? `<button type="button" class="btn" data-m-idx-watch ${busy}>${esc(reb.watched ? t('rebalancesRemove') : t('rebalancesAddBtn'))}</button>` : ''}
     </div>
     <button type="button" class="btn block" style="margin-top:6px" data-m-idx-compare="${esc(d.key)}">⇄ ${esc(tr('Compare with another index', 'Comparer avec un autre indice'))}</button>
-    ${local.idxTd.top ? mobileTdHtml() : ''}
+    ${isActiveFund ? '' : `<button type="button" class="btn block${local.idxTd.open ? ' primary' : ''}" style="margin-top:6px" data-m-idx-td aria-expanded="${local.idxTd.open}">${esc(tr('Tracking ETFs', 'ETF qui répliquent'))}</button>`}
+    ${local.idxTd.open ? mobileTdHtml() : ''}
     ${donutsHtml}
-    ${local.idxTd.top ? '' : mobileTdHtml()}
     ${isActiveFund
       ? `<h3 class="sub-h">${esc(tr('Monthly manager reports', 'Rapports mensuels du gérant'))}</h3>
         <p class="note">${esc(
@@ -1440,8 +1455,8 @@ onSheetRender((el) => {
       }
       : null,
   });
-  if (local.idxTd.top && local.idxTd.data && el.querySelector('#m-td')) {
-    local.idxTd.top = 'shown';
+  if (local.idxTd.scroll && local.idxTd.data && el.querySelector('#m-td')) {
+    local.idxTd.scroll = false;
     el.querySelector('#m-td').scrollIntoView?.({ block: 'start' });
   }
 });
@@ -1564,6 +1579,13 @@ document.addEventListener('click', (e) => {
   }
   if (el.hasAttribute('data-m-td-pick')) {
     local.idxTdPick = !local.idxTdPick;
+    return refreshSheet();
+  }
+  if (el.hasAttribute('data-m-idx-td') && local.idxKey) {
+    const k = local.idxKey;
+    local.idxTd.open = !local.idxTd.open;
+    local.idxTd.scroll = local.idxTd.open;
+    if (local.idxTd.open && (local.idxTd.key !== k || (!local.idxTd.data && !local.idxTd.loading))) loadMobileTd(k);
     return refreshSheet();
   }
   if (el.dataset.mTdOpen) return openMobileIndexDetail(el.dataset.mTdOpen, { tracking: true });

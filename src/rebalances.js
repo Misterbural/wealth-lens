@@ -985,7 +985,23 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
     return prioritizeRebalanceSources(out);
   };
 
-  const loadSnaps = (key) =>
+  // Relevés d'un indice gardés en mémoire tant qu'aucun n'est ajouté, modifié ou retiré : sans cela,
+  // chaque ouverture d'une fiche d'indice relisait et redécodait tous les relevés de tous les indices
+  // suivis (des milliers de lignes chacun), et recalculait leurs différences.
+  const snapMemo = new Map();
+  const snapSig = (key) => {
+    const r = db.prepare('SELECT COUNT(*) AS n, MAX(date) AS d, MAX(fetched_at) AS f, SUM(count) AS c, SUM(length(constituents)) AS l FROM rebalance_snapshots WHERE index_key = ?').get(key);
+    return `${r.n}|${r.d}|${r.f}|${r.c}|${r.l}`;
+  };
+  const loadSnaps = (key) => {
+    const sig = snapSig(key);
+    const hit = snapMemo.get(key);
+    if (hit && hit.sig === sig) return hit.snaps;
+    const snaps = readSnaps(key);
+    snapMemo.set(key, { sig, snaps, events: new Map() });
+    return snaps;
+  };
+  const readSnaps = (key) =>
     db
       .prepare('SELECT index_key, date, role, label, index_code, source_label, source_kind, fetched_at, count, constituents FROM rebalance_snapshots WHERE index_key = ? ORDER BY date ASC')
       .all(key)
@@ -1008,7 +1024,11 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
   // smart beta : changement significatif). Les relevés restent enregistrés.
   const eventsFromSnaps = (snaps, w) => {
     const mode = modeOf(w);
-    return eventsFromSnapshots(snaps).filter((e) => isSignificant(e, mode)).map((e) => ({ ...e, tracking: mode }));
+    const memo = snapMemo.get(w?.key);
+    if (memo && memo.snaps === snaps && memo.events.has(mode)) return memo.events.get(mode);
+    const events = eventsFromSnapshots(snaps).filter((e) => isSignificant(e, mode)).map((e) => ({ ...e, tracking: mode }));
+    if (memo && memo.snaps === snaps) memo.events.set(mode, events);
+    return events;
   };
 
   // Nettoyage (une fois) : relevés « après » enregistrés sur un fichier source incomplet ou

@@ -172,10 +172,15 @@ export function openEtfInfo({ store, fetchText = defaultFetchText, now = () => n
     return once(`p:${id}`, async () => {
       try {
         const html = await fetchText(`${BASE}/etf-profile.html?isin=${id}`);
-        if (!html) return cached ? { ...cached, stale: true } : null;
-        const p = parseProfile(html, id);
-        if (!p.name) throw new Error('fiche illisible');
+        const p = html ? parseProfile(html, id) : null;
         const at = now().toISOString();
+        // Pas de fiche (page introuvable, ou renvoi vers la recherche) : ce n'est pas un ETF référencé
+        // par justETF (fonds actif, FCPE…). Retenu aussi une semaine.
+        if (!p?.name) {
+          const none = { isin: id, notFound: true };
+          db.prepare('INSERT INTO etf_info (isin, data, fetched_at) VALUES (?, ?, ?) ON CONFLICT(isin) DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at').run(id, JSON.stringify(none), at);
+          return { ...none, fetchedAt: at };
+        }
         db.prepare('INSERT INTO etf_info (isin, data, fetched_at) VALUES (?, ?, ?) ON CONFLICT(isin) DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at').run(id, JSON.stringify(p), at);
         return { ...p, fetchedAt: at };
       } catch {

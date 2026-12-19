@@ -105,6 +105,14 @@ Les fournisseurs sont appelés une fois par jour et par indice, pas à chaque af
   quotidien, et en arrière-plan après chaque changement des lignes, des mouvements ou de la cible
   (`src/lens-cache.js`).
 - **Fiches d'indice** : elles lisent `index_composition_cache`. **Synchroniser** force le téléchargement de l'indice.
+  La fiche s'affiche dès la composition lue ; le détail du dernier rebalancement ou rapport du gérant arrive
+  ensuite. L'historique des rebalancements (relevés) est lu une fois, puis gardé en mémoire jusqu'à l'ajout ou la
+  modification d'un relevé.
+- **Préchargement nocturne** (à partir de 5 h, heure de Paris, ou au premier passage après un redémarrage ;
+  `warmIndexPages` dans [`src/server.js`](../../src/server.js), lancé en arrière-plan par `runPeriodicJobs`) : il lit
+  la liste des indices (donc l'historique des rebalancements), puis calcule la carte des ETF de chaque indice pour
+  le profil par défaut, un indice à la fois : les cours Yahoo (gardés la journée) et les fiches justETF (gardées
+  une semaine) sont déjà là à l'ouverture.
 - **Rebalancements** : chaque téléchargement quotidien est comparé au relevé précédent du même indice
   (`checkFetched` dans [`src/rebalances.js`](../../src/rebalances.js)), sans second téléchargement. Tous les indices
   de la liste sont suivis automatiquement (sauf les fonds actifs) ; désactiver le suivi d'un indice est mémorisé.
@@ -164,14 +172,19 @@ Les fournisseurs sont appelés une fois par jour et par indice, pas à chaque af
 
 ## Écart de suivi des ETF (écart réel, frais compris)
 
-Chaque fiche d'indice (Paramètres → Données d'indices & sources, sur ordinateur et mobile) a une carte
-**ETF qui répliquent l'indice**. Le bouton **⇄ Comparer des ETF** de la liste des indices et le bouton
-**Mesurer l'écart à son indice** d'une ligne l'ouvrent directement. Calcul :
+Chaque fiche d'indice (Paramètres → Données d'indices & sources, sur ordinateur et mobile) a un bouton
+**ETF qui répliquent** à côté des autres boutons de la fiche. Il ouvre la carte **ETF qui répliquent l'indice**
+juste sous l'en-tête, au-dessus de la composition ; la carte n'est chargée qu'à son ouverture (pas de bouton sur
+la fiche d'un fonds actif). Le bouton **⇄ Comparer des ETF** de la liste des indices et le bouton **Mesurer
+l'écart à son indice** d'une ligne ouvrent la fiche avec la carte déjà ouverte. Calcul :
 [`src/tracking-difference.js`](../../src/tracking-difference.js) (`GET /api/indices/:key/tracking?selected=<ids>`),
 fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tracking-ui.js`](../../public/tracking-ui.js).
 
 - **Liste d'ETF** : les lignes du profil reliées à l'indice (une par ISIN ; une ligne vendue, à 0 part, reste
-  affichée mais n'est pas sélectionnée), la liste de l'indice, puis les ETF ajoutés sur la carte. La liste est
+  affichée mais n'est pas sélectionnée), la liste de l'indice, puis les ETF ajoutés sur la carte. Seulement des
+  ETF : une ligne du profil qui n'en est pas un (fonds d'épargne salariale à code français `QS…`, ou ISIN inconnu
+  de justETF, retenu une semaine dans `etf_info`) est écartée, même reliée à l'indice. Comparer un fonds actif
+  relève de l'onglet Performance. La liste est
   `tracking_etfs` dans [`catalog.yaml`](../../catalog.yaml) pour un indice par défaut (ISIN, nom, éligibilité PEA,
   symbole Yahoo, levier, et devise de l'indice à levier quand ce n'est pas l'euro), ou l'ETF de la source de
   composition pour un indice que vous avez ajouté (ISIN lu dans son adresse). Encours et frais sont des données de
