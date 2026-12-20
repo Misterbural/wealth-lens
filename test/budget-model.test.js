@@ -711,3 +711,43 @@ test('buildCashflowGraph sépare épargne (livrets) et investissement, y compris
   const sumOut = Math.round(g.sinks.reduce((s, x) => s + x.value, 0) * 100) / 100;
   assert.equal(sumIn, sumOut);
 });
+
+test('buildCashflowGraph : épargne et investissement en net (arbitrage CTO → AV, livret versé/retiré)', () => {
+  const accounts = [{ accountKey: 'bank:1', name: 'Compte Courant', kind: 'CACC' }];
+  const tx = (id, amount, categoryId) => ({ id, accountKey: 'bank:1', amount, categoryId, status: 'BOOK' });
+  // Novembre type : ventes CTO rapatriées (+), versements AV / PEA (−), livrets versés et retirés.
+  const txs = [
+    tx(1, 4000, 1),
+    tx(2, -1500, 6),
+    tx(3, 17952.38, 9), // vente CTO rapatriée
+    tx(4, 8719.02, 9), // vente CTO rapatriée
+    tx(5, -10000, 9), // versement AV
+    tx(6, -11500, 9), // versement AV
+    tx(7, -500, 9), // versement PEA
+    tx(8, -400, 8), // LDDS
+    tx(9, 650, 8), // retrait LDDS
+    tx(10, -300, 8),
+  ];
+  const g = buildCashflowGraph({ transactions: txs, categories: CATS, accounts });
+  assert.equal(g.invested, -4671.4); // 22 000 versés − 26 671,40 rapatriés
+  assert.equal(g.disinvested, 4671.4);
+  assert.equal(g.savedCash, 50); // 700 versés − 650 retirés
+  assert.equal(g.withdrawn, 0);
+  assert.equal(g.saved, round(g.savedCash + g.invested));
+  assert.ok(g.sources.some((s) => s.kind === 'disinvestment' && s.value === 4671.4));
+  assert.ok(!g.sinks.some((s) => s.kind === 'investment'));
+  const sumIn = round(g.sources.reduce((s, x) => s + x.value, 0));
+  const sumOut = round(g.sinks.reduce((s, x) => s + x.value, 0));
+  assert.equal(sumIn, sumOut);
+  assert.equal(g.unspent, 7121.4); // 4000 + 4671,40 − 1500 − 50
+
+  // Un virement interne non appairé reste à part : il ne gonfle ni ne compense l'investissement.
+  const g2 = buildCashflowGraph({ transactions: [tx(1, 3000, 1), tx(2, 5000, 7), tx(3, -6000, 9)], categories: CATS, accounts });
+  assert.equal(g2.invested, 6000);
+  assert.equal(g2.transferredIn, 5000);
+  assert.equal(g2.unspent, 2000);
+});
+
+function round(x) {
+  return Math.round(x * 100) / 100;
+}
