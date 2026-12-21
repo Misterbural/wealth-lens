@@ -2,7 +2,7 @@
 // - cours des positions (quantité connue) depuis Yahoo Finance / CoinGecko, à
 //   l'ouverture de la page (cache de 10 minutes pendant la bourse, jusqu'à la
 //   réouverture quand elle est fermée) et chaque jour de bourse à la clôture
-//   (17 h 35, heure de Paris) ;
+//   (17 h 55, heure de Paris : séance finie à 17 h 35, cours de la source différés de 15 à 20 minutes) ;
 // - cours de bourse seuls pendant la séance, toutes les 10 minutes par défaut
 //   (WEALTH_LENS_MARKET_REFRESH_MINUTES) ;
 // - cours des cryptos seules, 7 j/7, toutes les 10 minutes par défaut
@@ -22,7 +22,12 @@ import { rebalanceSlotKey, resolveRebalanceCadence } from './rebalances.js';
 
 const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
 
-export const MARKET = { open: '09:00', close: '17:35' };
+/**
+ * Heures de Paris. close : première heure à laquelle les sources (cours différés d'environ
+ * 15 minutes) donnent le vrai cours de clôture du fixing de 17 h 35. Avant, un cours relevé juste
+ * après la séance serait gardé comme clôture jusqu'au lendemain matin.
+ */
+export const MARKET = { open: '09:00', close: '17:55' };
 export const CACHE_MINUTES = 10;
 const RETRY_UNTIL = '19:00';
 
@@ -53,13 +58,13 @@ const shiftDate = (date, days) => {
   return d.toISOString().slice(0, 10);
 };
 
-/** Bourse ouverte (Euronext, du lundi au vendredi, 9 h – 17 h 35 ; jours fériés non gérés). */
+/** Cours encore en mouvement (Euronext, du lundi au vendredi, 9 h – 17 h 55 avec le différé ; jours fériés non gérés). */
 export function marketOpen(now = new Date()) {
   const t = parisNow(now);
   return tradingDay(t.weekday) && t.time >= MARKET.open && t.time < MARKET.close;
 }
 
-/** Dernière clôture passée, en heure de Paris (« AAAA-MM-JJ 17:35 »). */
+/** Dernière clôture passée, en heure de Paris (« AAAA-MM-JJ 17:55 »). */
 export function lastClose(now = new Date()) {
   const t = parisNow(now);
   let date = t.date;
@@ -127,7 +132,7 @@ export function marketRefreshMinutes(env = process.env) {
 
 /**
  * Cours de bourse seuls (Yahoo Finance, justETF ; pas les cryptos, qui ont leur propre minuteur),
- * seulement pendant la séance (lundi-vendredi, 9 h – 17 h 35, heure de Paris). Pour chaque personne
+ * seulement pendant la séance (lundi-vendredi, 9 h – 17 h 55, heure de Paris). Pour chaque personne
  * qui a des lignes cotées, si les derniers cours de bourse (pricesAt, mis à jour aussi par la page et
  * le bouton) datent de plus de « minutes ». Renvoie la liste des actions faites.
  */
@@ -348,7 +353,7 @@ const previousMonth = (m) => {
 
 /**
  * Un passage du planificateur. Options : days (jours des points datés, 0 = dimanche),
- * now, fetchQuotes, log. À partir de la clôture (17 h 35) : cours du jour (jour de
+ * now, fetchQuotes, log. À partir de la clôture (17 h 55) : cours du jour (jour de
  * bourse ou dernier jour du mois), puis point daté et relevé mensuel s'il y a lieu.
  * Renvoie la liste des actions faites.
  */

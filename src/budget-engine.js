@@ -13,6 +13,7 @@ import { createMerchantKB, matchKey, normalizeMerchant } from './budget-normaliz
 import {
   buildCashflowGraph,
   completedCycleRanges,
+  billingDay,
   cycleRange,
   effectiveBudgetDate,
   envelopeProgress,
@@ -93,6 +94,40 @@ const CADENCE_BANDS = [
   { cadence: 'annual', min: 350, max: 380, target: 365.25 },
 ];
 
+/**
+ * Dernier prélèvement d'une série confirmée parmi des opérations du même marchand (triées par date),
+ * ou null si rien de nouveau. Un achat fait trop tôt après le précédent prélèvement n'en est pas un
+ * (achat isolé) ; pour une série confirmée automatiquement, un montant plus de deux fois plus grand ou
+ * plus petit non plus.
+ */
+function nextOccurrence(series, ordered) {
+  const band = CADENCE_BANDS.find((b) => b.cadence === series.cadence);
+  let date = series.lastDate;
+  let amount = series.amount;
+  let found = null;
+  for (const t of ordered) {
+    if (!(t.date > date) || daysBetween(date, t.date) < (band?.min ?? 1)) continue;
+    const a = Math.abs(t.amount);
+    if (series.autoConfirmedAt && amount > 0 && (a > amount * 2 || a < amount / 2)) continue;
+    found = t;
+    date = t.date;
+    amount = a;
+  }
+  return found;
+}
+
+/**
+ * Une série confirmée automatiquement tient-elle encore ? Au moins deux opérations, et pas devenue un
+ * marchand courant (plus de deux fois trop d'opérations sur les trois dernières périodes).
+ */
+function stillRecurring(series, matches) {
+  const dates = [...new Set(matches.map((t) => t.date))].sort();
+  if (dates.length < 2) return false;
+  const band = CADENCE_BANDS.find((b) => b.cadence === series.cadence);
+  const since = addDays(dates.at(-1), -Math.round(3 * (band?.target ?? 30.4)));
+  return dates.filter((d) => d > since).length <= 6;
+}
+
 function median(sorted) {
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
@@ -164,7 +199,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
     const accountsByKey = new Map(accounts.map((a) => [a.accountKey, a]));
     const posByKey = new Map(readPositions(person).map((p) => [positionKey(p), p]));
 
-    const rows = budgetStore.listTransactions(person, { from, status: 'BOOK', limit: 2000, withTotal: false }).items
+    const rows = budgetStore.listTransactions(person, { from, status: 'BOOK', all: true, withTotal: false }).items
       .filter((t) => t.accountKey && inBudgetKeys.has(t.accountKey));
 
     // Regroupe par (devise, montant absolu au centime).
@@ -270,7 +305,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
     const rules = budgetStore.listRules(person);
     const cats = budgetStore.listCategories(person);
     const bySlug = new Map(cats.filter((c) => c.slug).map((c) => [c.slug, c]));
-    const uncat = budgetStore.listTransactions(person, { uncategorized: true, onlyBudgetAccounts: true, limit: 2000, withTotal: false }).items
+    const uncat = budgetStore.listTransactions(person, { uncategorized: true, onlyBudgetAccounts: true, all: true, withTotal: false }).items
       .filter((t) => !t.categoryManual);
     if (!uncat.length) return { byRule: 0, byBrand: 0, renamed: 0 };
 
@@ -331,7 +366,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
   /** Prévisualise une règle sur toutes les opérations éligibles (catégorisation et renommage éventuel). */
   function previewRule(person, ruleInput, { forceManual = false } = {}) {
     budgetStore.ensureCategories(person);
-    const all = budgetStore.listTransactions(person, { onlyBudgetAccounts: true, limit: 2000, withTotal: false }).items;
+    const all = budgetStore.listTransactions(person, { onlyBudgetAccounts: true, all: true, withTotal: false }).items;
     const matched = [];
     let wouldCategorize = 0;
     let wouldRename = 0;
@@ -369,7 +404,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
   /** Applique une règle existante sur les opérations correspondantes (respecte les verrous manuels sauf forceManual). */
   function applyRule(person, rule, { applyIds = null, forceManual = false } = {}) {
     const allow = Array.isArray(applyIds) ? new Set(applyIds.map(Number)) : null;
-    const all = budgetStore.listTransactions(person, { onlyBudgetAccounts: true, limit: 2000, withTotal: false }).items;
+    const all = budgetStore.listTransactions(person, { onlyBudgetAccounts: true, all: true, withTotal: false }).items;
     const now = new Date().toISOString();
     const updCat = db.prepare("UPDATE bank_transactions SET category_id = ?, category_source = 'rule', category_manual = 0, updated_at = ? WHERE id = ?");
     const updRen = db.prepare('UPDATE bank_transactions SET merchant_label = ?, merchant_key = ?, merchant_manual = 0, updated_at = ? WHERE id = ?');
@@ -451,7 +486,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
     const rules = budgetStore.listRules(person);
     const cats = budgetStore.listCategories(person);
     const bySlug = new Map(cats.filter((c) => c.slug).map((c) => [c.slug, c]));
-    const all = budgetStore.listTransactions(person, { onlyBudgetAccounts: true, limit: 2000, withTotal: false }).items;
+    const all = budgetStore.listTransactions(person, { onlyBudgetAccounts: true, all: true, withTotal: false }).items;
 
     const actions = [];
     const recMatchedByRule = new Map();
@@ -574,14 +609,15 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
    * Ne ressuscite jamais une série 'ignored'. Auto-confirme si ≥ 3 occurrences, montant fixe et confiance ≥ 0,80.
    * Détecte les changements de prix (> 5 % et ≥ 0,01 €) sur les séries confirmées, rattache recurring_id même
    * pour les séries confirmées manuellement à 1 occurrence, ne purge jamais une série confirmée manuellement,
-   * et purge les séries auto-détectées devenues orphelines.
+   * et purge les séries auto-détectées devenues orphelines. Une série déjà confirmée survit à une forte
+   * hausse de prix, à un mois sauté ou à un achat isolé chez le même marchand.
    */
   function detectRecurring(person, today = parisDate()) {
     budgetStore.ensureCategories(person);
     enrichTransactions(person);
     const from = addDays(today, -400);
     const cats = new Map(budgetStore.listCategories(person).map((c) => [c.id, c]));
-    const allBookRows = budgetStore.listTransactions(person, { status: 'BOOK', onlyBudgetAccounts: true, limit: 2000, withTotal: false }).items
+    const allBookRows = budgetStore.listTransactions(person, { status: 'BOOK', onlyBudgetAccounts: true, all: true, withTotal: false }).items
       .filter((t) => t.merchantKey && !t.excluded);
 
     const allGroups = new Map();
@@ -659,7 +695,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
         const latestAmt = round2(Math.abs(latest.amount));
         const direction = latest.amount < 0 ? 'expense' : 'income';
         const label = latest.merchantLabel || latest.counterparty || latest.merchantKey;
-        const nextDue = nextCadenceDate(latest.date, band.cadence);
+        const nextDue = nextCadenceDate(latest.date, band.cadence, billingDay(byDate.map((x) => x.date)));
         const autoConfirmEligible = byDate.length >= 3 && amountKind === 'fixed' && confidence >= 0.8;
 
         const ex = existing.get(key);
@@ -710,7 +746,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
           unlinkRec.run(ex.id);
           continue;
         }
-        if (ex.status === 'suggested' || ex.autoConfirmedAt) {
+        if (ex.status === 'suggested' || (ex.autoConfirmedAt && !stillRecurring(ex, allGroups.get(key) || []))) {
           unlinkRec.run(ex.id);
           delRec.run(ex.id);
           pruned++;
@@ -722,14 +758,14 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
           for (const item of matches) linkTx.run(ex.id, item.id);
           if (matches.length > 0) {
             const ordered = [...matches].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
-            const latest = ordered.at(-1);
+            const latest = nextOccurrence(ex, ordered) || ordered.at(-1);
             const occCount = new Set(ordered.map((x) => x.date)).size;
             let nextAmt = ex.amount;
             let prevAmt = ex.previousAmount;
             let priceChangedAt = ex.priceChangedAt;
             let nextLastDate = ex.lastDate;
             let nextDue = ex.nextDueDate;
-            if (latest.date > ex.lastDate) {
+            if (latest.date > ex.lastDate && nextOccurrence(ex, ordered)) {
               const latestAmt = round2(Math.abs(latest.amount));
               const delta = Math.abs(latestAmt - ex.amount);
               if (delta >= 0.01 && ex.amount > 0 && delta / ex.amount > 0.05) {
@@ -739,7 +775,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
               }
               nextAmt = latestAmt;
               nextLastDate = latest.date;
-              nextDue = nextCadenceDate(latest.date, ex.cadence);
+              nextDue = nextCadenceDate(latest.date, ex.cadence, billingDay([...ordered.filter((x) => x.date < latest.date).map((x) => x.date), latest.date]));
             }
             updManualConfirmed.run(nextAmt, prevAmt, priceChangedAt, latest.categoryId, nextLastDate, nextDue, occCount, now, ex.id);
           }
@@ -758,7 +794,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
   function syncRuleRenames(person) {
     const rules = budgetStore.listRules(person);
     if (!rules.some((r) => r.renameTo)) return 0;
-    const rows = budgetStore.listTransactions(person, { onlyBudgetAccounts: true, limit: 2000, withTotal: false }).items;
+    const rows = budgetStore.listTransactions(person, { onlyBudgetAccounts: true, all: true, withTotal: false }).items;
     const toRename = [];
     for (const t of rows) {
       if (t.excluded || t.merchantManual || t.categoryManual) continue;
@@ -832,7 +868,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
 
     if (!filters.uncategorized && (from || to)) {
       const sqlFrom = from ? addDays(from, -12) : undefined;
-      const raw = budgetStore.listTransactions(person, { ...filters, from: sqlFrom, to: to || undefined, limit: 2000, offset: 0, withTotal: false }).items;
+      const raw = budgetStore.listTransactions(person, { ...filters, from: sqlFrom, to: to || undefined, all: true, offset: 0, withTotal: false }).items;
       const filtered = filterByBudgetRange(raw, { from, to, catById, salaryCarryoverDay });
       const limit = Math.min(2000, Math.max(1, Number(filters.limit) || 200));
       const offset = Math.max(0, Number(filters.offset) || 0);
@@ -868,7 +904,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
       from: salaryCarryoverDay > 0 ? addDays(range.from, -12) : range.from,
       to: range.to,
       onlyBudgetAccounts: true,
-      limit: 2000,
+      all: true,
       withTotal: false,
     }).items;
     const transactions = salaryCarryoverDay > 0
@@ -924,7 +960,8 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
     };
 
     if (bundle === 'period' || bundle === 'full') {
-      res.periodTransactions = { items: transactions, complete: rawTx.length < 2000 };
+      // 2 000 opérations au plus envoyées à la page ; complete = false s'il en manque.
+      res.periodTransactions = { items: transactions.slice(0, 2000), complete: transactions.length <= 2000 };
     }
     if (bundle === 'full') {
       res.categories = categories;
@@ -952,7 +989,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
       from: salaryCarryoverDay > 0 ? addDays(earliest, -12) : earliest,
       to: curRange.to,
       onlyBudgetAccounts: true,
-      limit: 2000,
+      all: true,
       withTotal: false,
     }).items;
 
@@ -1016,7 +1053,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
       from: salaryCarryoverDay > 0 ? addDays(from, -12) : from,
       to,
       onlyBudgetAccounts: true,
-      limit: 2000,
+      all: true,
       withTotal: false,
     }).items;
     const transactions = salaryCarryoverDay > 0

@@ -909,7 +909,8 @@ export function openBudgetStore(store) {
       }
     }
     const joinSql = 'FROM bank_transactions bt LEFT JOIN budget_recurring br ON br.id = bt.recurring_id AND br.person = bt.person';
-    const limit = Math.min(2000, Math.max(1, Number(filters.limit) || 200));
+    // all : toutes les opérations (calculs internes : règles, abonnements, totaux), sinon 2 000 au plus.
+    const limit = filters.all === true ? -1 : Math.min(2000, Math.max(1, Number(filters.limit) || 200));
     const offset = Math.max(0, Number(filters.offset) || 0);
     const whereSql = where.join(' AND ');
     const rows = db.prepare(`SELECT bt.*, br.status AS recurring_status ${joinSql} WHERE ${whereSql} ORDER BY bt.date DESC, bt.id DESC LIMIT ? OFFSET ?`)

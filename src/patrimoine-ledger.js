@@ -311,8 +311,10 @@ export function priceSeries(points) {
    * sinon le cours interpolé. Sert au départ d'une période : un jour sans cotation (week-end,
    * jour férié de la bourse) vaut la clôture précédente, pas un cours glissé vers le suivant.
    */
-  at.close = (date) => {
-    if (!list.length || date < list[0][0]) return at(date);
+  at.close = (date) => at(at.closeDate(date));
+  /** Date du cours retenu par close(date) : la clôture précédente, ou la date demandée si le cours est interpolé. */
+  at.closeDate = (date) => {
+    if (!list.length || date < list[0][0]) return date;
     let lo = 0;
     let hi = list.length - 1;
     while (lo < hi) {
@@ -320,8 +322,10 @@ export function priceSeries(points) {
       if (list[mid][0] <= date) lo = mid;
       else hi = mid - 1;
     }
-    return (ts(date) - ts(list[lo][0])) / 86_400_000 <= 7 ? list[lo][1] : at(date);
+    return (ts(date) - ts(list[lo][0])) / 86_400_000 <= 7 ? list[lo][0] : date;
   };
+  /** Date du dernier cours connu, ou null. */
+  at.lastDate = list.length ? list.at(-1)[0] : null;
   return at;
 }
 
@@ -700,6 +704,14 @@ export function performance({ keys, positions, movements, prices = [], period = 
   // postérieur, cours enregistré plus récent que celui de la ligne, prix saisi sans date pour une
   // clôture passée) : parts à la fin × dernier cours daté connu à la fin, quel que soit le reste.
   let endValue = 0;
+  // Valeur finale de chaque ligne et date du cours qui la donne : l'indice est arrêté à cette
+  // même date (la valeur liquidative d'un fonds peut avoir plusieurs jours de retard).
+  const lineEnd = new Map();
+  const addEnd = (key, value, date = end) => {
+    endValue += value;
+    lineEnd.set(key, { value, date: date && date < end ? date : end });
+  };
+  const isStep = (key) => !series.get(key)?.close; // SCPI : le prix de part vaut jusqu'au changement suivant
   for (const key of keySet) {
     const p = posByKey.get(key);
     const line = book.get(key);
@@ -710,14 +722,14 @@ export function performance({ keys, positions, movements, prices = [], period = 
     if (end < asOf && !quantityKnown.get(key)) {
       const closing = msByKey.get(key).filter((m) => m.date === end);
       if (closing.length === 1 && closing[0].type === 'reprise' && num(closing[0].amount) !== null) {
-        endValue += num(closing[0].amount);
+        addEnd(key, num(closing[0].amount));
         continue;
       }
       return null;
     }
     const current = p && !moved && (!quantityKnown.get(key) || (cur && !(latest && latest > cur.date)));
     if (current || (p && !moved && !quantityKnown.get(key))) {
-      endValue += positionValue(p);
+      addEnd(key, positionValue(p), quantityKnown.get(key) && !isStep(key) ? cur?.date : end);
       if (line && line.pru !== null && num(p.quantity) !== null && Math.abs(num(p.quantity) - line.quantity) > Math.max(1e-6, line.quantity * 0.001)) {
         warnings.push(`${p.label} (${p.envelope || 'sans enveloppe'}) : ${fmtQty(num(p.quantity))} parts dans les positions, ${fmtQty(line.quantity)} d’après le journal.`);
       }
@@ -729,7 +741,7 @@ export function performance({ keys, positions, movements, prices = [], period = 
         if (price === null) {
           twrMissing = true;
           warnings.push(`${line?.label || p?.label || key} : pas de cours connu au ${end.split('-').reverse().join('/')}, ligne comptée à 0.`);
-        } else endValue += q * price;
+        } else addEnd(key, q * price, isStep(key) ? end : latest);
       }
     } else if (line && line.quantity > 1e-9) {
       warnings.push(`${line.label} (${line.envelope || 'sans enveloppe'}) : encore ${fmtQty(line.quantity)} parts d’après le journal mais plus dans les positions (comptée à 0).`);
@@ -740,6 +752,18 @@ export function performance({ keys, positions, movements, prices = [], period = 
   // Départ : dernière clôture connue de chaque ligne à cette date (un dimanche ou un jour férié
   // de la bourse vaut la clôture précédente, pas un cours interpolé jusqu'au cours suivant).
   const startValue = fromOrigin ? 0 : valueAt(start, true, true);
+  const benchLines = () => new Map([...keySet].map((key) => {
+    const s = series.get(key);
+    const q = fromOrigin ? 0 : qtyAt(key, start, true);
+    const price = q ? (s.close ? s.close(start) : s(start)) : null;
+    const e = lineEnd.get(key);
+    return [key, {
+      startValue: price === null ? 0 : q * price,
+      startDate: s.closeDate ? s.closeDate(start) : start,
+      endValue: e?.value ?? 0,
+      endDate: e?.value > 0 ? e.date : end,
+    }];
+  }));
 
   // TWR : sous-périodes entre deux dates de mouvement.
   const dates = [...new Set(inPeriod.map((m) => m.date))];
@@ -790,9 +814,10 @@ export function performance({ keys, positions, movements, prices = [], period = 
   const irrShort = days < MIN_IRR_DAYS;
   const irr = irrShort ? null : xirr(cashflows);
   const gain = endValue + withdrawn - invested - startValue;
-  const bench = benchmark ? benchmarkResult({ points: benchmark, start, end, startValue, inPeriod, invested, withdrawn, gain }) : null;
+  const bench = benchmark ? benchmarkResult({ points: benchmark, start, end, startValue, inPeriod, invested, withdrawn, gain, lines: benchLines() }) : null;
   if (twrMissing) warnings.push('TWR indisponible : un support sans cours (fonds euros, valeur saisie à la main) n’a pas de valeur connue entre deux mouvements. Le TRI reste juste.');
-  const curve = withCurve ? valueCurve({ start, end, startValue, endValue, inPeriod, valueAt, tiny, twrMissing, benchmark: bench ? benchmark : null }) : null;
+  const curve = withCurve ? valueCurve({ start, end, startValue, endValue, inPeriod, valueAt, tiny, twrMissing, bench }) : null;
+  if (bench) delete bench.track;
   return { start, end, startValue, endValue, invested, withdrawn, gain, twr, twrYearly, irr, irrShort, days, years, twrMissing, warnings, lines: [...keySet], bench, curve };
 }
 
@@ -801,7 +826,12 @@ export function performance({ keys, positions, movements, prices = [], period = 
  * l'indice au cours du jour, chaque sortie (vente, dividende versé) en revend pour le même
  * montant. Les parts peuvent devenir négatives si la ligne a fait beaucoup mieux que l'indice
  * avant une vente : c'est voulu (méthode PME), l'écart reste juste.
- * Renvoie { endValue, gain, irr, twr, diff } ou null sans cours de l'indice.
+ * Même date des deux côtés : la part de l'indice qui répond à une ligne est prise au jour du
+ * cours de cette ligne, au départ (dernière clôture) comme à la fin (dernière valeur liquidative
+ * publiée). Sinon l'écart mesurerait surtout les séances que le fonds n'a pas encore publiées.
+ * lines : Map clé → { startValue, startDate, endValue, endDate }.
+ * Renvoie { endValue, gain, irr, twr, diff, asOf } ou null sans cours de l'indice ; asOf : date la
+ * plus ancienne à laquelle l'indice est arrêté pour suivre une ligne, null s'il va jusqu'au bout.
  */
 const benchSeriesMemo = new WeakMap();
 /** Courbe de l'indice, construite une fois par tableau de cours. */
@@ -810,22 +840,37 @@ function benchSeries(points) {
   return benchSeriesMemo.get(points);
 }
 
-function benchmarkResult({ points, start, end, startValue, inPeriod, invested, withdrawn, gain }) {
+function benchmarkResult({ points, start, end, startValue, inPeriod, invested, withdrawn, gain, lines }) {
   if (!points?.length || points[0].date > start) return null;
   const px = benchSeries(points);
-  let units = startValue > 0 ? startValue / px(start) : 0;
+  const units = new Map();
+  for (const [key, l] of lines) units.set(key, l.startValue > 0 ? l.startValue / px.close(l.startDate) : 0);
   const cashflows = startValue > 0 ? [{ date: start, amount: -startValue }] : [];
+  const buy = (map, m, f) => map.set(positionKey(m), (map.get(positionKey(m)) || 0) + f / px(m.date));
+  const stop = (key, date) => (date < lines.get(key).endDate ? date : lines.get(key).endDate);
+  const valueAt = (map, date) => [...map].reduce((s, [key, u]) => s + (u ? u * px(stop(key, date)) : 0), 0);
+  // Rendement de l'indice sur la période : aux mêmes dates que les lignes, chacune
+  // comptant pour les parts d'indice que vaut sa valeur (moyenne harmonique des cours).
+  const weighted = (field, at, none) => {
+    const list = [...lines].filter(([, l]) => l[field] > 0);
+    const total = list.reduce((s, [, l]) => s + l[field], 0);
+    return total > 0 ? total / list.reduce((s, [key, l]) => s + l[field] / at(key, l), 0) : none;
+  };
+  const pxStart = weighted('startValue', (_, l) => px.close(l.startDate), px(start));
+  const pctAt = (date) => (date === start ? 0 : (weighted('endValue', (key) => px(stop(key, date)), px(date)) / pxStart - 1) * 100);
+  const track = { units: new Map(units), buy, valueAt, pctAt }; // rejoué jour par jour par valueCurve()
   for (const m of inPeriod) {
     const f = movementFlow(m);
     if (!f) continue;
-    units += f / px(m.date);
+    buy(units, m, f);
     cashflows.push({ date: m.date, amount: -f });
   }
-  const endValue = units * px(end);
+  const endValue = valueAt(units, end);
   cashflows.push({ date: end, amount: endValue });
   const benchGain = endValue + withdrawn - invested - startValue;
   const irr = cashflowSpanDays(cashflows) < MIN_IRR_DAYS ? null : xirr(cashflows);
-  return { endValue, gain: benchGain, irr, twr: (px(end) / px(start) - 1) * 100, diff: gain - benchGain };
+  const behind = [...lines.values()].map((l) => l.endDate).filter((d) => d < end && d < px.lastDate).sort()[0];
+  return { endValue, gain: benchGain, irr, twr: pctAt(end), diff: gain - benchGain, asOf: behind || null, track };
 }
 
 /**
@@ -836,8 +881,8 @@ function benchmarkResult({ points, start, end, startValue, inPeriod, invested, w
  * support n'a pas de cours) et benchPct celui de l'indice sur la même période ; moneyPct et
  * benchMoneyPct : plus-value (vos fonds, même argent dans l'indice) / sommes investies à cette date.
  */
-function valueCurve({ start, end, startValue, endValue, inPeriod, valueAt, tiny = () => false, twrMissing = false, benchmark }) {
-  const px = benchmark ? benchSeries(benchmark) : null;
+function valueCurve({ start, end, startValue, endValue, inPeriod, valueAt, tiny = () => false, twrMissing = false, bench = null }) {
+  const index = bench?.track || null;
   const dates = new Set([start, end, ...inPeriod.map((m) => m.date)]);
   // Un point par jour ouvré (un sur deux au-delà de 6 ans) : les cours sont quotidiens.
   const step = ts(end) - ts(start) > 6 * 365 * DAY ? 2 : 1;
@@ -851,7 +896,6 @@ function valueCurve({ start, end, startValue, endValue, inPeriod, valueAt, tiny 
   let net = startValue;
   let invested = startValue;
   let withdrawn = 0;
-  let units = px && startValue > 0 ? startValue / px(start) : 0;
   // TWR chaîné : growth jusqu'au dernier mouvement, base = valeur juste après ce mouvement.
   let growth = 1;
   let base = startValue;
@@ -870,9 +914,9 @@ function valueCurve({ start, end, startValue, endValue, inPeriod, valueAt, tiny 
       flow += f;
       if (f > 0) invested += f;
       else withdrawn -= f;
-      if (px && f) units += f / px(inPeriod[i].date);
+      if (index && f) index.buy(index.units, inPeriod[i], f);
     }
-    const value = date === end ? endValue : valueAt(date, true);
+    const value = date === end ? endValue : date === start && startValue ? startValue : valueAt(date, true);
     if (had) {
       base = before + flow;
       // Tout est sorti ce jour-là : le reste (frais de la vente) est une perte de ce jour.
@@ -882,11 +926,11 @@ function valueCurve({ start, end, startValue, endValue, inPeriod, valueAt, tiny 
       }
     }
     const pct = twrMissing ? null : tiny(base) ? (growth - 1) * 100 : (growth * (value / base) - 1) * 100;
-    const bench = px ? units * px(date) : null;
+    const same = !index ? null : date === end ? bench.endValue : date === start && startValue ? startValue : index.valueAt(index.units, date);
     // Rendement de votre argent : plus-value rapportée aux sommes investies jusque-là (montants et dates comptent).
     const moneyPct = invested > 0 ? ((value + withdrawn - invested) / invested) * 100 : null;
-    const benchMoneyPct = invested > 0 && bench !== null ? ((bench + withdrawn - invested) / invested) * 100 : null;
-    out.push({ date, value, net, invested, bench, pct, benchPct: px ? (px(date) / px(start) - 1) * 100 : null, moneyPct, benchMoneyPct });
+    const benchMoneyPct = invested > 0 && same !== null ? ((same + withdrawn - invested) / invested) * 100 : null;
+    out.push({ date, value, net, invested, bench: same, pct, benchPct: index ? index.pctAt(date) : null, moneyPct, benchMoneyPct });
   }
   return out;
 }
@@ -977,13 +1021,80 @@ export function immoAllowance(years) {
 }
 
 /**
+ * Versements restants d'une enveloppe (PEA, assurance-vie, épargne salariale) après ses retraits.
+ * Un retrait partiel rend une part de capital et une part de gains, dans la même proportion que
+ * l'enveloppe ce jour-là : capital rendu = versements restants × retrait / valeur avant le retrait.
+ * Retirer tout le montant des versements gonflerait le gain encore imposable.
+ * Valeur avant le retrait : parts du journal × cours connu, plus l'argent resté en espèces.
+ * Sans valeur connue ce jour-là, le retrait entier est ôté des versements (estimation prudente).
+ * movements : mouvements de l'enveloppe ; initial : versements avant le journal ; prices : cours
+ * enregistrés (Map de priceIndex() ou liste). Renvoie { basis, estimated } : estimated si un retrait n'a
+ * pas pu être partagé.
+ */
+export function remainingContributions({ movements, positions = [], initial = 0, prices = [], date = today() }) {
+  const ms = sortMovements((movements || []).filter((m) => m.date <= date));
+  const lines = ms.filter((m) => m.label);
+  const series = new Map();
+  const priceOf = (key, at) => {
+    if (!series.has(key)) {
+      const stored = prices instanceof Map ? prices.get(key) || [] : (prices || []).filter((x) => x.key === key);
+      const traded = lines.filter((m) => positionKey(m) === key && marketPrice(m)).map((m) => ({ date: m.date, price: marketPrice(m) }));
+      const p = positions.find((x) => positionKey(x) === key);
+      const last = p && num(p.price) > 0 ? [{ date: p.priceDate || date, price: num(p.price) }] : [];
+      series.set(key, priceSeries([...alignHistory(stored.filter((x) => x.source !== PRICE_CHANGE_SOURCE), traded), ...last, ...traded]));
+    }
+    return series.get(key)(at);
+  };
+  /** Valeur des supports avant les mouvements d'une date, ou null si l'un d'eux n'a pas de cours. */
+  const linesBefore = (at) => {
+    let v = 0;
+    for (const l of ledger(lines.filter((m) => m.date < at)).values()) {
+      if (l.quantity <= 1e-9) {
+        if (l.cost > 0.005) return null; // support suivi en montant (fonds euros) : valeur inconnue
+        continue;
+      }
+      const price = priceOf(l.key, at);
+      if (price === null) return null;
+      v += l.quantity * price;
+    }
+    return v;
+  };
+  let basis = initial;
+  let cash = 0;
+  let estimated = false;
+  for (const day of [...new Set(ms.map((m) => m.date))]) {
+    const list = ms.filter((m) => m.date === day);
+    const sum = (type) => list.reduce((s, m) => s + (!m.label && m.type === type ? num(m.amount) ?? 0 : 0), 0);
+    const paid = list.reduce((s, m) => s + (m.type === 'versement' ? num(m.amount) ?? 0 : 0), 0);
+    const out = list.reduce((s, m) => s + (m.type === 'retrait' ? num(m.amount) ?? 0 : 0), 0);
+    basis += paid;
+    if (out > 0) {
+      const before = linesBefore(day);
+      const value = before === null ? null : before + cash + sum('versement');
+      if (value > 0) basis *= Math.max(0, 1 - out / Math.max(value, out));
+      else {
+        basis -= out;
+        estimated = true;
+      }
+    }
+    // Espèces : versements et ventes moins achats et retraits. Un achat sans versement saisi ne
+    // crée pas de dette.
+    const moved = list.reduce((s, m) => s + (m.label && m.type !== 'reprise' && m.type !== 'versement' && m.type !== 'retrait' ? -movementFlow(m) : 0), 0);
+    cash = Math.max(0, cash + sum('versement') - sum('retrait') + moved);
+  }
+  return { basis, estimated };
+}
+
+/**
  * Impôt estimé si tout l'enveloppe était vendue aujourd'hui.
  * account : { name, kind, opened, contributions } ; positions de l'enveloppe ;
- * movements : journal (PRU, versements) ; options : { avAllowance, date }.
+ * movements : journal (PRU, versements) ; prices : cours enregistrés (valeur de l'enveloppe aux dates
+ * de retrait, facultatif) ; options : { avAllowance, avShare, date } ;
+ * avShare : part de l'abattement annuel de l'assurance-vie revenant à ce contrat (0 à 1, voir saleTaxes).
  * Renvoie { name, kind, value, basis, basisSource, gain, tax, net, rate, opened, years,
  *   unlockDate, unlocked, waitSaving, warning, notes, missing }.
  */
-export function saleTax({ account, positions, movements, avAllowance = 4600, date = today() }) {
+export function saleTax({ account, positions, movements, prices = [], avAllowance = 4600, avShare = 1, date = today() }) {
   const kind = account.kind || guessKind(account.name, positions);
   const value = positions.reduce((s, p) => s + positionValue(p), 0);
   const book = ledger(movements);
@@ -993,7 +1104,7 @@ export function saleTax({ account, positions, movements, avAllowance = 4600, dat
   // Base imposable : versements nets pour les enveloppes « à versements » (PEA, assurance-vie,
   // épargne salariale), coût de revient (PRU) ligne par ligne ailleurs.
   const envMovements = (movements || []).filter((m) => norm(m.envelope) === norm(account.name));
-  const contrib = envMovements.some((m) => m.type === 'versement' || m.type === 'retrait') ? Object.values(contributionsByEnvelope(envMovements.map((m) => ({ ...m, envelope: '' }))))[0] : null;
+  const contrib = envMovements.some((m) => m.type === 'versement' || m.type === 'retrait');
   const initial = num(account.contributions);
   const perLine = positions.map((p) => ({ p, value: positionValue(p), cost: costBasis(ledgerFor(book, p), p) }));
   const linesKnown = perLine.every((l) => l.cost !== null || l.value === 0);
@@ -1001,7 +1112,9 @@ export function saleTax({ account, positions, movements, avAllowance = 4600, dat
   let basis = null;
   let basisSource = null;
   if (['PEA', 'PEA-PME', 'AV', 'PEE', 'PER'].includes(kind) && (initial !== null || contrib)) {
-    basis = (initial ?? 0) + (contrib ? contrib.paid - contrib.withdrawn : 0);
+    const left = remainingContributions({ movements: envMovements, positions, initial: initial ?? 0, prices, date });
+    basis = left.basis;
+    if (left.estimated) notes.push(ui('Valeur de l’enveloppe inconnue à la date d’un retrait : le retrait entier est déduit des versements, l’impôt est sans doute surestimé.', 'Account value unknown on a withdrawal date: the whole withdrawal is deducted from deposits, so the tax is probably overestimated.'));
     basisSource = 'versements';
   } else if (linesKnown && perLine.length && !['PEA', 'PEA-PME', 'AV', 'PEE', 'PER'].includes(kind)) {
     basis = linesCost;
@@ -1050,7 +1163,7 @@ export function saleTax({ account, positions, movements, avAllowance = 4600, dat
       const ok = holding(8);
       const ps = (gain * RATES.psAv) / 100;
       const before = ps + (gain * RATES.ir) / 100;
-      const after = ps + (Math.max(0, gain - avAllowance) * RATES.irAv8) / 100;
+      const after = ps + (Math.max(0, gain - avAllowance * avShare) * RATES.irAv8) / 100;
       tax = ok === false ? before : after;
       if (ok === false) {
         out.waitSaving = before - after;
@@ -1142,6 +1255,24 @@ export function saleTax({ account, positions, movements, avAllowance = 4600, dat
   out.rate = out.tax === null || !value ? null : (out.tax / value) * 100;
   out.missing = [...new Set(out.missing)];
   return out;
+}
+
+/**
+ * saleTax() de toutes les enveloppes. L'abattement annuel de l'assurance-vie vaut pour l'ensemble
+ * des contrats du foyer, pas pour chacun : il est partagé entre eux au prorata de leurs gains.
+ * accounts : liste d'accountList() ; positions : toutes les positions.
+ */
+export function saleTaxes({ accounts, positions = [], ...options }) {
+  const one = (account, avShare) => saleTax({ ...options, account, positions: positions.filter((p) => (p.envelope || 'Sans enveloppe') === account.name), avShare });
+  const list = accounts.map((a) => one(a, 1));
+  const gainOf = (r) => Math.max(0, r.gain ?? 0);
+  const av = list.filter((r) => r.kind === 'AV' && gainOf(r) > 0);
+  if (av.length < 2) return list;
+  // Contrats de plus de 8 ans : partage entre eux. Plus jeunes : partage avec tous les autres,
+  // pour l'économie attendue le jour où ils y auront droit.
+  const total = (rows) => rows.reduce((s, r) => s + gainOf(r), 0);
+  const mature = total(av.filter((r) => r.unlocked !== false));
+  return list.map((r, i) => (av.includes(r) ? one(accounts[i], gainOf(r) / (r.unlocked === false ? total(av) : mature)) : r));
 }
 
 /**

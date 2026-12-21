@@ -5,7 +5,7 @@
 // This file handles: 0-profile onboarding, routing, Overview, and Allocation.
 import {
   adviceFor, allocation, ASSET_CLASSES, allocLines, isLongTerm, repartitionLabel, kindBase, BOND_SLEEVES,
-  contributionBySupport, contributionFor, contributionPlan, DROP_SCENARIOS, dropImpact, equityExposure,
+  contributionBySupport, contributionFor, contributionPlan, nextContribution, DROP_SCENARIOS, dropImpact, equityExposure,
   monthEnd, monthIndex, pendingCash, positionValue, realSeries, rebasedCurve, ruleAlerts, status, thinSeries, totals,
 } from '/patrimoine-model.js';
 import { classLogo, logoHtml, pocketLogo } from '/brand-logos.js';
@@ -714,7 +714,7 @@ function contribSettings() {
   st.contribution = { envelope: '', mode: 'split', ...(st.contribution || {}) };
   return st.contribution;
 }
-const contribAmount = () => Math.round(Number(contribSettings().amount) || contributionFor(state.data.settings, TODAY) || 1500);
+const contribAmount = () => Math.round(nextContribution(state.data.settings, TODAY) || 1500);
 
 function allocDonutCard(kind, a) {
   const id = `alloc-donut-${kind}`;

@@ -1,5 +1,5 @@
 // Wealth Lens desktop UI — Allocation vs target by class / sleeve / bond sleeve, and next-contribution split.
-import { ASSET_CLASSES, BOND_SLEEVES, allocation, contributionBySupport, contributionPlan, isLongTerm } from '/patrimoine-model.js';
+import { ASSET_CLASSES, BOND_SLEEVES, allocation, contributionBySupport, contributionPlan, isLongTerm, nextContribution } from '/patrimoine-model.js';
 import { classLogo, logoHtml, pocketLogo } from '/brand-logos.js';
 import { allocDonutHtml, drawAllocDonut } from '/lens-donut.js';
 import { labelBondSleeve, labelClass, locale, t, tr } from '/i18n-client.js';
@@ -97,7 +97,7 @@ function renderContribution() {
   const c = contribSettings();
   const level = document.querySelector('input[name="contrib-level"]:checked').value;
   const amountEl = $('#contrib-amount');
-  if (document.activeElement !== amountEl && Number(c.amount) > 0) amountEl.value = c.amount;
+  if (document.activeElement !== amountEl) amountEl.value = nextContribution(state.data.settings) || 1500;
   const amount = Number(amountEl.value);
   const envelopes = [...new Set(state.data.positions.filter((p) => isLongTerm(p) && p.envelope).map((p) => p.envelope))].sort((a, b) => a.localeCompare(b, 'fr'));
   if (c.envelope && !envelopes.includes(c.envelope)) envelopes.push(c.envelope);

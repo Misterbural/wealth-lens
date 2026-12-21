@@ -5,7 +5,7 @@
 //   /api/widget) : elle ne renvoie que des pourcentages, jamais de montant, et refuse
 //   toute requête sans clé valable. Cours rafraîchis comme à l'ouverture de l'appli
 //   (au plus toutes les 10 minutes en bourse).
-// - Récapitulatif de la séance : notification push après la clôture (17 h 35), si
+// - Récapitulatif de la séance : notification push après la clôture (17 h 55), si
 //   l'option est cochée (Réglages › Notifications, réglage alerts.closeSummary).
 //
 // Variation = dernier cours / cours de référence donné par la source avec ce cours (table
@@ -63,6 +63,18 @@ const groupName = (p) => (p.assetClass === 'Crypto' ? p.label : p.pocket || p.la
 export function dayMoves(positions, quotes, today = new Date().toISOString().slice(0, 10), { amounts = false } = {}) {
   const byKey = new Map((quotes || []).map((q) => [q.key, q]));
   const groups = new Map();
+  const cryptoLine = (p) => p.assetClass === 'Crypto';
+  // Dernière séance connue : une ligne dont le dernier cours est plus ancien garde sa variation
+  // (avec sa date) mais n'entre pas dans le total du jour, sinon on y compterait une autre séance.
+  const usable = (p) => {
+    const q = intraday(p) ? byKey.get(positionKey(p)) : null;
+    return q && q.price > 0 && q.prev > 0 && days(q.date, today) <= STALE_DAYS && positionValue(p) > 0 ? q : null;
+  };
+  const session = (positions || []).reduce((d, p) => {
+    const q = cryptoLine(p) ? null : usable(p);
+    return q && q.date > d ? q.date : d;
+  }, '');
+  const day = { start: 0, gain: 0 };
   for (const p of positions || []) {
     if (!intraday(p)) continue;
     const q = byKey.get(positionKey(p));
@@ -81,12 +93,15 @@ export function dayMoves(positions, quotes, today = new Date().toISOString().sli
     g.start += value * (q.prev / q.price);
     // Gain en euros : valeur d'aujourd'hui moins la même quantité au cours de référence.
     g.gain += value * (1 - q.prev / q.price);
+    if (cryptoLine(p) || q.date === session) {
+      day.start += value * (q.prev / q.price);
+      day.gain += value * (1 - q.prev / q.price);
+    }
     if (q.date > g.date) g.date = q.date;
     if (q.at && (!g.at || q.at > g.at)) g.at = q.at;
   }
   const list = [...groups.values()].sort((a, b) => b.value - a.value);
   const all = list.reduce((s, g) => s + g.value, 0);
-  const start = list.reduce((s, g) => s + g.start, 0);
   const round = (v) => Math.round(v * 10000) / 100;
   // Horodatages de l'en-tête (appli) : la bourse a des séances (date du dernier cours, heure de la
   // dernière mise à jour ce jour-là), les cryptos cotent en continu (heure du dernier cours).
@@ -97,10 +112,10 @@ export function dayMoves(positions, quotes, today = new Date().toISOString().sli
   // Pourcentage = gain du jour / valeur de la veille (et non pondéré par la valeur d'aujourd'hui).
   return {
     date: list.reduce((d, g) => (g.date > d ? g.date : d), ''),
-    total: start > 0 ? round(list.reduce((s, g) => s + g.gain, 0) / start) : null,
+    total: day.start > 0 ? round(day.gain / day.start) : null,
     lines: list.map((g) => ({ name: g.name, change: round(g.gain / g.start), crypto: g.crypto, date: g.date, ...(amounts && { gain: Math.round(g.gain * 100) / 100, value: Math.round(g.value * 100) / 100, price: g.ids.size === 1 ? g.price : null }) })),
     ...(amounts && {
-      gain: Math.round(list.reduce((s, g) => s + g.gain, 0) * 100) / 100,
+      gain: Math.round(day.gain * 100) / 100,
       value: Math.round(all * 100) / 100,
       market: markets.length ? { date: marketDate, at: latest(markets.filter((g) => g.date === marketDate)) } : null,
       crypto: cryptos.length ? { at: latest(cryptos) } : null,
@@ -147,7 +162,7 @@ export function closePayload(moves, date, other = null) {
   const q = other ? `?p=${encodeURIComponent(other.id)}` : '';
   return {
     title: `${other ? `${other.name} · ` : ''}Séance du ${dayFr(date)} : ${signed(moves.total)}`,
-    body: moves.lines.map((l) => `${l.name} ${signed(l.change)}`).join(' · '),
+    body: moves.lines.filter((l) => l.crypto || !l.date || l.date === date).map((l) => `${l.name} ${signed(l.change)}`).join(' · '),
     url: `/patrimoine${q}#performance`,
     appUrl: `/app${q}#performance`,
     tag: other ? `patrimoine-seance-${other.id}` : 'patrimoine-seance',

@@ -564,7 +564,7 @@ export function createMcpHandler({
     if (name === 'get_projection') return projectionTool(data, args);
     if (name === 'simulate_withdrawal') return renteTool(data, args);
     if (name === 'get_effective_exposure') return exposureTool(data, args, compute);
-    if (name === 'estimate_account_taxes') return taxTool(data);
+    if (name === 'estimate_account_taxes') return taxTool(data, store.prices(id));
 
     // Nouveaux outils en lecture seule : Budget, Indicateurs patrimoniaux, Banques DSP2.
     if (name === 'get_budget_summary') {
