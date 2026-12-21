@@ -1050,6 +1050,32 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
     db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('rebalances:cleanup:suspect-v1', new Date().toISOString());
   }
 
+  // Alertes d'un changement que les relevés ne confirment plus (fichier source incomplet, ligne
+  // revenue le lendemain, règles devenues plus strictes) : retirées, l'historique des alertes dit
+  // la même chose que la page Rebalancements. Sans relevé de l'indice, rien n'est jugé.
+  const pruneAlerts = (onlyKey = null) => {
+    const has = (t) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
+    const PREFIX = 'index:rebalance:';
+    const rows = [
+      ...(has('alerts') ? db.prepare("SELECT DISTINCT key FROM alerts WHERE key LIKE 'index:rebalance:%'").all().map((r) => r.key) : []),
+      ...(has('index_events') ? db.prepare("SELECT index_key, date FROM index_events WHERE kind = 'rebalance'").all().map((r) => `${PREFIX}${r.index_key}:${r.date}`) : []),
+    ];
+    for (const alertKey of new Set(rows)) {
+      const date = alertKey.slice(-10);
+      const key = alertKey.slice(PREFIX.length, -11);
+      if (onlyKey && key !== onlyKey) continue;
+      const w = db.prepare('SELECT key, label FROM rebalance_watches WHERE key = ?').get(key);
+      const snaps = w ? loadSnaps(key) : [];
+      if (!snaps.length || eventsFromSnaps(snaps, w).some((e) => e.after === date)) continue;
+      if (has('alerts')) db.prepare('DELETE FROM alerts WHERE key = ?').run(alertKey);
+      if (has('index_events')) db.prepare("DELETE FROM index_events WHERE kind = 'rebalance' AND index_key = ? AND date = ?").run(key, date);
+    }
+  };
+  if (!db.prepare('SELECT 1 FROM meta WHERE key = ?').get('rebalances:cleanup:alerts-v1')) {
+    pruneAlerts();
+    db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('rebalances:cleanup:alerts-v1', new Date().toISOString());
+  }
+
   const getWatches = () =>
     db.prepare('SELECT key, label, index_code, etfs, source_url, source_label, sort, created_at FROM rebalance_watches ORDER BY sort ASC, created_at ASC').all();
 
@@ -1077,6 +1103,9 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
       JSON.stringify({ ...snap, role: 'daily' }),
     );
   };
+
+  /** Date et taille du dernier téléchargement comparé (sans décoder la composition). */
+  const lastCheck = (key) => db.prepare("SELECT date, json_extract(payload, '$.count') AS count, json_extract(payload, '$.source_label') AS sourceLabel, json_extract(payload, '$.fetched_at') AS fetchedAt FROM rebalance_daily_cache WHERE index_key = ?").get(key) || null;
 
   const readDailyCache = (key) => {
     const row = db.prepare('SELECT payload FROM rebalance_daily_cache WHERE index_key = ?').get(key);
@@ -1187,6 +1216,7 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
         if (diff.returned > 0) {
           if (previous === cached) saveSnap({ ...cached, role: 'before' });
           saveSnap({ ...current, role: 'after' });
+          pruneAlerts(w.key);
         }
         saveDailyCache(current);
       }
@@ -1242,6 +1272,9 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
           const sources = sourcesForWatch(w);
           const primary = sources[0] || null;
           const latestSnap = snaps.at(-1) || null;
+          // Relevé enregistré seulement en cas de changement : la dernière vérification est plus récente.
+          const check = lastCheck(w.key);
+          const checked = check && latestSnap && check.count > 0 && check.date > latestSnap.date ? check : null;
           return {
             key: w.key,
             label: w.label,
@@ -1251,7 +1284,8 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
             sourceLabel: latestSnap?.source_label || w.source_label || (primary ? describeSource(primary) : ''),
             sourceKind: sourceKindOf(primary),
             since: snaps[0]?.date || null,
-            latest: latestSnap ? { date: latestSnap.date, count: latestSnap.count, sourceLabel: latestSnap.source_label || null, fetchedAt: latestSnap.fetched_at || null } : null,
+            latest: checked ? { date: checked.date, count: checked.count, sourceLabel: checked.sourceLabel || null, fetchedAt: checked.fetchedAt || null }
+              : latestSnap ? { date: latestSnap.date, count: latestSnap.count, sourceLabel: latestSnap.source_label || null, fetchedAt: latestSnap.fetched_at || null } : null,
             tracking: modeOf(w),
             events: eventsFromSnaps(snaps, w),
           };

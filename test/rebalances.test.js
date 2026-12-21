@@ -28,6 +28,7 @@ const {
   serializeSnapshot,
   watchedIndices,
 } = await import('../src/rebalances.js');
+const { openAlerts } = await import('../src/patrimoine-alerts.js');
 const { openStore } = await import('../src/patrimoine-store.js');
 const { createAppServer } = await import('../src/server.js');
 const { runPeriodicJobs } = await import('../src/patrimoine-sync.js');
@@ -762,5 +763,32 @@ test('10 décembre : des sociétés absentes d’un seul fichier puis revenues n
     assert.equal(eventsFromSnapshots(snaps).length, 0, JSON.stringify(eventsFromSnapshots(snaps)));
   } finally {
     store.close();
+  }
+});
+
+test('alertes de rebalancement que les relevés ne confirment plus : retirées une fois ; date de la dernière vérification', async () => {
+  const store = await openStore(':memory:');
+  const alerts = openAlerts(store);
+  let names = ['NVIDIA', 'APPLE', 'MICROSOFT', 'NOVO NORDISK', 'ASML HOLDING'];
+  const fetchRawFn = async () => names.map((name) => ({ name, weight: 100 / names.length, country: 'United States', sector: 'Information Technology' }));
+  try {
+    const reb = openRebalances(store, { fetchRawFn });
+    await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-10-01') });
+    names = ['NVIDIA', 'APPLE', 'MICROSOFT', 'ASML HOLDING', 'BROADCOM'];
+    await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-11-01') });
+    const add = store.db.prepare("INSERT INTO alerts (person, key, kind, level, title, opened_at) VALUES ('alice', ?, 'event', 'info', ?, '2026-11-01')");
+    add.run('index:rebalance:msci_world:2026-11-01', 'vraie');
+    add.run('index:rebalance:msci_world:2026-10-20', 'fausse');
+    add.run('index:rebalance:sans_releve:2026-10-20', 'inconnue');
+    add.run('day:2026-10-20', 'autre');
+    store.db.prepare("DELETE FROM meta WHERE key = 'rebalances:cleanup:alerts-v1'").run();
+    const again = openRebalances(store, { fetchRawFn });
+    assert.deepEqual(store.db.prepare('SELECT title FROM alerts ORDER BY id').all().map((r) => r.title), ['vraie', 'inconnue', 'autre']);
+    // Vérification sans changement : la page montre sa date, pas celle du dernier relevé enregistré.
+    await again.checkAll({ onlyKey: 'msci_world', now: at('2026-11-20') });
+    assert.equal(again.listWatches().indices.find((w) => w.key === 'msci_world').latest.date, '2026-11-20');
+  } finally {
+    alerts.close?.();
+    store.close?.();
   }
 });

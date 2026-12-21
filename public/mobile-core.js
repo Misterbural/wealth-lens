@@ -114,11 +114,14 @@ try {
   ui.masked = localStorage.getItem('patrimoine-masked') === '1';
 } catch {}
 const HIDDEN = '•••••';
-export const nf = (v, d = 0) => v.toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
+/** Nombre à d décimales : signe moins typographique, jamais « −0 ». */
+export const nf = (v, d = 0) => (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d }).replace('-', '−');
+/** Signe d'une valeur arrondie à d décimales : aucun pour une valeur affichée 0. */
+const signOf = (v, d = 0) => (Math.abs(v) < 0.5 * 10 ** -d ? '' : v > 0 ? '+' : '−');
 export const euro = (v, d = 0) => (!Number.isFinite(v) ? '—' : ui.masked ? `${HIDDEN} €` : `${nf(v, d)} €`);
-export const signedEuro = (v, d = 0) => (!Number.isFinite(v) ? '—' : `${v > 0.5 ? '+' : v < -0.5 ? '−' : ''}${euro(Math.abs(v), d)}`);
+export const signedEuro = (v, d = 0) => (!Number.isFinite(v) ? '—' : `${signOf(v, d)}${euro(Math.abs(v), d)}`);
 export const pct = (v, d = 1) => (Number.isFinite(v) ? `${nf(v, d)}%` : '—');
-export const signedPct = (v, d = 1) => (!Number.isFinite(v) ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${pct(Math.abs(v), d)}`);
+export const signedPct = (v, d = 1) => (!Number.isFinite(v) ? '—' : `${signOf(v, d)}${pct(Math.abs(v), d)}`);
 export const compact = (v) => (ui.masked ? `${HIDDEN} €` : !Number.isFinite(v) ? '—' : Math.abs(v) >= 1e6 ? `${nf(v / 1e6, 2)} M€` : `${nf(v / 1000, Math.abs(v) < 1e5 ? 1 : 0)} k€`);
 export const maskText = (txt) => (ui.masked ? String(txt).replace(/[+−-]?\d[\d\s  .,]*\s?(k€|M€|€)/g, `${HIDDEN} €`) : String(txt));
 export const qty = (v) => (num(v) === null ? '—' : Number(v).toLocaleString(locale(), { maximumFractionDigits: 6 }));

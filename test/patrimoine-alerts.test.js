@@ -202,3 +202,13 @@ test('langue : alertes et email dans la langue enregistrée pour l’instance', 
   assert.match(opened.find((a) => a.key === 'rule:pocket:World').title, /sous/);
   store.close();
 });
+
+test('cours périmés : délai plus long pour un fonds à valeur liquidative (0P…)', () => {
+  const run = (quoteSymbol, priceDate) => evaluateAlerts({
+    positions: [pos('A', 10, 100, { quoteSymbol, priceDate })], targets: [], today: '2026-11-20',
+    settings: { alerts: { rules: false, drift: null, dayDrop: null, lineDrop: null, drawdown: null, staleDays: 5 } },
+  }).some((a) => a.key === 'stale');
+  assert.equal(run('CW8.PA', '2026-11-13'), true);
+  assert.equal(run('0P00000ABC.F', '2026-11-13'), false);
+  assert.equal(run('0P00000ABC.F', '2026-11-05'), true);
+});

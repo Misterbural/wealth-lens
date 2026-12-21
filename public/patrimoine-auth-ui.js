@@ -5,7 +5,7 @@
 // - Header Sign-Out button and exposed-without-auth warning banner.
 
 import { askConfirm } from '/confirm-dialog.js';
-import { locale, t, tr } from '/i18n-client.js';
+import { labelDevice, locale, t, tr } from '/i18n-client.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -263,7 +263,7 @@ export function initAuthUi(ctx = {}) {
           ${list.length ? `<ul class="auth-session-list">
             ${list.map((sess) => `<li class="auth-session-row">
               <div>
-                <strong>${esc(sess.device)}</strong>
+                <strong>${esc(labelDevice(sess.device))}</strong>
                 ${sess.current ? `<span class="badge ok">${esc(tr('This device', 'Cet appareil'))}</span>` : ''}
                 <div class="small muted">${esc(tr('Last active', 'Dernière activité'))} ${esc(dateTime(sess.lastSeenAt))} · ${esc(tr('Expires', 'Expire le'))} ${esc(dateTime(sess.expiresAt))}</div>
               </div>

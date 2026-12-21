@@ -660,7 +660,25 @@ export function buildCashflowGraph({ transactions = [], categories = [], account
 
 // ------------------------------------------------------------------ enveloppes
 
-/** Calcule la consommation de chaque enveloppe (en cumulant les sous-catégories d'une enveloppe parente). */
+/**
+ * Mois couverts par la vue Année : du premier mois avec des opérations (ou du début de la période)
+ * au mois en cours. Un historique bancaire qui commence en août ne compte pas les mois d'avant.
+ */
+function yearMonths(range, transactions) {
+  const dates = (transactions || []).map((t) => t.budgetDate || t.date).filter((d) => parseDate(d) && d >= range.from && d <= range.to);
+  const first = parseDate(dates.length ? dates.reduce((a, d) => (d < a ? d : a)) : range.from);
+  const last = parseDate(range.to);
+  return {
+    count: Math.max(1, (last.y - first.y) * 12 + last.m - first.m + 1),
+    from: fmtDate(first.y, first.m, 1),
+    to: fmtDate(last.y, last.m, daysInMonth(last.y, last.m)),
+  };
+}
+
+/**
+ * Suivi des enveloppes sur la période (une enveloppe parente cumule ses sous-catégories). Le plafond saisi est mensuel : en vue Année (range.mode
+ * 'year'), il est multiplié par le nombre de mois couverts (months), monthlyLimit reste le plafond saisi.
+ */
 export function envelopeProgress({ envelopes = [], transactions = [], categories = [], range = null, today = parisDate() }) {
   const byId = new Map((categories || []).map((c) => [c.id, c]));
   const childrenOf = new Map();
@@ -679,9 +697,12 @@ export function envelopeProgress({ envelopes = [], transactions = [], categories
   }
 
   let cyclePct = null;
-  if (range?.from && range?.to) {
-    const totalDays = Math.max(1, daysBetween(range.from, range.to) + 1);
-    const elapsed = Math.max(0, Math.min(totalDays, daysBetween(range.from, today) + 1));
+  const span = range?.mode === 'year' && range.from && range.to ? yearMonths(range, transactions) : null;
+  const months = span?.count || 1;
+  const { from, to } = span || range || {};
+  if (from && to) {
+    const totalDays = Math.max(1, daysBetween(from, to) + 1);
+    const elapsed = Math.max(0, Math.min(totalDays, daysBetween(from, today) + 1));
     cyclePct = r1((elapsed / totalDays) * 100);
   }
 
@@ -696,7 +717,8 @@ export function envelopeProgress({ envelopes = [], transactions = [], categories
       const kids = childrenOf.get(cat.id) || [];
       const ids = kids.length ? [cat.id, ...kids] : [cat.id];
       const spent = round2(Math.max(0, ids.reduce((s, id) => s + (spentByCat.get(id) || 0), 0)));
-      const limit = round2(env.amount);
+      const monthlyLimit = round2(env.amount);
+      const limit = round2(monthlyLimit * months);
       const remaining = round2(limit - spent);
       const pct = limit > 0 ? r1((spent / limit) * 100) : 0;
       const state = pct > 100 ? 'over' : pct >= 80 ? 'warn' : 'ok';
@@ -707,6 +729,8 @@ export function envelopeProgress({ envelopes = [], transactions = [], categories
         color: cat.color || '#64748b',
         rollup: kids.length > 0,
         limit,
+        monthlyLimit,
+        months,
         spent,
         remaining,
         pct,
@@ -845,7 +869,12 @@ export function predictNextSalaryDate({ salarySeries = [], salaryTxs = [], today
     .map((s) => s.nextDueDate)
     .filter((d) => d >= today)
     .sort()[0];
-  if (fromSeries) return { date: fromSeries, source: 'recurring', day: parseDate(fromSeries).d, history };
+  // Montant estimé (médiane des derniers mois), seulement si le salaire n'est pas déjà suivi comme
+  // revenu récurrent confirmé : il serait compté deux fois dans les 30 prochains jours.
+  const tracked = (salarySeries || []).some((s) => s && s.status === 'confirmed' && s.direction === 'income' && recurringRuntimeStatus(s, today) !== 'stale');
+  const amounts = mains.map((t) => Number(t.amount)).sort((a, b) => a - b);
+  const amount = tracked || !amounts.length ? null : round2(amounts[Math.floor(amounts.length / 2)]);
+  if (fromSeries) return { date: fromSeries, source: 'recurring', day: parseDate(fromSeries).d, history, amount };
 
   const last = mains[0]?.date;
   if (!last || last < addDays(today, -45)) return null;
@@ -858,7 +887,7 @@ export function predictNextSalaryDate({ salarySeries = [], salaryTxs = [], today
     const ym = addMonthsYM(t.y, t.m, i);
     const est = estimateSalaryDate(fmtDate(ym.y, ym.m, 1), day);
     if (est <= addDays(last, 20)) continue;
-    return { date: est < today ? today : est, source: 'transactions', day, history };
+    return { date: est < today ? today : est, source: 'transactions', day, history, amount };
   }
   return null;
 }
@@ -939,6 +968,10 @@ export function recurringSummary(list = [], today = parisDate(), { nextSalary = 
   upcoming.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
   activity.sort((a, b) => b.date.localeCompare(a.date));
 
+  // Salaire attendu, non suivi comme revenu récurrent : compté dans le net des 30 prochains jours.
+  const salaryAmount = salaryDate && nextSalary.amount > 0 ? nextSalary.amount : null;
+  if (salaryAmount && salaryDate <= horizon30) next30Net += salaryAmount;
+
   return {
     monthlyExpense: round2(monthlyExpense),
     monthlyIncome: round2(monthlyIncome),
@@ -947,7 +980,7 @@ export function recurringSummary(list = [], today = parisDate(), { nextSalary = 
       ? { date: salaryDate, source: nextSalary.source || null, expense: round2(untilSalaryExpense), count: untilSalaryCount }
       : null,
     salary: salaryDate
-      ? { next: salaryDate, source: nextSalary.source || null, day: nextSalary.day ?? null, history: nextSalary.history || [] }
+      ? { next: salaryDate, source: nextSalary.source || null, day: nextSalary.day ?? null, history: nextSalary.history || [], amount: salaryAmount }
       : null,
     items: enriched,
     upcoming,

@@ -450,11 +450,11 @@ function envBarHtml(e, { withChevron = false } = {}) {
   const w = Math.min(100, Math.max(0, e.pct || 0));
   const marker = e.cyclePct !== null && e.cyclePct >= 0 && e.cyclePct <= 100
     ? `<i class="bg-env-mark" style="left:${e.cyclePct}%"></i>` : '';
-  const dispName = labelBudgetCategory(e.slug, e.name);
+  const dispName = labelBudgetCategory(e);
   return `<button type="button" class="bg-env-row" data-bg-env-ops="${e.categoryId}">
     <div class="bg-env-top"><span><i class="flow-dot" style="background:${esc(e.color)}"></i><b>${esc(dispName)}</b></span><span class="bg-env-amt">${euro(e.spent, 0)} <small class="muted">/ ${euro(e.limit, 0)}</small>${withChevron ? chev : ''}</span></div>
     <div class="bg-env-bar"><span class="st-${esc(e.state)}" style="width:${w}%"></span>${marker}</div>
-    <div class="bg-env-bot"><span>${pct(e.pct, 0)}</span><span>${e.remaining >= 0 ? `${esc(tr('Remaining', 'Reste'))} ${euro(e.remaining, 0)}` : `<b class="neg">${esc(tr('Over by', 'Dépassée de'))} ${euro(-e.remaining, 0)}</b>`}</span></div>
+    <div class="bg-env-bot"><span>${pct(e.pct, 0)}${e.months > 1 ? ` · ${esc(tr(`${e.months} months × ${euro(e.monthlyLimit, 0)}`, `${e.months} mois × ${euro(e.monthlyLimit, 0)}`))}` : ''}</span><span>${e.remaining >= 0 ? `${esc(tr('Remaining', 'Reste'))} ${euro(e.remaining, 0)}` : `<b class="neg">${esc(tr('Over by', 'Dépassée de'))} ${euro(-e.remaining, 0)}</b>`}</span></div>
   </button>`;
 }
 
@@ -612,10 +612,10 @@ function abosHtml() {
       }).join('')}</div>`).join('')
     : `<h2>${esc(tr('Confirmed (0)', 'Confirmés (0)'))}</h2><div class="card flush"><p class="empty" style="padding:14px">${esc(tr('No confirmed recurring bills.', 'Aucun abonnement confirmé.'))}</p></div>`;
 
-  const hasIncome = (r.monthlyIncome || 0) > 0;
+  const hasIncome = (r.monthlyIncome || 0) > 0 || r.salary?.amount > 0;
   const upcomingTotal = (r.upcoming || []).reduce((s, u) => s + (u.direction === 'income' ? 0 : Number(u.amount) || 0), 0);
   const secondKpi = hasIncome
-    ? `<div class="k"><div class="l">${esc(tr('Net 30d', 'Net 30 j'))}</div><div class="v ${cls(r.next30Net)}">${signedEuro(r.next30Net, 0)}</div><div class="s">${plural(r.upcoming.length, tr('bill', 'échéance'), tr('bills', 'échéances'))}</div></div>`
+    ? `<div class="k"><div class="l">${esc(tr('Net 30d', 'Net 30 j'))}</div><div class="v ${cls(r.next30Net)}">${signedEuro(r.next30Net, 0)}</div><div class="s">${plural(r.upcoming.length, tr('bill', 'échéance'), tr('bills', 'échéances'))}${r.salary?.amount ? esc(tr(' and salary', ' et salaire')) : ''}</div></div>`
     : `<div class="k"><div class="l">${esc(tr('Upcoming (30d)', 'À venir (30 j)'))}</div><div class="v">${euro(upcomingTotal, 0)}</div><div class="s">${plural(r.upcoming.length, tr('bill', 'échéance'), tr('bills', 'échéances'))}</div></div>`;
 
   const us = r.untilSalary;
@@ -658,7 +658,7 @@ function envelopesHtml() {
     <div class="card" style="margin-top:8px">${envs.length ? envs.map((e) => `<div class="bg-env-wrap">
       ${envBarHtml(e)}
       <div class="bg-env-act">
-        <button type="button" class="link small" data-bg-editenv="${e.categoryId}" data-limit="${e.limit}">${esc(tr('Edit', 'Modifier'))}</button>
+        <button type="button" class="link small" data-bg-editenv="${e.categoryId}" data-limit="${e.monthlyLimit}">${esc(tr('Edit', 'Modifier'))}</button>
         <button type="button" class="link small neg" data-bg-delenv="${e.categoryId}">${esc(tr('Remove', 'Retirer'))}</button>
       </div>
     </div>`).join('') : `<p class="empty">${esc(tr('No envelopes configured yet.', 'Aucune enveloppe configurée.'))}</p>`}</div>`;

@@ -16,12 +16,16 @@ const setMaskedValue = (on) => {
   masked = on;
 };
 const HIDDEN = '•••••';
-const euro = (v, d = 0) => (!Number.isFinite(v) ? '—' : masked ? `${HIDDEN} €` : `${v.toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d })} €`);
+/** Nombre à d décimales : signe moins typographique, jamais « −0 ». */
+const nf = (v, d = 0) => (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d }).replace('-', '−');
+/** Signe d'une valeur arrondie à d décimales : aucun pour une valeur affichée 0. */
+const signOf = (v, d = 0) => (Math.abs(v) < 0.5 * 10 ** -d ? '' : v > 0 ? '+' : '−');
+const euro = (v, d = 0) => (!Number.isFinite(v) ? '—' : masked ? `${HIDDEN} €` : `${nf(v, d)} €`);
 /** Masks euro amounts inside already-formatted strings (e.g. advice messages). */
 const maskText = (txt) => (masked ? String(txt).replace(/[+−-]?\d[\d\s\u202f\u00a0.,]*\s?(k€|M€|€)/g, `${HIDDEN} €`) : txt);
-const signedEuro = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${euro(Math.abs(v))}`;
-const pct = (v, d = 1) => (Number.isFinite(v) ? `${v.toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d })}%` : '—');
-const signedPct = (v, d = 1) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${pct(Math.abs(v), d)}`;
+const signedEuro = (v) => `${signOf(v)}${euro(Math.abs(v))}`;
+const pct = (v, d = 1) => (Number.isFinite(v) ? `${nf(v, d)}%` : '—');
+const signedPct = (v, d = 1) => `${signOf(v, d)}${pct(Math.abs(v), d)}`;
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const compact = (v) => (masked ? `${HIDDEN} €` : Math.abs(v) >= 1e6 ? `${(v / 1e6).toLocaleString(locale(), { maximumFractionDigits: 2 })} M€` : `${Math.round(v / 1000).toLocaleString(locale())} k€`);
 const numOrNull = (v) => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));

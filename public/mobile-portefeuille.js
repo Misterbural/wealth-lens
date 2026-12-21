@@ -3,7 +3,7 @@
 // PRU des positions de départ, suppression). Quantités et PRU découlent du journal.
 import { ASSET_CLASSES, EURO_FUND_RE, isValueClass, isClosedLine, isLongTerm, looksLikeCurrentAccount, linkToGoal, normalizeScope, positionValue, SCOPES, sortPocketsByClass, totals } from '/patrimoine-model.js';
 import { groupLogo, lineLogo, logoHtml } from '/brand-logos.js';
-import { buyPriceAt, contributionCeilings, costBasis, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, performance, perfMovements, positionKey, startingMovements } from '/patrimoine-ledger.js';
+import { buyPriceAt, contributionCeilings, costBasis, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, performance, perfMovements, positionKey, sessionPerformance, sessionStart, startingMovements } from '/patrimoine-ledger.js';
 import { drawChart as drawPerfChart, invalidatePrices, loadedPrices, loadPrices, perfHtml, taxHtml } from '/mobile-perf.js';
 import {
   $, api, base, chev, cls, confirmTap, DAY, dayText, esc, euro, hooks, labelClass, labelScope, num, openSheet, pct, plural, pref, qty, refreshSheet, save, seg, setPref,
@@ -48,8 +48,9 @@ function periodFrom(period) {
   const now = today();
   const d = new Date(`${now}T00:00:00Z`);
   if (period === 'ytd') return `${now.slice(0, 4)}-01-01`;
-  const days = { '1d': 1, '7d': 7 }[period];
-  if (days) return isoDay(new Date(d.getTime() - days * DAY));
+  // 1 jour : la dernière séance, pas la veille du calendrier (0 € dès minuit et le week-end).
+  if (period === '1d') return sessionStart(state.data.positions, now);
+  if (period === '7d') return isoDay(new Date(d.getTime() - 7 * DAY));
   const months = { '1m': 1, '3m': 3, '6m': 6, '1y': 12, '3y': 36, '5y': 60 }[period];
   if (!months) return null;
   d.setUTCMonth(d.getUTCMonth() - months);
@@ -166,7 +167,8 @@ function positionsHtml() {
   const cache = new Map();
   const perfOf = (keys) => {
     if (!prices || !keys.length) return null;
-    const r = performance({ keys, positions: ps, movements: pm, prices, cache, from });
+    const args = { keys, positions: ps, movements: pm, prices, cache };
+    const r = local.period === '1d' ? sessionPerformance(args) : performance({ ...args, from });
     return r && !r.twrMissing && r.twr !== null && !r.warnings.length ? r : null;
   };
   const linePerf = new Map();
@@ -175,10 +177,7 @@ function positionsHtml() {
   const periodSum = (rows) => {
     const keys = [...new Set(rows.map(([p]) => positionKey(p)))].filter((k) => linePerf.get(k));
     const r = perfOf(keys);
-    const moved = pm && pm.some((m) => m.label && m.date > from && keys.includes(positionKey(m)));
-    const twrs = rows.map(([p]) => linePerf.get(positionKey(p))?.twr);
-    const same = r && !moved && twrs.every((x) => x !== null && x !== undefined && Math.abs(x - twrs[0]) < 0.05);
-    return { value: rows.reduce((s2, [p]) => s2 + positionValue(p), 0), gain: r ? r.gain : null, pctv: r ? r.twr : null, same };
+    return { value: rows.reduce((s2, [p]) => s2 + positionValue(p), 0), gain: r ? r.gain : null, pctv: r ? r.twr : null };
   };
   const summed = (rows) => (from ? periodSum(rows) : sum(rows));
   const sorted = [...map.values()].map((g) => ({ ...g, ...summed(g.rows) })).sort((x, y) => (x.key === '') - (y.key === '') || y.value - x.value);
@@ -192,16 +191,16 @@ function positionsHtml() {
   const pctChip = (g, v) => (g === null || g === undefined ? '' : `<span class="${cls(g)}">${signedEuro(g)} · ${signedPct(v)}</span>`);
   const groupChip = (g) => (from ? pctChip(g.gain, g.pctv) : gainChip(g.gain, g.cost));
   const share = (p) => (t.total ? pct((positionValue(p) / t.total) * 100) : '');
-  const lineChip = (p, g) => {
+  const lineChip = (p) => {
     if (from) {
-      const r = g.same ? null : linePerf.get(positionKey(p));
+      const r = linePerf.get(positionKey(p));
       return r ? pctChip(r.gain, r.twr) : share(p);
     }
     const gn = gainOf(p, b);
     return gn?.gain !== null && gn?.gain !== undefined ? gainChip(gn.gain, gn.cost) : share(p);
   };
   const heroChip = from
-    ? all.gain !== null ? `<span class="chip ${all.gain >= 0 ? 'pos' : 'neg'}">${signedEuro(all.gain)} ${esc(tr('over', 'sur'))} ${esc(periodLabel.toLowerCase())} (${signedPct(all.pctv)})</span>` : `<span class="chip">${prices ? esc(tr('Performance unavailable for period', 'Perf indisponible sur la période')) : esc(tr('Loading quotes…', 'Chargement des cours…'))}</span>`
+    ? all.gain !== null ? `<span class="chip ${all.gain >= 0 ? 'pos' : 'neg'}">${signedEuro(all.gain)} ${esc(local.period === 'ytd' ? periodLabel.toLowerCase() : `${tr('over', 'sur')} ${periodLabel.toLowerCase()}`)} (${signedPct(all.pctv)})</span>` : `<span class="chip">${prices ? esc(tr('Performance unavailable for period', 'Perf indisponible sur la période')) : esc(tr('Loading quotes…', 'Chargement des cours…'))}</span>`
     : all.gain !== null ? `<span class="chip ${all.gain >= 0 ? 'pos' : 'neg'}">${signedEuro(all.gain)} ${esc(tr('unrealized', 'latents'))}${all.cost ? ` (${signedPct((all.gain / all.cost) * 100)})` : ''}</span>` : '';
   const options = Object.entries(GROUPS).filter(([k]) => k !== 'goal' || (state.data.goals || []).length).map(([k, v]) => [k, v.label]);
   const accs = state.data.accounts || [];
@@ -236,7 +235,7 @@ function positionsHtml() {
           const sub = local.group === 'envelope' ? [labelClass(p.assetClass), p.pocket].filter(Boolean).join(' · ') : p.envelope || '';
           return `<button type="button" class="prow ${!isLongTerm(p) ? 'savings' : ''}" data-pf-pos="${i}">
             ${logoHtml(lineLogo(p, accs), p.label)}<span class="pn" data-scope="${esc(labelScope(normalizeScope(p)))}">${esc(p.label || tr('Untitled', 'Sans nom'))}<small>${p.pending ? `<b class="pending-tag">${esc(tr('pending settlement', 'en attente de règlement'))}</b> · ` : ''}${esc(sub)}</small></span>
-            <span class="pv">${bankDot(state.data.bankSynced?.[positionKey(p)])}${euro(positionValue(p))}<small>${lineChip(p, g)}</small></span>
+            <span class="pv">${bankDot(state.data.bankSynced?.[positionKey(p)])}${euro(positionValue(p))}<small>${lineChip(p)}</small></span>
           </button>`;
         }).join('')}</div>` : ''}
       </div>`;

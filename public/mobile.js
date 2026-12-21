@@ -379,7 +379,7 @@ function renderSynthese() {
       <p class="chart-hint">${esc(tr('Drag along the curve to inspect values at any date.', 'Glissez le doigt sur la courbe pour lire les valeurs à une date.'))}</p>
     </div>
     <div class="kgrid">
-      <div class="k"><div class="l">${esc(tr('Gap vs expected', 'Écart à la courbe'))}</div><div class="v ${st ? (st.gap >= 0 ? 'pos' : 'neg') : ''}">${st ? signedEuro(st.gap) : '—'}</div><div class="s">${st ? `${signedPct(st.gapPct)} · ${esc(tr('snapshot', 'relevé'))} ${monthName(st.lastMonth)}` : esc(tr('Configure projection', 'Projection à renseigner'))}</div></div>
+      <div class="k"><div class="l">${esc(tr('Gap vs expected', 'Écart à la courbe'))}</div><div class="v ${st ? (st.gap >= 0 ? 'pos' : 'neg') : ''}">${st ? signedEuro(st.gap) : '—'}</div><div class="s">${st ? `${signedPct(st.gapPct)} ${esc(tr('vs curve', 'de la courbe'))} · ${monthName(st.lastMonth)}` : esc(tr('Configure projection', 'Projection à renseigner'))}</div></div>
       <div class="k"><div class="l">${esc(tr('Projection', 'Projection'))} · ${esc(goalLbl)}</div><div class="v">${st?.goalProjection ? compact(st.goalProjection) : '—'}</div><div class="s">${st ? `${esc(tr('Expected curve', 'Courbe attendue'))} ${compact(st.goalTheoretical)}` : ''}</div></div>
     </div>
     <div class="alerts" id="alerts-box"></div>
@@ -402,7 +402,9 @@ function renderSynthese() {
 
 function todayLabel(m) {
   if (m.lines.some((l) => !l.crypto && l.date === today())) return tr('Today', 'Aujourd’hui');
-  return m.lines.some((l) => !l.crypto) ? tr('Last session', 'Dernière séance') : '24h';
+  if (!m.lines.some((l) => !l.crypto)) return '24h';
+  // Bourse fermée : les cryptos, cotées en continu, bougent encore sur 24 heures glissantes.
+  return m.lines.some((l) => l.crypto) ? tr('Last session + 24h crypto', 'Dernière séance + cryptos 24 h') : tr('Last session', 'Dernière séance');
 }
 const shortDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
@@ -671,7 +673,7 @@ function gapChip(r) {
   const diff = -r.gap;
   const pts = -r.gapPts;
   const c = nearTarget(r) ? 'ok' : pts > 0 ? 'over' : 'under';
-  return `<span class="gap ${c}">${c === 'ok' ? '✓ ' : ''}${signedEuro(diff)}<small>${fr1(pts)}% ${pts > 0 ? esc(tr('over', 'au-dessus')) : esc(tr('under', 'en retard'))}</small></span>`;
+  return `<span class="gap ${c}">${c === 'ok' ? '✓ ' : ''}${signedEuro(diff)}<small>${fr1(pts)} pt ${pts > 0 ? esc(tr('over', 'au-dessus')) : esc(tr('under', 'en retard'))}</small></span>`;
 }
 
 const rowLines = (kind, name) => allocLines(state.data.positions, kind, name, state.data.targets);
@@ -826,7 +828,7 @@ function rowSheet(kind, name) {
     return `<h3 class="with-logo">${logoHtml(rowLogo(kind, name), disp, 'logo lg')}${esc(disp)}</h3><div class="sub">${esc(KIND_SUB[kind])}${tItem?.comment ? ` · ${esc(tItem.comment)}` : ''}</div>
       ${kind === 'pocket' ? `<label class="field">${esc(tr('Pocket name', 'Nom de la poche'))}<input id="pocket-rename" name="pocket-rename" value="${esc(name)}" autocomplete="off"></label>` : ''}
       <div class="srow"><span>${esc(tr('Current', 'Actuel'))}</span><b>${pct(r.pct)} · ${euro(r.current)}</b></div>
-      <div class="srow"><span>${esc(tr('Target drift', 'Écart à la cible'))}</span><b style="color:${color}">${diff === null ? esc(tr('Untargeted', 'Hors cible')) : `${signedEuro(diff)} · ${fr1(r.gapPts)}% ${diff > 0 ? esc(tr('over', 'au-dessus')) : esc(tr('under', 'en retard'))}`}</b></div>
+      <div class="srow"><span>${esc(tr('Target drift', 'Écart à la cible'))}</span><b style="color:${color}">${diff === null ? esc(tr('Untargeted', 'Hors cible')) : `${signedEuro(diff)} · ${fr1(r.gapPts)} pt ${diff > 0 ? esc(tr('over', 'au-dessus')) : esc(tr('under', 'en retard'))}`}</b></div>
       <div class="srow"><span>${esc(tr('Target', 'Cible'))}</span>${stepper('pct', r.targetPct, tr('Target', 'Cible'))}</div>
       <div class="srow"><span>${esc(tr('Alert if below', 'Alerte si sous'))}</span>${stepper('min', r.min, tr('Low band', 'Seuil bas'))}</div>
       <div class="srow"><span>${esc(tr('Alert if above', 'Alerte si au-dessus de'))}</span>${stepper('max', r.max, tr('High band', 'Seuil haut'))}</div>

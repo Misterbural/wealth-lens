@@ -1,7 +1,7 @@
 // Wealth Lens desktop UI — Savings goals, to-dos and advice cards.
 import { adviceFor, isMonth, monthLabel, monthsBetween, positionValue } from '/patrimoine-model.js';
 import { classLogo, logoHtml } from '/brand-logos.js';
-import { activeTodos, hasTaxReminder, isUpcoming } from '/patrimoine-todos.js';
+import { activeTodos, byDue, hasTaxReminder, isMovable, isUpcoming } from '/patrimoine-todos.js';
 import { describeRequired, goalAllocation, goalAllocationAdvice, goalsOverview, requiredReturn } from '/patrimoine-goals.js';
 import { labelClass, locale, tr } from '/i18n-client.js';
 import { $, $$, TODAY, esc, euro, isoDay, maskText, numOrNull, pct, state } from '/patrimoine-core.js';
@@ -225,8 +225,8 @@ function todoItem(t, i, mini = false) {
     <span class="todo-amount">${t.amount ? euro(t.amount) : ''}</span>
     <span class="todo-due ${late ? 'late' : ''}">${t.done && t.doneAt && t.repeat === 'yearly' ? `${tr('Done on', 'Fait le')} ${new Date(t.doneAt).toLocaleDateString(locale())}` : t.due ? `${late ? tr('Late · ', 'En retard · ') : ''}${new Date(t.due).toLocaleDateString(locale())}` : t.done && t.doneAt ? `${tr('Done on', 'Fait le')} ${new Date(t.doneAt).toLocaleDateString(locale())}` : ''}${yearly}${prompt}</span>
     <span class="todo-tools">
-      <button type="button" class="icon-btn" data-todo-move="${i}|-1" aria-label="${tr('Move up', 'Monter')}">↑</button>
-      <button type="button" class="icon-btn" data-todo-move="${i}|1" aria-label="${tr('Move down', 'Descendre')}">↓</button>
+      ${isMovable(t) ? `<button type="button" class="icon-btn" data-todo-move="${i}|-1" aria-label="${tr('Move up', 'Monter')}">↑</button>
+      <button type="button" class="icon-btn" data-todo-move="${i}|1" aria-label="${tr('Move down', 'Descendre')}">↓</button>` : ''}
       <button type="button" class="icon-btn" data-todo-del="${i}" aria-label="${tr('Delete', 'Supprimer')}">✕</button>
     </span>`}
   </li>`;
@@ -245,7 +245,7 @@ function todoMsg(text) {
 function renderTodos() {
   const filter = document.querySelector('input[name="todo-filter"]:checked').value;
   const todos = state.data.todos;
-  const items = todos.map((t, i) => [t, i]).filter(([t]) => filter === 'all' || (filter === 'done' ? t.done : !t.done));
+  const items = todos.map((t, i) => [t, i]).filter(([t]) => filter === 'all' || (filter === 'done' ? t.done : !t.done)).sort(([a], [b]) => byDue(a, b));
   $('#todo-list').innerHTML = items.length ? items.map(([t, i]) => todoItem(t, i)).join('') : `<li class="todo-empty">${filter === 'done' ? tr('No completed task.', 'Aucune tâche terminée.') : tr('No open task.', 'Aucune tâche en cours.')}</li>`;
   const open = activeTodos(todos, isoDay());
   const later = todos.filter((t) => isUpcoming(t, isoDay())).length;

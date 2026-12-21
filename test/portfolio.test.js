@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { economicZoneOfCountry, normalizeCountry } from '../src/countries.js';
 import { companyKey, fuzzyNamesMatch } from '../src/normalize.js';
 import {
-  activeShare, amountsFromPercentages, buildReference, compareBy, computeBreakdown, displayName, groupBy, overlap,
+  activeShare, amountsFromPercentages, buildReference, compareBy, computeBreakdown, displayName, groupBy, normalizeSector, overlap,
 } from '../src/portfolio.js';
 import { holdings, parseFixture } from './helpers.js';
 
@@ -375,4 +375,9 @@ test('complément pays : noms MSCI abrégés, suffixes de classe, sigles connus'
   assert.equal(country('BBVA'), 'Espagne');
   assert.equal(country('HUA HONG SC (CN)'), null); // pas Huatai Securities
   assert.equal(country('MODERNA INC'), null);
+});
+
+test('normalizeSector : un secteur inconnu du fournisseur vaut « non renseigné »', () => {
+  for (const v of ['unknown', 'Unclassified', 'N/A', '-', '', null]) assert.equal(normalizeSector(v), null, String(v));
+  assert.ok(normalizeSector('Information Technology'));
 });
