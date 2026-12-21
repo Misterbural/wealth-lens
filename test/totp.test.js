@@ -192,7 +192,7 @@ test('Full HTTP 2FA TOTP lifecycle: setup, confirm, 2-step login, replay block, 
     const setupRes = await fetch(`${base}/api/auth/totp/setup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie1 },
-      body: '{}',
+      body: JSON.stringify({ currentPassword: 'master-password-2fa' }),
     });
     assert.equal(setupRes.status, 200);
     const setup = await setupRes.json();
@@ -318,7 +318,7 @@ test('Full HTTP 2FA TOTP lifecycle: setup, confirm, 2-step login, replay block, 
     assert.equal(stAfterReset.totp.enabled, false);
 
     // Re-enable briefly & verify /api/auth/totp/disable works via HTTP too.
-    const s2Setup = await (await fetch(`${base}/api/auth/totp/setup`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie2 }, body: '{}' })).json();
+    const s2Setup = await (await fetch(`${base}/api/auth/totp/setup`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie2 }, body: JSON.stringify({ currentPassword: 'master-password-2fa' }) })).json();
     clock += 30_000;
     await fetch(`${base}/api/auth/totp/confirm`, {
       method: 'POST',

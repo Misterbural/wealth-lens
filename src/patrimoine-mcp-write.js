@@ -173,6 +173,11 @@ export function openMcpStore(store, { config = mcpWriteConfigFromEnv(), now = ()
     return { revoked: row.id };
   }
 
+  /** Revoke the keys of every profile (password change). */
+  function revokeAll() {
+    db.prepare('UPDATE mcp_keys SET revoked_at = ? WHERE revoked_at IS NULL').run(new Date(now()).toISOString());
+  }
+
   const lastTouch = new Map();
   function verifyKey(token) {
     const m = TOKEN_RE.exec(String(token || '').trim());
@@ -285,6 +290,7 @@ export function openMcpStore(store, { config = mcpWriteConfigFromEnv(), now = ()
     createKey,
     listKeys,
     revokeKey,
+    revokeAll,
     verifyKey,
     logAudit,
     listAudit,

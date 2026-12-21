@@ -4,7 +4,7 @@
 // Zero external dependencies: uses Node's built-in crypto.scryptSync, timingSafeEqual,
 // SHA-256 session/recovery token hashing, HttpOnly cookies, RFC 6238 TOTP (src/totp.js),
 // inline SVG QR codes (src/qr.js), anti-spoof IP extraction, per-IP exponential backoff,
-// and a global anti-botnet circuit breaker.
+// and a global anti-botnet circuit breaker (browsers that already signed in keep their own quota).
 //
 // Modes:
 // - Localhost / LAN without password: open by default, password optional via Onboarding or Settings -> Security.
@@ -28,6 +28,7 @@ import {
 } from './totp.js';
 
 export const SESSION_COOKIE = 'wl_session';
+export const DEVICE_COOKIE = 'wl_device';
 export const MIN_PASSWORD_LEN = 8;
 export const MAX_PASSWORD_LEN = 256;
 
@@ -40,6 +41,8 @@ const EPHEMERAL_SESSION_MS = 24 * 3600_000;
 const RENEW_INTERVAL_MS = 12 * 3600_000;
 const LAST_SEEN_THROTTLE_MS = 5 * 60_000;
 const MAX_SESSIONS = 50;
+const DEVICE_COOKIE_DAYS = 365;
+const MAX_DEVICES = 20;
 
 const RATE_WINDOW_MS = 15 * 60_000;
 const RATE_MAX_FAILS = 5;
@@ -213,9 +216,9 @@ export function describeDevice(ua = '') {
 
 const sha256Hex = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
 
-function buildCookie(token, req, { maxAge = null, clear = false } = {}) {
+function buildCookie(token, req, { name = SESSION_COOKIE, maxAge = null, clear = false } = {}) {
   const parts = [
-    `${SESSION_COOKIE}=${clear ? '' : token}`,
+    `${name}=${clear ? '' : token}`,
     'Path=/',
     'HttpOnly',
     'SameSite=Lax',
@@ -226,13 +229,25 @@ function buildCookie(token, req, { maxAge = null, clear = false } = {}) {
   return parts.join('; ');
 }
 
+const SAME_ORIGIN_BASE = 'http://wealth-lens.invalid';
+
 /**
- * Validate a relative post-login redirect path (blocks open redirects like //evil.com).
+ * Validate a post-login redirect: always a path on this server. The value is resolved the way
+ * browsers do, and anything they would rewrite silently (backslashes, control characters) is refused.
+ * public/login.html applies the same rule in the browser.
  */
 export function safeNextPath(value, fallback = '/') {
   const s = String(value || '').trim();
-  if (!s || !s.startsWith('/') || s.startsWith('//') || s.startsWith('/\\') || s.startsWith('/login')) return fallback;
-  return s;
+  if (!s.startsWith('/') || s.startsWith('//') || /[\\\u0000-\u001f\u007f]/.test(s)) return fallback;
+  let url;
+  try {
+    url = new URL(s, SAME_ORIGIN_BASE);
+  } catch {
+    return fallback;
+  }
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  if (url.origin !== SAME_ORIGIN_BASE || next.startsWith('//') || next.startsWith('/login')) return fallback;
+  return next;
 }
 
 /**
@@ -256,6 +271,12 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
       expires_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);
+    CREATE TABLE IF NOT EXISTS auth_devices (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT UNIQUE NOT NULL,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS auth_totp (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       secret TEXT NOT NULL,
@@ -291,7 +312,42 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
   const pendingChallenges = new Map();
   const pendingSetups = new Map();
 
-  const ipOf = (req) => clientIp(req, { trustProxy });
+  /** Browser that already signed in here (long-lived cookie, grants no access by itself), or null. */
+  function knownDevice(req) {
+    const token = parseCookies(req)[DEVICE_COOKIE];
+    if (!token) return null;
+    return db.prepare('SELECT id FROM auth_devices WHERE token_hash = ?').get(sha256Hex(token)) || null;
+  }
+
+  /** Cookie remembering this browser, or null when it is already known. */
+  function rememberDevice(req) {
+    const at = new Date(now()).toISOString();
+    const known = knownDevice(req);
+    if (known) {
+      db.prepare('UPDATE auth_devices SET last_seen_at = ? WHERE id = ?').run(at, known.id);
+      return null;
+    }
+    const token = crypto.randomBytes(32).toString('base64url');
+    db.prepare('INSERT INTO auth_devices (id, token_hash, created_at, last_seen_at) VALUES (?, ?, ?, ?)')
+      .run(crypto.randomBytes(8).toString('hex'), sha256Hex(token), at, at);
+    db.prepare(`
+      DELETE FROM auth_devices
+      WHERE id NOT IN (SELECT id FROM auth_devices ORDER BY last_seen_at DESC, rowid DESC LIMIT ?)
+    `).run(MAX_DEVICES);
+    return buildCookie(token, req, { name: DEVICE_COOKIE, maxAge: DEVICE_COOKIE_DAYS * 86_400 });
+  }
+
+  /**
+   * Who a failed attempt is counted against. A known browser or an open session has its own quota,
+   * apart from the global breaker: strangers' failures must not lock the owner out.
+   */
+  function actorOf(req) {
+    const device = knownDevice(req);
+    if (device) return { key: `device:${device.id}`, known: true };
+    const session = verifyRequest(req);
+    if (session) return { key: `session:${session.id}`, known: true };
+    return { key: clientIp(req, { trustProxy }), known: false };
+  }
 
   function pruneAttempts(t) {
     for (const [k, rec] of attempts) {
@@ -307,28 +363,28 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
     }
   }
 
-  function checkRateLimit(ip) {
+  function checkRateLimit({ key, known }) {
     const t = now();
-    if (globalAttempts.blockedUntil > t) {
+    if (!known && globalAttempts.blockedUntil > t) {
       const retryAfter = Math.max(1, Math.ceil((globalAttempts.blockedUntil - t) / 1000));
       throw Object.assign(new Error(`Too many failed attempts. Try again in ${retryAfter}s.`), { status: 429, retryAfter });
     }
     globalAttempts.fails = globalAttempts.fails.filter((ts) => t - ts < RATE_WINDOW_MS);
 
-    const rec = attempts.get(ip);
+    const rec = attempts.get(key);
     if (!rec) return;
     if (rec.blockedUntil > t) {
       const retryAfter = Math.max(1, Math.ceil((rec.blockedUntil - t) / 1000));
       throw Object.assign(new Error(`Too many failed attempts. Try again in ${retryAfter}s.`), { status: 429, retryAfter });
     }
     rec.fails = rec.fails.filter((ts) => t - ts < RATE_WINDOW_MS);
-    if (!rec.fails.length) attempts.delete(ip);
+    if (!rec.fails.length) attempts.delete(key);
   }
 
-  function recordFailure(ip) {
+  function recordFailure({ key, known }) {
     const t = now();
-    if (!attempts.has(ip) && attempts.size >= MAX_TRACKED_IPS) pruneAttempts(t);
-    const rec = attempts.get(ip) || { fails: [], blockedUntil: 0 };
+    if (!attempts.has(key) && attempts.size >= MAX_TRACKED_IPS) pruneAttempts(t);
+    const rec = attempts.get(key) || { fails: [], blockedUntil: 0 };
     rec.fails = rec.fails.filter((ts) => t - ts < RATE_WINDOW_MS);
     rec.fails.push(t);
     if (rec.fails.length >= RATE_MAX_FAILS) {
@@ -336,9 +392,10 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
       const lockMs = Math.min(15 * 60_000, 30_000 * (2 ** Math.min(over, 5)));
       rec.blockedUntil = t + lockMs;
     }
-    attempts.set(ip, rec);
+    attempts.set(key, rec);
+    if (known) return;
 
-    // Global anti-botnet tracker across all IPs.
+    // Global anti-botnet tracker across all unknown clients.
     globalAttempts.fails = globalAttempts.fails.filter((ts) => t - ts < RATE_WINDOW_MS);
     globalAttempts.fails.push(t);
     if (globalAttempts.fails.length >= GLOBAL_RATE_MAX_FAILS) {
@@ -348,8 +405,8 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
     }
   }
 
-  function clearFailures(ip) {
-    attempts.delete(ip);
+  function clearFailures({ key }) {
+    attempts.delete(key);
   }
 
   function pruneChallenges(t) {
@@ -446,6 +503,7 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
     return {
       session: { id, device, remember: Boolean(remember), createdAt, lastSeenAt: createdAt, expiresAt },
       cookie,
+      deviceCookie: rememberDevice(req),
     };
   }
 
@@ -500,10 +558,10 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
   function login(req, { password, totpCode = null, remember = true } = {}) {
     const active = activeAuth();
     if (!active) return { ok: true, totpRequired: false, cookie: null, session: null };
-    const ip = ipOf(req);
-    checkRateLimit(ip);
+    const actor = actorOf(req);
+    checkRateLimit(actor);
     if (!verifyPassword(String(password ?? ''), active.hash)) {
-      recordFailure(ip);
+      recordFailure(actor);
       throw Object.assign(new Error('Invalid password.'), { status: 401 });
     }
     const totp = activeTotp();
@@ -511,16 +569,17 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
       if (totpCode != null && String(totpCode).trim() !== '') {
         const second = verifySecondFactor(totp, totpCode);
         if (!second.ok) {
-          recordFailure(ip);
+          recordFailure(actor);
           throw Object.assign(new Error('Invalid verification code.'), { status: 401 });
         }
-        clearFailures(ip);
-        const { session, cookie } = createSession(req, { remember: remember !== false });
+        clearFailures(actor);
+        const { session, cookie, deviceCookie } = createSession(req, { remember: remember !== false });
         return {
           ok: true,
           totpRequired: false,
           session,
           cookie,
+          deviceCookie,
           usedRecoveryCode: second.usedRecoveryCode,
           recoveryRemaining: second.recoveryRemaining,
         };
@@ -536,16 +595,16 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
       });
       return { ok: true, totpRequired: true, challengeToken, session: null, cookie: null };
     }
-    clearFailures(ip);
-    const { session, cookie } = createSession(req, { remember: remember !== false });
-    return { ok: true, totpRequired: false, session, cookie };
+    clearFailures(actor);
+    const { session, cookie, deviceCookie } = createSession(req, { remember: remember !== false });
+    return { ok: true, totpRequired: false, session, cookie, deviceCookie };
   }
 
   function verifyLoginTotp(req, { challengeToken = '', code = '' } = {}) {
     const active = activeAuth();
     if (!active) return { ok: true, cookie: null, session: null };
-    const ip = ipOf(req);
-    checkRateLimit(ip);
+    const actor = actorOf(req);
+    checkRateLimit(actor);
     const t = now();
     pruneChallenges(t);
     const tok = String(challengeToken || '').trim();
@@ -557,23 +616,24 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
     const totp = activeTotp();
     if (!totp) {
       pendingChallenges.delete(tok);
-      const { session, cookie } = createSession(req, { remember: ch.remember });
-      return { ok: true, session, cookie, usedRecoveryCode: false, recoveryRemaining: 0 };
+      const { session, cookie, deviceCookie } = createSession(req, { remember: ch.remember });
+      return { ok: true, session, cookie, deviceCookie, usedRecoveryCode: false, recoveryRemaining: 0 };
     }
     const second = verifySecondFactor(totp, code);
     if (!second.ok) {
       ch.failedAttempts += 1;
       if (ch.failedAttempts >= CHALLENGE_MAX_FAILS) pendingChallenges.delete(tok);
-      recordFailure(ip);
+      recordFailure(actor);
       throw Object.assign(new Error('Invalid verification code.'), { status: 401 });
     }
     pendingChallenges.delete(tok);
-    clearFailures(ip);
-    const { session, cookie } = createSession(req, { remember: ch.remember });
+    clearFailures(actor);
+    const { session, cookie, deviceCookie } = createSession(req, { remember: ch.remember });
     return {
       ok: true,
       session,
       cookie,
+      deviceCookie,
       usedRecoveryCode: second.usedRecoveryCode,
       recoveryRemaining: second.recoveryRemaining,
     };
@@ -594,18 +654,19 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
       throw Object.assign(new Error('Password is managed via WEALTH_LENS_PASSWORD / WEALTH_LENS_PASSWORD_HASH on the server.'), { status: 400 });
     }
     if (active) {
-      const ip = ipOf(req);
-      checkRateLimit(ip);
+      const actor = actorOf(req);
+      checkRateLimit(actor);
       if (!verifyPassword(String(currentPassword ?? ''), active.hash)) {
-        recordFailure(ip);
+        recordFailure(actor);
         throw Object.assign(new Error('Current password is incorrect.'), { status: 401 });
       }
-      clearFailures(ip);
+      clearFailures(actor);
     }
     if (disable) {
       db.prepare('DELETE FROM auth_config WHERE id = 1').run();
       db.prepare('DELETE FROM auth_totp WHERE id = 1').run();
       db.prepare('DELETE FROM auth_sessions').run();
+      db.prepare('DELETE FROM auth_devices').run();
       pendingChallenges.clear();
       pendingSetups.clear();
       return { ok: true, enabled: false, cookie: buildCookie('', req, { clear: true }) };
@@ -618,18 +679,29 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
     `).run(hashed, updatedAt);
     // Invalidate previous sessions on password set/change and keep current browser signed in.
     db.prepare('DELETE FROM auth_sessions').run();
-    const { session, cookie } = createSession(req, { remember: true });
-    return { ok: true, enabled: true, session, cookie };
+    db.prepare('DELETE FROM auth_devices').run();
+    pendingChallenges.clear();
+    pendingSetups.clear();
+    const { session, cookie, deviceCookie } = createSession(req, { remember: true });
+    return { ok: true, enabled: true, changed: Boolean(active), session, cookie, deviceCookie };
   }
 
   function setupKey(req) {
     return verifyRequest(req)?.id || 'default';
   }
 
-  function beginTotpSetup(req, { account = 'Workspace', issuer = 'Wealth Lens' } = {}) {
-    if (!activeAuth()) {
+  function beginTotpSetup(req, { currentPassword = '', account = 'Workspace', issuer = 'Wealth Lens' } = {}) {
+    const active = activeAuth();
+    if (!active) {
       throw Object.assign(new Error('Enable password protection before setting up 2FA.'), { status: 400 });
     }
+    const actor = actorOf(req);
+    checkRateLimit(actor);
+    if (!verifyPassword(String(currentPassword ?? ''), active.hash)) {
+      recordFailure(actor);
+      throw Object.assign(new Error('Current password is incorrect.'), { status: 401 });
+    }
+    clearFailures(actor);
     const t = now();
     prunePendingSetups(t);
     const secret = generateTotpSecret(20);
@@ -650,8 +722,8 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
     if (!activeAuth()) {
       throw Object.assign(new Error('Enable password protection before setting up 2FA.'), { status: 400 });
     }
-    const ip = ipOf(req);
-    checkRateLimit(ip);
+    const actor = actorOf(req);
+    checkRateLimit(actor);
     const t = now();
     prunePendingSetups(t);
     const key = setupKey(req);
@@ -662,10 +734,10 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
     }
     const match = verifyTotp(pending.secret, code, { nowMs: t, window: 1 });
     if (!match.ok) {
-      recordFailure(ip);
+      recordFailure(actor);
       throw Object.assign(new Error('Invalid 6-digit code. Check your authenticator app and try again.'), { status: 400 });
     }
-    clearFailures(ip);
+    clearFailures(actor);
     pendingSetups.delete(key);
     const enabledAt = new Date(t).toISOString();
     const { recoveryCodes, recoverySalt, recoveryHashes } = issueRecoveryCodes();
@@ -692,13 +764,13 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
     const active = activeAuth();
     if (!active) throw Object.assign(new Error('Password authentication is not enabled.'), { status: 400 });
     if (!activeTotp()) throw Object.assign(new Error('2FA is not enabled.'), { status: 400 });
-    const ip = ipOf(req);
-    checkRateLimit(ip);
+    const actor = actorOf(req);
+    checkRateLimit(actor);
     if (!verifyPassword(String(currentPassword ?? ''), active.hash)) {
-      recordFailure(ip);
+      recordFailure(actor);
       throw Object.assign(new Error('Current password is incorrect.'), { status: 401 });
     }
-    clearFailures(ip);
+    clearFailures(actor);
     db.prepare('DELETE FROM auth_totp WHERE id = 1').run();
     pendingChallenges.clear();
     pendingSetups.clear();
@@ -709,13 +781,13 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
     const active = activeAuth();
     const totp = activeTotp();
     if (!active || !totp) throw Object.assign(new Error('2FA is not enabled.'), { status: 400 });
-    const ip = ipOf(req);
-    checkRateLimit(ip);
+    const actor = actorOf(req);
+    checkRateLimit(actor);
     if (!verifyPassword(String(currentPassword ?? ''), active.hash)) {
-      recordFailure(ip);
+      recordFailure(actor);
       throw Object.assign(new Error('Current password is incorrect.'), { status: 401 });
     }
-    clearFailures(ip);
+    clearFailures(actor);
     const { recoveryCodes, recoverySalt, recoveryHashes } = issueRecoveryCodes();
     db.prepare('UPDATE auth_totp SET recovery_salt = ?, recovery_hashes = ? WHERE id = 1')
       .run(recoverySalt, JSON.stringify(recoveryHashes));
@@ -739,11 +811,13 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
     const current = verifyRequest(req);
     if (all) {
       db.prepare('DELETE FROM auth_sessions').run();
+      db.prepare('DELETE FROM auth_devices').run();
       return { ok: true, signedOut: true, cookie: buildCookie('', req, { clear: true }) };
     }
     if (others) {
       if (current) db.prepare('DELETE FROM auth_sessions WHERE id != ?').run(current.id);
       else db.prepare('DELETE FROM auth_sessions').run();
+      db.prepare('DELETE FROM auth_devices WHERE id != ?').run(knownDevice(req)?.id || '');
       return { ok: true, signedOut: false, cookie: null };
     }
     if (id) {
@@ -768,11 +842,11 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
       cfAccess: Boolean(cfAccess),
       exposedWithoutAuth,
       sessionDays,
-      totpEnabled: Boolean(totp),
     };
     if (!authenticated) return base;
     return {
       ...base,
+      totpEnabled: Boolean(totp),
       totp: {
         enabled: Boolean(totp),
         enabledAt: totp?.enabledAt || null,
@@ -789,6 +863,7 @@ export function openAuth(store, { config = authConfigFromEnv(), now = () => Date
     source: () => activeAuth()?.source || null,
     isExposedWithoutAuth: ({ publicHosts = [], cfAccess = false } = {}) => Boolean(publicHosts.length > 0 && !activeAuth() && !cfAccess && !disabled),
     verifyRequest,
+    rememberDevice,
     login,
     verifyLoginTotp,
     logout,
