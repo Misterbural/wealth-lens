@@ -3,7 +3,9 @@ package app.wealthlens;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class ServerConfigTest {
 
@@ -34,6 +36,16 @@ public class ServerConfigTest {
         assertNull(ServerConfig.normalize("ftp://files.example.com"));
         assertNull(ServerConfig.normalize("https://wealth example.com"));
         assertNull(ServerConfig.normalize("https://"));
+    }
+
+    @Test
+    public void detectsLinksThatChangeTheServer() {
+        String current = "https://wealth.example.com";
+        assertFalse(ServerConfig.changesServer(current, null));
+        assertFalse(ServerConfig.changesServer(current, ServerConfig.normalize("Wealth.Example.com/app")));
+        assertTrue(ServerConfig.changesServer(current, ServerConfig.normalize("https://other.example.org")));
+        assertTrue(ServerConfig.changesServer(current, ServerConfig.normalize("http://wealth.example.com")));
+        assertTrue(ServerConfig.changesServer(null, current));
     }
 
     @Test

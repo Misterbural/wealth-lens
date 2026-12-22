@@ -138,6 +138,7 @@ export function initAuthUi(ctx = {}) {
               <input type="password" id="auth-chg-confirm-pw" autocomplete="new-password" minlength="8" required ${dis}>
             </label>
           </div>
+          <label class="chk-inline"><input type="checkbox" id="auth-chg-revoke" checked ${dis}> ${esc(tr('Also disconnect AI clients and mobile widgets (they will need to be linked again)', 'Déconnecter aussi les clients IA et les widgets mobiles (il faudra les relier de nouveau)'))}</label>
           <div class="row">
             <button type="submit" class="btn-primary" ${dis}>${esc(tr('Update password', 'Mettre à jour le mot de passe'))}</button>
           </div>
@@ -232,9 +233,14 @@ export function initAuthUi(ctx = {}) {
           'Add a second factor (RFC 6238 TOTP) via any authenticator app to block password brute-force attacks — works 100% offline with 8 single-use recovery codes.',
           'Ajoutez un second facteur (TOTP RFC 6238) via votre application d’authentification pour bloquer le brute-force — fonctionne 100 % hors-ligne avec 8 codes de secours.',
         ))}</p>
-        <div class="row">
-          <button type="button" class="btn-primary" data-auth-totp-start ${dis}>${esc(tr('Enable 2FA (TOTP)', 'Activer la 2FA (TOTP)'))}</button>
-        </div>`;
+        <form id="auth-totp-start-form" class="auth-form">
+          <label>${esc(tr('Current password to confirm', 'Mot de passe actuel pour confirmer'))}
+            <input type="password" id="auth-totp-start-pw" autocomplete="current-password" required ${dis}>
+          </label>
+          <div class="row">
+            <button type="submit" class="btn-primary" ${dis}>${esc(tr('Enable 2FA (TOTP)', 'Activer la 2FA (TOTP)'))}</button>
+          </div>
+        </form>`;
       }
 
       totpHtml = `<div class="auth-totp" id="auth-totp-section">
@@ -298,23 +304,6 @@ export function initAuthUi(ctx = {}) {
       }
       if (e.target.closest('[data-auth-goto-security]')) {
         ctx.gotoSecurity?.();
-        return;
-      }
-      if (e.target.closest('[data-auth-totp-start]')) {
-        busy = true;
-        err = '';
-        ok = '';
-        recoveryCodes = null;
-        render();
-        try {
-          totpSetup = await reqJson('/api/auth/totp/setup', {});
-        } catch (ex) {
-          err = ex.message;
-        } finally {
-          busy = false;
-          render();
-          $('#auth-totp-code')?.focus();
-        }
         return;
       }
       if (e.target.closest('[data-auth-totp-cancel]')) {
@@ -384,6 +373,25 @@ export function initAuthUi(ctx = {}) {
     });
 
     document.addEventListener('submit', async (e) => {
+      if (e.target.id === 'auth-totp-start-form') {
+        e.preventDefault();
+        const cur = $('#auth-totp-start-pw')?.value || '';
+        busy = true;
+        err = '';
+        ok = '';
+        recoveryCodes = null;
+        render();
+        try {
+          totpSetup = await reqJson('/api/auth/totp/setup', { currentPassword: cur });
+        } catch (ex) {
+          err = ex.message;
+        } finally {
+          busy = false;
+          render();
+          $('#auth-totp-code')?.focus();
+        }
+        return;
+      }
       if (e.target.id === 'auth-totp-confirm-form') {
         e.preventDefault();
         const code = $('#auth-totp-code')?.value.trim() || '';
@@ -479,6 +487,7 @@ export function initAuthUi(ctx = {}) {
         const cur = $('#auth-cur-pw')?.value || '';
         const pw = $('#auth-chg-new-pw')?.value || '';
         const cf = $('#auth-chg-confirm-pw')?.value || '';
+        const revokeAccess = $('#auth-chg-revoke')?.checked !== false;
         if (pw !== cf) {
           err = tr('New passwords do not match.', 'Les nouveaux mots de passe ne correspondent pas.');
           ok = '';
@@ -489,9 +498,11 @@ export function initAuthUi(ctx = {}) {
         ok = '';
         render();
         try {
-          const r = await reqJson('/api/auth/password', { currentPassword: cur, newPassword: pw });
+          const r = await reqJson('/api/auth/password', { currentPassword: cur, newPassword: pw, revokeAccess });
           s = r.status;
-          ok = tr('Password updated and other sessions revoked.', 'Mot de passe mis à jour et autres sessions révoquées.');
+          ok = r.accessRevoked
+            ? tr('Password updated. Other sessions, AI clients and mobile widgets have been disconnected.', 'Mot de passe mis à jour. Les autres sessions, les clients IA et les widgets mobiles sont déconnectés.')
+            : tr('Password updated and other sessions revoked.', 'Mot de passe mis à jour et autres sessions révoquées.');
           syncChrome();
         } catch (ex) {
           err = ex.message;
