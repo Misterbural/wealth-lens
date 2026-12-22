@@ -307,7 +307,7 @@ export async function backfillPrices(store, id, { fetchHistory = defaultFetchHis
         symbol = symbolByIsin.get(isin);
       }
       if (!symbol) continue;
-      const rows = await fetchHistory(symbol, firstByKey.get(key), '1d', { adjusted: !withDividends.has(key) });
+      const rows = await fetchHistory(symbol, firstByKey.get(key), '1d', { adjusted: !withDividends.has(key), isin: line.isin });
       saveHistory(key, line.label, 'historique', rows);
     } catch (e) {
       if (e.missingDates) saveHistory(key, line.label, 'historique', [], e.missingDates);

@@ -2,17 +2,23 @@
 //
 // - ETFs, stocks, funds: Yahoo Finance (resolved from ISIN, converted to EUR via XXXEUR=X).
 // - ETFs missing on Yahoo: justETF (EUR quote by ISIN).
+// - Employee-savings funds (AMF codes "QS…"): Amundi and Yahoo, the most recent net asset value wins.
 // - Crypto: CoinGecko live prices (auto-matched by name); daily history via Yahoo (BTC/ETH),
 //   Hyperliquid API (HYPE full history), or CoinGecko (up to 364 days).
-// Optional manual quote symbol override: "PUST.PA", "0P0000XXXX.F", "justetf:IE00B4L5Y983", "coingecko:bitcoin".
+// Optional manual quote symbol override: "PUST.PA", "0P0000XXXX.F", "justetf:IE00B4L5Y983", "amundi:QS0009080175", "coingecko:bitcoin".
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (WealthLens)', Accept: 'application/json' };
 const YAHOO = 'https://query2.finance.yahoo.com';
 const COINGECKO = 'https://api.coingecko.com/api/v3';
 const JUSTETF = 'https://www.justetf.com/api/etfs';
 const HYPERLIQUID = 'https://api.hyperliquid.xyz/info';
+// Service (non documenté, sans clé) qui alimente les fiches de fonds publiques d'Amundi Épargne salariale.
+const AMUNDI = 'https://www.amundi-ee.com/product-services/fdr/share/v3/isin';
 // ISIN (les codes AMF « QS… » des fonds d'épargne salariale n'en sont pas).
 const ISIN_RE = /^(?!QS)[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
+const FCPE_RE = /^QS[A-Z0-9]{10}$/;
+const AMUNDI_RE = /^amundi:/i;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // Clé gratuite CoinGecko « Demo » facultative (10 000 appels/mois, 100/min) ; sans clé : API publique,
 // environ 5 appels/minute par IP.
@@ -156,7 +162,7 @@ export function justEtfTotalReturn(isin, from) {
 
 /**
  * Symbole pour l'historique d'une ligne vendue (plus de position) : Yahoo par l'ISIN, sinon
- * justETF pour un ISIN valide. Renvoie le symbole ou null.
+ * justETF pour un ISIN valide, Amundi pour un code de fonds d'épargne salariale. Renvoie le symbole ou null.
  */
 export async function historySymbolForIsin(isin) {
   const s = String(isin || '').trim().toUpperCase();
@@ -167,6 +173,7 @@ export async function historySymbolForIsin(isin) {
   } catch {
     // Recherche Yahoo indisponible : justETF.
   }
+  if (FCPE_RE.test(s)) return `amundi:${s}`;
   return ISIN_RE.test(s) ? `justetf:${s}` : null;
 }
 
@@ -176,6 +183,73 @@ async function justEtfQuote(isin) {
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`HTTP ${res.status} sur www.justetf.com`);
   return parseJustEtf(await res.text());
+}
+
+// Codes absents de chez Amundi (fonds d'un autre gérant) : pas redemandés avant le lendemain.
+const notAtAmundi = new Map();
+
+/** Part d'un fonds chez Amundi (champs demandés), ou null si le code y est inconnu ou n'est pas en euros. */
+async function amundiShare(code, fields, timeout) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (!/^[A-Z0-9]{12}$/.test(code) || notAtAmundi.get(code) === today) return null;
+  const res = await fetch(`${AMUNDI}/${code}`, {
+    method: 'POST',
+    headers: { ...UA, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: ['isin', 'currency.iso3Code', ...fields] }),
+    signal: AbortSignal.timeout(timeout),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} sur www.amundi-ee.com`);
+  const data = await res.json();
+  if (!Array.isArray(data)) throw new Error('Format non reconnu (www.amundi-ee.com)');
+  if (!data.length) notAtAmundi.set(code, today);
+  const share = data.find((x) => x?.isin === code);
+  return share?.currency?.iso3Code === 'EUR' ? share : null;
+}
+
+/** Dernière valeur liquidative chez Amundi : { price, date, prev? } ou null. */
+async function amundiQuote(code) {
+  const nav = (await amundiShare(code, ['lastNav.value', 'lastNav.date', 'lastNav.variationPercent'], 10000))?.lastNav;
+  const price = Number(nav?.value);
+  if (!(price > 0) || !DATE_RE.test(nav.date || '')) return null;
+  const change = Number(nav.variationPercent ?? NaN);
+  return { price, date: nav.date, ...(change > -100 && { prev: price / (1 + change / 100) }) };
+}
+
+/** Valeurs liquidatives quotidiennes chez Amundi depuis une date (10 ans au plus) : [{ date, price }]. */
+async function amundiHistory(code, from) {
+  const share = await amundiShare(code, ['navHistory.date', 'navHistory.value'], 20000);
+  return (share?.navHistory || [])
+    .filter((x) => DATE_RE.test(x?.date || '') && x.date >= from && Number(x.value) > 0)
+    .map((x) => ({ date: x.date, price: Number(x.value) }))
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+/**
+ * Valeur liquidative d'un fonds d'épargne salariale (code « QS… ») : Amundi et Yahoo sont lus
+ * ensemble, la plus récente l'emporte (Yahoo peut rester plusieurs jours sans publier). Une source en
+ * panne n'empêche pas l'autre de servir. Le symbole de la ligne ne change pas. null : introuvable.
+ */
+async function fcpeQuote(code, symbol) {
+  const fromYahoo = async () => {
+    const s = AMUNDI_RE.test(symbol) || !symbol ? await yahooSymbolForIsin(code) : symbol;
+    return s ? { symbol: s, ...(await yahooQuote(s)) } : null;
+  };
+  const [amundi, yahoo] = await Promise.allSettled([amundiQuote(code), fromYahoo()]);
+  const a = amundi.value;
+  const y = yahoo.value;
+  if (!a && !y) {
+    if (yahoo.status === 'rejected') throw yahoo.reason;
+    return null;
+  }
+  const best = a && (!y || a.date >= (y.date || '')) ? a : y;
+  return { ...best, symbol: symbol || y?.symbol || `amundi:${code}` };
+}
+
+/** Code du fonds à lire aussi chez Amundi, ou null (ligne avec un autre symbole choisi à la main). */
+function fcpeCode(symbol, isin) {
+  if (AMUNDI_RE.test(symbol)) return symbol.slice(7).trim().toUpperCase();
+  const code = String(isin || '').trim().toUpperCase();
+  return FCPE_RE.test(code) && (!symbol || /^0P/i.test(symbol)) ? code : null;
 }
 
 /**
@@ -272,6 +346,12 @@ export async function fetchQuotes(positions) {
     try {
       if (symbol.toLowerCase() === 'manuel') continue;
       if (!symbol && p.assetClass === 'Crypto') symbol = `coingecko:${await coingeckoId(p.label)}`;
+      const code = p.assetClass === 'Crypto' ? null : fcpeCode(symbol, p.isin);
+      if (code) {
+        const q = await fcpeQuote(code, symbol);
+        out.push(q ? { index, ...q } : { index, symbol: null, error: 'Introuvable sur Yahoo Finance' });
+        continue;
+      }
       if (!symbol && p.isin) symbol = (await yahooSymbolForIsin(p.isin)) || '';
       const isin = String(p.isin || '').trim().toUpperCase();
       if (!symbol && ISIN_RE.test(isin) && p.assetClass !== 'Crypto') symbol = `justetf:${isin}`;
@@ -319,10 +399,22 @@ export async function fetchQuotes(positions) {
  * adjusted (défaut) : cours ajustés des distributions (rendement total : indices, lignes sans
  * dividende au journal) ; false : cours cotés, cohérents avec les parts détenues quand les
  * dividendes sont saisis au journal (sinon ils compteraient deux fois).
+ * isin : pour un fonds d'épargne salariale (« QS… »), les jours que Yahoo n'a pas encore publiés
+ * sont complétés chez Amundi.
  * Renvoie [{ date, price }].
  */
-export async function fetchHistory(symbol, from, interval = '1d', { adjusted = true } = {}) {
+export async function fetchHistory(symbol, from, interval = '1d', { adjusted = true, isin = null } = {}) {
   const s = String(symbol || '').trim();
+  if (AMUNDI_RE.test(s)) return amundiHistory(fcpeCode(s), from);
+  const code = s && interval === '1d' ? fcpeCode(s, isin) : null;
+  if (code) {
+    const [yahoo, amundi] = await Promise.allSettled([fetchHistory(s, from, interval, { adjusted }), amundiHistory(code, from)]);
+    const recent = amundi.value || [];
+    if (yahoo.status === 'rejected' && !recent.length) throw yahoo.reason;
+    const rows = yahoo.value || [];
+    const last = rows.at(-1)?.date || '';
+    return [...rows, ...recent.filter((r) => r.date > last)];
+  }
   if (/^justetf:/i.test(s)) return justEtfHistory(s.slice(8).trim().toUpperCase(), from);
   if (/^coingecko:/i.test(s)) return coingeckoHistory(s.slice(10).trim(), from);
   if (!s || /^manuel$/i.test(s)) return [];
