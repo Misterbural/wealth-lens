@@ -197,6 +197,11 @@ export function openToday(store, { refresh = async () => {}, push = null, now = 
       cache.clear();
       return this.status(id);
     },
+    /** Retire les clés de tous les patrimoines (changement de mot de passe). */
+    revokeAll() {
+      db.prepare('DELETE FROM widget_keys').run();
+      cache.clear();
+    },
     /** Réponse du widget pour une clé ; erreur « Clé refusée » sinon. Cache d'une minute. */
     async widget(key) {
       const row = key ? db.prepare('SELECT person FROM widget_keys WHERE hash = ?').get(hash(key)) : null;

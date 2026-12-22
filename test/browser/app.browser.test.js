@@ -2272,8 +2272,9 @@ test('Wealth Lens : 2FA TOTP enrollment (QR SVG + recovery codes), 2-step /login
         await page.waitForSelector('#hero-total', { state: 'visible', timeout: 10000 });
 
         await page.click('#tabs [data-group="reglages"]');
-        await page.waitForSelector('[data-auth-totp-start]', { state: 'visible', timeout: 10000 });
-        await page.click('[data-auth-totp-start]');
+        await page.waitForSelector('#auth-totp-start-pw', { state: 'visible', timeout: 10000 });
+        await page.fill('#auth-totp-start-pw', 'totp-e2e-password');
+        await page.click('#auth-totp-start-form button[type="submit"]');
         await page.waitForSelector('#auth-totp-setup svg', { state: 'visible', timeout: 10000 });
 
         const secretText = (await page.locator('#auth-totp-secret').innerText()).replace(/\s+/g, '');

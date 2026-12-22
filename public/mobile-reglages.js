@@ -716,6 +716,7 @@ function securitySheet() {
       <label class="field first">${esc(tr('Current password', 'Mot de passe actuel'))}<input type="password" id="m-auth-cur" autocomplete="current-password" ${busy}></label>
       <label class="field">${esc(tr('New password (min 8 chars)', 'Nouveau mot de passe (8 car. min.)'))}<input type="password" id="m-auth-new" autocomplete="new-password" minlength="8" ${busy}></label>
       <label class="field">${esc(tr('Confirm new password', 'Confirmer'))}<input type="password" id="m-auth-confirm" autocomplete="new-password" minlength="8" ${busy}></label>
+      ${toggle('data-m-auth-revoke', true, esc(tr('Also disconnect AI clients and widgets', 'Déconnecter aussi les clients IA et les widgets')), esc(tr('They will need to be linked again.', 'Il faudra les relier de nouveau.')))}
       <button type="button" class="btn block primary" data-auth-change ${busy}>${esc(tr('Update password', 'Mettre à jour'))}</button>
       <button type="button" class="btn block ghost neg" style="margin-top:8px" data-auth-disable ${busy}>${esc(tr('Disable password protection', 'Désactiver le mot de passe'))}</button>`;
   }
@@ -761,6 +762,7 @@ function securitySheet() {
       totpBlock = `<h3 class="sub-h">${esc(tr('Two-Factor Authentication (2FA)', 'Double authentification (2FA)'))}</h3>
         ${recBox}
         <p class="note">${esc(tr('Require a 6-digit authenticator code at sign-in (works 100% offline with 8 recovery codes).', 'Exige un code à 6 chiffres à la connexion (100 % hors-ligne avec 8 codes de secours).'))}</p>
+        <label class="field">${esc(tr('Current password to confirm', 'Mot de passe actuel pour confirmer'))}<input type="password" id="m-totp-pw" autocomplete="current-password" ${busy}></label>
         <button type="button" class="btn block primary" data-m-totp-start ${busy}>${esc(tr('Enable 2FA (TOTP)', 'Activer la 2FA (TOTP)'))}</button>`;
     }
   }
@@ -1682,10 +1684,13 @@ document.addEventListener('click', (e) => {
       local.authError = tr('New passwords do not match.', 'Les nouveaux mots de passe ne correspondent pas.');
       return refreshSheet();
     }
+    const revokeAccess = $('[data-m-auth-revoke]')?.checked !== false;
     return authRun(async () => {
-      const r = await api('/api/auth/password', { currentPassword: cur, newPassword: pw });
+      const r = await api('/api/auth/password', { currentPassword: cur, newPassword: pw, revokeAccess });
       local.auth = r.status;
-      local.authOk = tr('Password updated.', 'Mot de passe mis à jour.');
+      local.authOk = r.accessRevoked
+        ? tr('Password updated. AI clients and widgets disconnected.', 'Mot de passe mis à jour. Clients IA et widgets déconnectés.')
+        : tr('Password updated.', 'Mot de passe mis à jour.');
     });
   }
   if (el.hasAttribute('data-auth-disable')) {
@@ -1704,9 +1709,14 @@ document.addEventListener('click', (e) => {
     });
   }
   if (el.hasAttribute('data-m-totp-start')) {
+    const cur = $('#m-totp-pw')?.value || '';
+    if (!cur) {
+      local.authError = tr('Enter your current password to enable 2FA.', 'Saisissez votre mot de passe actuel pour activer la 2FA.');
+      return refreshSheet();
+    }
     local.totpRecovery = null;
     return authRun(async () => {
-      local.totpSetup = await api('/api/auth/totp/setup', {});
+      local.totpSetup = await api('/api/auth/totp/setup', { currentPassword: cur });
     });
   }
   if (el.hasAttribute('data-m-totp-cancel')) {
