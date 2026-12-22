@@ -327,4 +327,6 @@ Set `WEALTH_LENS_UPDATE_CHECK=false` for fully air-gapped deployments.
 | `MCP_WRITE_SCOPES` | *(empty)* | Comma-separated allowed write scopes (`budget:write,suivi:write,portefeuille:write,sync:trigger`) |
 | `ANDROID_PACKAGE` / `ANDROID_CERT_SHA256` | *(unset)* | Served at `/.well-known/assetlinks.json` for verified Android App Links |
 
-**French employee-savings funds (PEE, PER COL):** for a line whose code starts with `QS…`, the server reads Amundi's public fund page service and Yahoo Finance, and keeps the most recent net asset value. Amundi's service needs no key but is not documented, so it may change: Yahoo then takes over. Funds from other managers only use Yahoo. To force Amundi, enter `amundi:QS…` as the quote symbol.
+**French employee-savings funds (PEE, PER COL):** for a line whose code starts with `QS…`, the server reads Amundi's public fund page service and Yahoo Finance, and keeps the most recent net asset value. Amundi's service needs no key but is not documented, so it may change: Yahoo then takes over. To force Amundi, enter `amundi:QS…` as the quote symbol.
+
+**Indépendance AM funds:** the server also reads the net asset value on the manager's website (France Small & Mid, Europe Small and Europe Mid, except the Europe Small B share) and keeps the most recent one, with Yahoo as the fallback. Funds from other managers only use Yahoo.

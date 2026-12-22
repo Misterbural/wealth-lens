@@ -327,4 +327,6 @@ Définissez `WEALTH_LENS_UPDATE_CHECK=false` pour une installation totalement ho
 | `MCP_WRITE_SCOPES` | *(vide)* | Scopes d’écriture autorisés (`budget:write,suivi:write,portefeuille:write,sync:trigger`) |
 | `ANDROID_PACKAGE` / `ANDROID_CERT_SHA256` | *(non défini)* | Servi sur `/.well-known/assetlinks.json` pour les liens Android vérifiés |
 
-**Fonds d'épargne salariale (PEE, PER COL) :** pour une ligne dont le code commence par `QS…`, le serveur lit le service des fiches publiques d'Amundi et Yahoo Finance, et garde la valeur liquidative la plus récente. Le service d'Amundi ne demande pas de clé mais n'est pas documenté, il peut donc changer : Yahoo prend alors le relais. Les fonds des autres gérants n'utilisent que Yahoo. Pour choisir Amundi, indiquez `amundi:QS…` comme symbole de cotation.
+**Fonds d'épargne salariale (PEE, PER COL) :** pour une ligne dont le code commence par `QS…`, le serveur lit le service des fiches publiques d'Amundi et Yahoo Finance, et garde la valeur liquidative la plus récente. Le service d'Amundi ne demande pas de clé mais n'est pas documenté, il peut donc changer : Yahoo prend alors le relais. Pour choisir Amundi, indiquez `amundi:QS…` comme symbole de cotation.
+
+**Fonds d'Indépendance AM :** le serveur lit aussi la valeur liquidative sur le site du gérant (France Small & Mid, Europe Small et Europe Mid, sauf la part B d'Europe Small) et garde la plus récente, avec Yahoo en secours. Les fonds des autres gérants n'utilisent que Yahoo.
