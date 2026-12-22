@@ -7,6 +7,8 @@
 
 import webpush from 'web-push';
 
+import { isPrivateHost } from './net-guard.js';
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS push_config (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS push_subscriptions (
@@ -21,6 +23,7 @@ const CONTACT = process.env.PUSH_CONTACT || (publicHost ? `https://${publicHost}
 function cleanSubscription(sub) {
   const endpoint = String(sub?.endpoint || '');
   if (!/^https:\/\/[^\s]+$/.test(endpoint) || endpoint.length > 2000) throw new Error('Abonnement push invalide (endpoint).');
+  if (!URL.canParse(endpoint) || isPrivateHost(new URL(endpoint).hostname)) throw new Error('Abonnement push invalide (endpoint).');
   const { p256dh, auth } = sub.keys || {};
   if (typeof p256dh !== 'string' || typeof auth !== 'string' || p256dh.length > 200 || auth.length > 100) throw new Error('Abonnement push invalide (clés).');
   return { endpoint, keys: { p256dh, auth } };

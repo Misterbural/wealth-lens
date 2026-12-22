@@ -46,6 +46,7 @@ import { companyName } from './company-name.js';
 import { loadCatalog } from './catalog.js';
 import { buildReference, computeBreakdown } from './portfolio.js';
 import { loadSnapshot } from './reference.js';
+import { isPrivateHost } from './net-guard.js';
 import { cleanHoldings, companyKey, looseTokensMatch, nameTokens } from './normalize.js';
 import { describeSource, fetchRaw, PROJECT_ROOT } from './sources.js';
 import { recordSourceStatus } from './index-source-status.js';
@@ -90,22 +91,6 @@ export function rebalanceSlotKey(dateIso, cadence = 'bimonthly') {
   if (cadence === 'monthly') return iso.slice(0, 7);
   const d = Number(iso.slice(8, 10)) || 1;
   return `${iso.slice(0, 7)}-${d < 15 ? 'H1' : 'H2'}`;
-}
-
-function isPrivateHost(hostname) {
-  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
-  if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.localhost')) return true;
-  if (h === '::1' || h === '::' || h.startsWith('fe80:') || h.startsWith('fc') || h.startsWith('fd')) return true;
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
-  if (m) {
-    const [a, b] = [Number(m[1]), Number(m[2])];
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-  }
-  return false;
 }
 
 /**
