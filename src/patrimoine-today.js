@@ -31,7 +31,7 @@ const days = (a, b) => (Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00
 function intraday(p) {
   const symbol = String(p.quoteSymbol || '').trim();
   if (!(Number(p.quantity) > 0) || !(Number(p.price) > 0) || !p.priceDate) return false;
-  if (/^manuel$/i.test(symbol) || /^0P/i.test(symbol)) return false;
+  if (/^manuel$/i.test(symbol) || /^(0P|amundi:)/i.test(symbol)) return false;
   if (p.assetClass === 'Crypto') return true;
   return !!symbol || !!p.isin;
 }

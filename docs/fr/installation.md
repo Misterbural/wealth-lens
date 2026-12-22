@@ -326,3 +326,5 @@ Définissez `WEALTH_LENS_UPDATE_CHECK=false` pour une installation totalement ho
 | `MCP_WRITE_ENABLED` | `false` | Verrou serveur global des outils d’écriture MCP (voir [Guide MCP](./mcp.md)) |
 | `MCP_WRITE_SCOPES` | *(vide)* | Scopes d’écriture autorisés (`budget:write,suivi:write,portefeuille:write,sync:trigger`) |
 | `ANDROID_PACKAGE` / `ANDROID_CERT_SHA256` | *(non défini)* | Servi sur `/.well-known/assetlinks.json` pour les liens Android vérifiés |
+
+**Fonds d'épargne salariale (PEE, PER COL) :** pour une ligne dont le code commence par `QS…`, le serveur lit le service des fiches publiques d'Amundi et Yahoo Finance, et garde la valeur liquidative la plus récente. Le service d'Amundi ne demande pas de clé mais n'est pas documenté, il peut donc changer : Yahoo prend alors le relais. Les fonds des autres gérants n'utilisent que Yahoo. Pour choisir Amundi, indiquez `amundi:QS…` comme symbole de cotation.
