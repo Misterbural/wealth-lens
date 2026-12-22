@@ -42,8 +42,9 @@ import { readMsciMonthly } from './backtest-data.js';
 import { defaultBacktestDir } from './data-dir.js';
 import { createHydrator } from './hydrate.js';
 import { loadSnapshot } from './reference.js';
-import { authConfigFromEnv, clientIp, openAuth, safeNextPath } from './auth.js';
-import { authorizationServerMetadata, openOAuthMcp, protectedResourceMetadata, publicOrigin } from './oauth-mcp.js';
+import { authConfigFromEnv, clientIp, isSecureRequest, openAuth, safeNextPath } from './auth.js';
+import { authorizationServerMetadata, CONSENT_SCRIPT, openOAuthMcp, protectedResourceMetadata, publicOrigin } from './oauth-mcp.js';
+import { HSTS, inlineScripts, pageCsp, SECURITY_HEADERS, UPLOADED_IMAGE_CSP } from './security-headers.js';
 import { openUpdates, readPackageVersion } from './updates.js';
 import { openEtfInfo } from './etf-info.js';
 import { openTracking, sourceEtfIsins } from './tracking-difference.js';
@@ -218,11 +219,20 @@ function corsHeaders(req, pathname) {
   };
 }
 
-const SECURITY_HEADERS = {
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'no-referrer',
-};
+/** URL of a request, or null when the client sent an unreadable target. Only the path and query are used. */
+function requestUrl(target) {
+  try {
+    return new URL(String(target).startsWith('/') ? `http://localhost${target}` : target);
+  } catch {
+    return null;
+  }
+}
+
+/** Set-Cookie header of an auth result: the session and, on a new browser, the device cookie. */
+function cookieHeaders(r) {
+  const cookies = [r.cookie, r.deviceCookie].filter(Boolean);
+  return cookies.length ? { 'Set-Cookie': cookies } : {};
+}
 
 function send(res, status, body, type = 'application/json; charset=utf-8', headers = {}) {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', ...SECURITY_HEADERS, ...headers });
@@ -234,8 +244,12 @@ function sendStaticFile(req, res, full, type) {
   const st = fs.statSync(full);
   const etag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
   let hit = staticCache.get(full);
-  if (!hit || hit.etag !== etag) staticCache.set(full, (hit = { etag, body: fs.readFileSync(full) }));
-  const headers = { ETag: etag, 'Cache-Control': 'no-cache' };
+  if (!hit || hit.etag !== etag) {
+    const body = fs.readFileSync(full);
+    hit = { etag, body, csp: type.startsWith('text/html') ? pageCsp({ scripts: inlineScripts(body.toString('utf8')) }) : null };
+    staticCache.set(full, hit);
+  }
+  const headers = { ETag: etag, 'Cache-Control': 'no-cache', ...(hit.csp && { 'Content-Security-Policy': hit.csp }) };
   if (String(req.headers['if-none-match'] || '').split(/\s*,\s*/).some((t) => t.replace(/^W\//, '') === etag)) {
     res.writeHead(304, { ...SECURITY_HEADERS, ...headers });
     return res.end();
@@ -1020,8 +1034,10 @@ export function createAppServer({
     compute: computeForServer,
   });
 
-  const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://localhost');
+  async function handleRequest(req, res) {
+    const url = requestUrl(req.url);
+    if (!url) return send(res, 400, { error: 'Invalid request target.' });
+    if (isSecureRequest(req) && !isLoopback(hostnameOf(req.headers.host || ''))) res.setHeader('Strict-Transport-Security', HSTS);
     const cors = corsHeaders(req, url.pathname);
     try {
       const refused = rejectForeign(req, url);
@@ -1106,7 +1122,7 @@ export function createAppServer({
             ...(r.usedRecoveryCode ? { usedRecoveryCode: true, recoveryRemaining: r.recoveryRemaining } : {}),
           },
           undefined,
-          r.cookie ? { 'Set-Cookie': r.cookie } : {},
+          cookieHeaders(r),
         );
       }
       if (req.method === 'POST' && url.pathname === '/api/auth/login/totp') {
@@ -1123,12 +1139,12 @@ export function createAppServer({
             recoveryRemaining: r.recoveryRemaining ?? 0,
           },
           undefined,
-          r.cookie ? { 'Set-Cookie': r.cookie } : {},
+          cookieHeaders(r),
         );
       }
       if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
         const r = auth.logout(req);
-        return send(res, 200, { ok: true }, undefined, r.cookie ? { 'Set-Cookie': r.cookie } : {});
+        return send(res, 200, { ok: true }, undefined, cookieHeaders(r));
       }
       let authSession = null;
       if (auth.isEnabled()) {
@@ -1146,7 +1162,8 @@ export function createAppServer({
             }
             return send(res, 401, { error: 'Authentication required.', authRequired: true });
           }
-          if (authSession.renewCookie) res.setHeader('Set-Cookie', authSession.renewCookie);
+          const cookies = [authSession.renewCookie, HTML_NAV_ROUTES.has(url.pathname) && auth.rememberDevice(req)].filter(Boolean);
+          if (cookies.length) res.setHeader('Set-Cookie', cookies);
         }
       }
       // Protected OAuth 2.1 Authorization & Consent screen (requires login when built-in auth is enabled)
@@ -1158,7 +1175,7 @@ export function createAppServer({
           const al = String(req.headers['accept-language'] || '').toLowerCase();
           const lang = cookieLang || (await getStore()).language() || (al.startsWith('fr') ? 'fr' : 'en');
           const html = await oauth.renderConsentPage(url.searchParams, { lang });
-          return send(res, 200, html, 'text/html; charset=utf-8');
+          return send(res, 200, html, 'text/html; charset=utf-8', { 'Content-Security-Policy': pageCsp({ scripts: [CONSENT_SCRIPT], formAction: false }) });
         }
         if (req.method === 'POST') {
           const { params } = await readFormOrJson(req);
@@ -1170,6 +1187,13 @@ export function createAppServer({
       if (req.method === 'POST' && url.pathname === '/api/auth/password') {
         const body = await readJson(req);
         const r = auth.setPassword(req, { currentPassword: body.currentPassword, newPassword: body.newPassword, disable: Boolean(body.disable) });
+        // A changed password also closes the other doors (AI clients, widgets) unless asked otherwise.
+        const revoked = Boolean(r.changed && body.revokeAccess !== false);
+        if (revoked) {
+          (await getMcpStore()).revokeAll();
+          (await getOAuth()).revokeAll();
+          (await getToday()).revokeAll();
+        }
         const curSt = authStatus();
         const st = {
           ...curSt,
@@ -1178,11 +1202,12 @@ export function createAppServer({
           session: r.session || null,
           sessions: r.enabled ? auth.listSessions(r.session?.id) : [],
         };
-        return send(res, 200, { ok: true, enabled: r.enabled, status: st }, undefined, r.cookie ? { 'Set-Cookie': r.cookie } : {});
+        return send(res, 200, { ok: true, enabled: r.enabled, accessRevoked: revoked, status: st }, undefined, cookieHeaders(r));
       }
       if (req.method === 'POST' && url.pathname === '/api/auth/totp/setup') {
         const account = activePublicHosts[0] || String(req.headers.host || 'Workspace').split(':')[0] || 'Workspace';
-        const setup = auth.beginTotpSetup(req, { account, issuer: 'Wealth Lens' });
+        const body = await readJson(req);
+        const setup = auth.beginTotpSetup(req, { currentPassword: body.currentPassword, account, issuer: 'Wealth Lens' });
         return send(res, 200, { ok: true, ...setup });
       }
       if (req.method === 'POST' && url.pathname === '/api/auth/totp/confirm') {
@@ -1208,7 +1233,7 @@ export function createAppServer({
           200,
           { ok: true, signedOut: r.signedOut, sessions: r.signedOut ? [] : auth.listSessions(authSession?.id) },
           undefined,
-          r.cookie ? { 'Set-Cookie': r.cookie } : {},
+          cookieHeaders(r),
         );
       }
       if (url.pathname === '/mcp') {
@@ -1294,7 +1319,7 @@ export function createAppServer({
         const file = decodeURIComponent(url.pathname.slice('/logos/custom/'.length));
         const hit = customLogos.read(file);
         if (!hit) return send(res, 404, { error: 'Not found' });
-        return send(res, 200, hit.body, hit.type, { 'Cache-Control': 'public, max-age=3600' });
+        return send(res, 200, hit.body, hit.type, { 'Cache-Control': 'public, max-age=3600', 'Content-Security-Policy': UPLOADED_IMAGE_CSP });
       }
       if (url.pathname === '/api/logos/custom') {
         if (req.method === 'GET') return send(res, 200, { logos: customLogos.list() });
@@ -1314,7 +1339,7 @@ export function createAppServer({
       }
       if (req.method === 'GET' && url.pathname === '/.well-known/assetlinks.json') return send(res, 200, assetLinks(), 'application/json', { 'Cache-Control': 'max-age=3600' });
       if (req.method === 'GET' && (url.pathname === '/report' || url.pathname === '/patrimoine/bilan')) {
-        return send(res, 200, await reportPreview(url, getStore, getReports), 'text/html; charset=utf-8');
+        return send(res, 200, await reportPreview(url, getStore, getReports), 'text/html; charset=utf-8', { 'Content-Security-Policy': pageCsp({ allowScripts: false }) });
       }
       if (req.method === 'GET' && (url.pathname === '/bank/callback' || url.pathname === '/patrimoine/banque/retour')) {
         return send(res, 302, '', 'text/plain; charset=utf-8', {
@@ -1424,6 +1449,15 @@ export function createAppServer({
         extraHeaders,
       );
     }
+  }
+
+  // Last resort: whatever a request triggers, the server answers and keeps running.
+  const server = http.createServer((req, res) => {
+    handleRequest(req, res).catch((e) => {
+      console.error(`Request failed: ${e.message}`);
+      if (res.headersSent) res.destroy();
+      else send(res, 500, { error: 'Internal server error.' });
+    });
   });
   server.on('close', () => {
     lensPromise?.then((l) => l.close()).catch(() => {});

@@ -30,9 +30,11 @@ You can expect an acknowledgment within **72 hours** and regular updates until a
 Wealth Lens handles sensitive personal finance data and is designed to be self-hosted safely:
 
 - **Authentication & 2FA:** Built-in salted `scrypt` password hashing, SHA-256 hashed SQLite sessions (`HttpOnly`, `SameSite=Lax`, `Secure` over HTTPS), optional RFC 6238 TOTP 2FA with single-use recovery codes, and optional Cloudflare Access JWT verification.
-- **Anti-Brute-Force:** Per-IP exponential backoff (`HTTP 429`) + global anti-botnet circuit breaker + anti-spoof proxy IP parsing (`WEALTH_LENS_TRUST_PROXY`).
+- **Anti-Brute-Force:** Per-IP exponential backoff (`HTTP 429`) + global anti-botnet circuit breaker (browsers that already signed in keep their own quota) + anti-spoof proxy IP parsing (`WEALTH_LENS_TRUST_PROXY`).
 - **Network Isolation:** Bind the application to loopback (`127.0.0.1:3000`) behind an HTTPS reverse proxy (Caddy, Nginx, Traefik) or Cloudflare Tunnel — never expose port `3000` directly to the internet.
-- **SSRF Protection:** Custom physical ETF URLs are restricted to public `https://` hosts (blocking loopback, link-local, RFC 1918, and IPv6 ULA targets).
+- **Access Revocation:** Changing the password signs out every other session and, unless you untick the box, disconnects AI clients (MCP keys and OAuth grants) and mobile widgets. Setting up or replacing 2FA asks for the current password.
+- **Browser Hardening:** Content-Security-Policy on every page (scripts from this server only), HSTS over HTTPS, no framing. Uploaded SVG logos are cleaned and served without any right to run scripts.
+- **SSRF Protection:** Custom physical ETF URLs are restricted to public `https://` hosts. Loopback, link-local, private and IPv6 ULA targets are refused, also after name resolution and at each redirect.
 - **MCP Access:** Remote AI access uses OAuth 2.1 + PKCE (`S256`) with per-profile isolation, default read-only scopes, and explicit double-lock write permissions.
 
 For full production hardening instructions, see [docs/installation.md](./docs/installation.md) ([Français](./docs/fr/installation.md)) and [docs/agent-install.md](./docs/agent-install.md).

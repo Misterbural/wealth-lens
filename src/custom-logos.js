@@ -21,14 +21,24 @@ const EXT_TO_MIME = {
 
 const SAFE_FILE_RE = /^[a-z0-9][a-z0-9._-]{0,80}\.(png|jpg|jpeg|webp|svg)$/i;
 
+const SVG_TAG = (name) => `(?:[\\w-]+:)?${name}`;
+const ACTIVE_SVG = [
+  new RegExp(`<(${SVG_TAG('(?:script|foreignObject|iframe|object|embed)')})\\b[^>]*/>`, 'gi'),
+  new RegExp(`<(${SVG_TAG('(?:script|foreignObject|iframe|object|embed)')})\\b[^>]*>[\\s\\S]*?</\\1\\s*>`, 'gi'),
+  /(?<=[\s/"'])on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,
+  /(?:[\w-]+:)?href\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi,
+];
+const ACTIVE_LEFT = new RegExp(`<${SVG_TAG('(?:script|foreignObject|iframe|object|embed)')}\\b|<[^>]*[\\s/"']on[a-z]+\\s*=|javascript:`, 'i');
+
 function sanitizeSvg(buf) {
   let s = buf.toString('utf8');
   if (!/<svg[\s>]/i.test(s)) throw new Error('Invalid SVG file.');
-  // Strip active content from uploaded SVG logos.
-  s = s.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
-  s = s.replace(/<foreignObject\b[^>]*>[\s\S]*?<\/foreignObject>/gi, '');
-  s = s.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-  s = s.replace(/\b(?:href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, '');
+  // Strip active content, again until nothing changes: removing a piece can reveal another one.
+  for (let before = null; before !== s;) {
+    before = s;
+    for (const re of ACTIVE_SVG) s = s.replace(re, '');
+  }
+  if (ACTIVE_LEFT.test(s)) throw new Error('This SVG contains scripts. Please upload a plain image.');
   return Buffer.from(s, 'utf8');
 }
 

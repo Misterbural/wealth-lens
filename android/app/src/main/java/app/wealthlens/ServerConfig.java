@@ -84,6 +84,11 @@ public final class ServerConfig {
                 .apply();
     }
 
+    /** True when a link's server (already normalized, null if absent) is not the one the app uses. */
+    public static boolean changesServer(String current, String linked) {
+        return linked != null && !linked.equals(current);
+    }
+
     public static String hostOf(Context context) {
         String base = serverUrl(context);
         if (base == null) return "";

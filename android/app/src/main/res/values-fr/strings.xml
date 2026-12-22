@@ -16,6 +16,10 @@
     <string name="widget_settings_hint">Réglages › Widget mobile</string>
     <string name="widget_paired_toast">Widget relié</string>
     <string name="widget_invalid_link_toast">Lien du widget invalide</string>
+    <string name="link_server_title">Utiliser ce serveur ?</string>
+    <string name="link_server_new">Ce lien connecte Wealth Lens à %1$s. Continuez seulement si c\'est votre propre serveur.</string>
+    <string name="link_server_change">Ce lien remplace votre serveur %1$s par %2$s. Continuez seulement si c\'est votre propre serveur.</string>
+    <string name="link_server_confirm">Utiliser ce serveur</string>
 
     <string name="setup_title">Connexion à votre serveur</string>
     <string name="setup_subtitle">Saisissez l\'adresse de votre instance Wealth Lens auto-hébergée. Vous vous connecterez à l\'étape suivante.</string>

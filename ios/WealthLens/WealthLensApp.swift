@@ -25,6 +25,13 @@ struct RootContentView: View {
     @State private var webError: String?
     @State private var reloadToken: UUID = UUID()
     @State private var toastMessage: String?
+    @State private var pendingLink: PendingLink?
+
+    /// Pairing link that points to another server: applied only once the user approves it.
+    private struct PendingLink {
+        let server: String
+        let key: String
+    }
 
     private let bg = Color(red: 12 / 255, green: 11 / 255, blue: 21 / 255)
     private let cardBg = Color(red: 21 / 255, green: 20 / 255, blue: 36 / 255)
@@ -92,6 +99,21 @@ struct RootContentView: View {
         .onOpenURL { url in
             handleIncomingURL(url)
         }
+        .alert(
+            isFrench ? "Utiliser ce serveur ?" : "Use this server?",
+            isPresented: Binding(get: { pendingLink != nil }, set: { if !$0 { pendingLink = nil } }),
+            presenting: pendingLink
+        ) { link in
+            Button(isFrench ? "Utiliser ce serveur" : "Use this server") {
+                switchServer(to: link.server)
+                pairWidget(key: link.key)
+            }
+            Button(isFrench ? "Annuler" : "Cancel", role: .cancel) {}
+        } message: { link in
+            Text(isFrench
+                ? "Ce lien connecte Wealth Lens à \(link.server). Continuez seulement si c’est votre propre serveur."
+                : "This link connects Wealth Lens to \(link.server). Continue only if this is your own server.")
+        }
     }
 
     private func offlineOverlay(server: String, reason: String) -> some View {
@@ -155,6 +177,23 @@ struct RootContentView: View {
         }
     }
 
+    private func switchServer(to normalized: String) {
+        WealthLensConfig.saveServerUrl(normalized)
+        serverBase = normalized
+        targetURL = WealthLensConfig.appURL(serverBase: normalized)
+        webError = nil
+        showingSetup = false
+        reloadToken = UUID()
+    }
+
+    private func pairWidget(key: String) {
+        let defaults = WealthLensConfig.sharedDefaults
+        defaults.set(key, forKey: WealthLensConfig.widgetKeyPref)
+        defaults.removeObject(forKey: WealthLensConfig.widgetCachePref)
+        WidgetCenter.shared.reloadAllTimelines()
+        showToast(isFrench ? "Widget relié" : "Widget paired")
+    }
+
     private func handleIncomingURL(_ url: URL) {
         let scheme = (url.scheme ?? "").lowercased()
         let host = (url.host ?? "").lowercased()
@@ -167,24 +206,19 @@ struct RootContentView: View {
 
         if scheme == "wealth-lens-widget" || scheme == "patrimoine-widget" {
             let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            if let rawServer = comps?.queryItems?.first(where: { $0.name == "s" })?.value,
-               let normalized = WealthLensConfig.normalize(rawServer) {
-                WealthLensConfig.saveServerUrl(normalized)
-                if serverBase == nil {
-                    serverBase = normalized
-                    targetURL = WealthLensConfig.appURL(serverBase: normalized)
-                }
-            }
-            if let key = comps?.queryItems?.first(where: { $0.name == "k" })?.value,
-               key.count >= 16, key.count <= 128 {
-                let defaults = WealthLensConfig.sharedDefaults
-                defaults.set(key, forKey: WealthLensConfig.widgetKeyPref)
-                defaults.removeObject(forKey: WealthLensConfig.widgetCachePref)
-                WidgetCenter.shared.reloadAllTimelines()
-                showToast(isFrench ? "Widget relié" : "Widget paired")
-            } else {
+            guard let key = comps?.queryItems?.first(where: { $0.name == "k" })?.value,
+                  key.count >= 16, key.count <= 128 else {
                 showToast(isFrench ? "Lien du widget invalide" : "Invalid widget link")
+                return
             }
+            // Any web page can open such a link: moving to another server needs the user's approval.
+            if let rawServer = comps?.queryItems?.first(where: { $0.name == "s" })?.value,
+               let normalized = WealthLensConfig.normalize(rawServer),
+               normalized != serverBase {
+                pendingLink = PendingLink(server: normalized, key: key)
+                return
+            }
+            pairWidget(key: key)
             return
         }
 

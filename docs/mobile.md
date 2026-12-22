@@ -90,7 +90,7 @@ The built APK will be at `android/app/build/outputs/apk/release/app-release.apk`
 1. If you use **Cloudflare Access**, ensure `/api/widget` has a Bypass policy (see [Installation Guide](./installation.md#option-c--cloudflare-access-optional-zero-trust-sso-alternative-or-second-layer)). If you use Wealth Lens's **built-in password authentication**, `/api/widget` works out of the box with no extra rule — it authenticates independently via its 256-bit `X-Widget-Key` header and returns percentages only.
 2. Long-press your Android home screen → **Widgets → Wealth Lens → Today**.
 3. Open Wealth Lens on your phone → **Settings → Mobile widget → Pair widget**.
-4. Android opens `wealth-lens-widget://link?k=...&s=...`, stores the widget key and server URL locally, refreshes the widget immediately, and displays **"Widget paired"**.
+4. Android opens `wealth-lens-widget://link?k=...&s=...`, asks for confirmation if the link points to another server than the one in use, stores the widget key and server URL locally, refreshes the widget immediately, and displays **"Widget paired"**.
 
 ---
 
@@ -113,7 +113,7 @@ The simplest and most reliable way to use Wealth Lens on iPhone/iPad is installi
 
 - `ios/project.yml` — [XcodeGen](https://github.com/yonaskolb/XcodeGen) specification generating `WealthLens.xcodeproj` with two targets: `WealthLens` (universal SwiftUI server setup screen + `WKWebView` using persistent `WKWebsiteDataStore.default()`) and `WealthLensWidget` (`WidgetKit` small & medium Today widget).
 - First-launch server URL setup (`ServerSetupView`) + `wealth-lens://server` runtime server switcher, storing the server URL in the shared App Group `UserDefaults` so both the app and WidgetKit Today widget share it.
-- Deep link handler for `wealth-lens-widget://link?k=...&s=...` storing the widget key + server URL into the shared App Group and reloading `WidgetCenter.shared.reloadAllTimelines()`.
+- Deep link handler for `wealth-lens-widget://link?k=...&s=...` storing the widget key + server URL (after confirmation if the server changes) into the shared App Group and reloading `WidgetCenter.shared.reloadAllTimelines()`.
 - `.github/workflows/ios.yml` — GitHub Actions workflow on `macos-latest` that runs `xcodegen generate` and produces a universal **unsigned `.ipa`** (`wealth-lens-ios-experimental-unsigned.ipa`), also attached automatically to `v*` GitHub Releases.
 
 ### Sideloading the Universal Unsigned `.ipa` (AltStore / SideStore / Sideloadly)
