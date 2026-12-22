@@ -3,14 +3,25 @@
 // - ETFs, stocks, funds: Yahoo Finance (resolved from ISIN, converted to EUR via XXXEUR=X).
 // - ETFs missing on Yahoo: justETF (EUR quote by ISIN).
 // - Employee-savings funds (AMF codes "QS…"): Amundi and Yahoo, the most recent net asset value wins.
+// - Indépendance AM funds: the manager's website and Yahoo, the most recent net asset value wins.
 // - Crypto: CoinGecko live prices (auto-matched by name); daily history via Yahoo (BTC/ETH),
 //   Hyperliquid API (HYPE full history), or CoinGecko (up to 364 days).
 // Optional manual quote symbol override: "PUST.PA", "0P0000XXXX.F", "justetf:IE00B4L5Y983", "amundi:QS0009080175", "coingecko:bitcoin".
+
+import * as cheerio from 'cheerio';
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (WealthLens)', Accept: 'application/json' };
 const YAHOO = 'https://query2.finance.yahoo.com';
 const COINGECKO = 'https://api.coingecko.com/api/v3';
 const JUSTETF = 'https://www.justetf.com/api/etfs';
+// Tableau de performances (valeur liquidative et date) des pages de fonds d'Indépendance AM : une
+// demande par fonds, avec toutes ses parts et l'indice que le site leur compare.
+const INDEPENDANCE = 'https://www.independance-am.com/wp-admin/admin-ajax.php';
+const INDEPENDANCE_FUNDS = [
+  { funds: 'ie-europe-i,ie-europe-x,ie-europe-a', compare: 'stoxx-europe', isins: ['LU1832175001', 'LU1832174889', 'LU1832174962'] },
+  { funds: 'ie-europe-mid-a,ie-europe-mid-i,ie-europe-mid-b', compare: 'stoxx-europe-mid', isins: ['LU2798962978', 'LU2798962895', 'LU2798963190'] },
+  { funds: 'ie-x,ie-a,ie-i', compare: 'cac-midsmall-nr', isins: ['LU0104337620', 'LU0131510165', 'LU1964632324'] },
+];
 const HYPERLIQUID = 'https://api.hyperliquid.xyz/info';
 // Service (non documenté, sans clé) qui alimente les fiches de fonds publiques d'Amundi Épargne salariale.
 const AMUNDI = 'https://www.amundi-ee.com/product-services/fdr/share/v3/isin';
@@ -225,31 +236,83 @@ async function amundiHistory(code, from) {
 }
 
 /**
- * Valeur liquidative d'un fonds d'épargne salariale (code « QS… ») : Amundi et Yahoo sont lus
- * ensemble, la plus récente l'emporte (Yahoo peut rester plusieurs jours sans publier). Une source en
+ * Valeur liquidative d'une part dans le tableau de performances d'Indépendance AM : { price, date }, ou
+ * null si la part, la colonne ou la date n'y sont pas (page modifiée : mieux vaut rien qu'un faux cours).
+ */
+export function parseIndependance(html, isin) {
+  const $ = cheerio.load(html);
+  const id = $('option').filter((_, o) => $(o).text().includes(isin)).first().attr('value');
+  const table = $('.performance-table-container').filter((_, d) => $(d).attr('id') === id).first();
+  const column = table.find('th').toArray().findIndex((th) => /^(NAV|VL|Valeur liquidative)$/i.test($(th).text().trim()));
+  if (!id || column < 0) return null;
+  const cell = table.find('tbody tr').first().find('td').eq(column).text().replace(/\s/g, '');
+  const day = /(\d{2})\/(\d{2})\/(\d{4})/.exec(table.find('.label').text());
+  if (!/^\d+,\d+$/.test(cell) || !day) return null;
+  const price = Number(cell.replace(',', '.'));
+  return price > 0 ? { price, date: `${day[3]}-${day[2]}-${day[1]}` } : null;
+}
+
+// Le site publie une valeur par jour : sa réponse est gardée une heure.
+const INDEPENDANCE_CACHE_MS = 3_600_000;
+const independanceTables = new Map();
+
+/** Dernière valeur liquidative d'une part chez Indépendance AM : { price, date } ou null. */
+async function independanceQuote(isin) {
+  const fund = INDEPENDANCE_FUNDS.find((f) => f.isins.includes(isin));
+  const cached = independanceTables.get(fund.funds);
+  if (cached && Date.now() - cached.at < INDEPENDANCE_CACHE_MS) return parseIndependance(cached.html, isin);
+  const res = await fetch(INDEPENDANCE, {
+    method: 'POST',
+    headers: UA,
+    body: new URLSearchParams({ action: 'get_contents_performance_table', funds: fund.funds, fund_compare: fund.compare }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} sur www.independance-am.com`);
+  // Réponse WordPress : { success, data }, où data est le HTML encodé une seconde fois en JSON.
+  const html = JSON.parse((await res.json()).data);
+  const quote = parseIndependance(html, isin);
+  if (quote) independanceTables.set(fund.funds, { at: Date.now(), html });
+  return quote;
+}
+
+/**
+ * Valeur liquidative d'un fonds aussi publiée par son gérant : gérant (manager : promesse) et Yahoo sont
+ * lus ensemble, la plus récente l'emporte (Yahoo peut rester plusieurs jours sans publier). Une source en
  * panne n'empêche pas l'autre de servir. Le symbole de la ligne ne change pas. null : introuvable.
  */
-async function fcpeQuote(code, symbol) {
+async function managedFundQuote(code, symbol, manager, fallbackSymbol = null) {
   const fromYahoo = async () => {
     const s = AMUNDI_RE.test(symbol) || !symbol ? await yahooSymbolForIsin(code) : symbol;
     return s ? { symbol: s, ...(await yahooQuote(s)) } : null;
   };
-  const [amundi, yahoo] = await Promise.allSettled([amundiQuote(code), fromYahoo()]);
-  const a = amundi.value;
+  const [direct, yahoo] = await Promise.allSettled([manager, fromYahoo()]);
+  const m = direct.value;
   const y = yahoo.value;
-  if (!a && !y) {
+  if (!m && !y) {
     if (yahoo.status === 'rejected') throw yahoo.reason;
     return null;
   }
-  const best = a && (!y || a.date >= (y.date || '')) ? a : y;
-  return { ...best, symbol: symbol || y?.symbol || `amundi:${code}` };
+  const best = m && (!y || m.date >= (y.date || '')) ? m : y;
+  return { ...best, symbol: symbol || y?.symbol || fallbackSymbol };
+}
+
+/** Fonds sans autre symbole choisi à la main : vide, ou identifiant de fonds Yahoo (« 0P… »). */
+const fundSymbol = (symbol) => !symbol || /^0P/i.test(symbol);
+
+/** Cours chez le gérant et Yahoo, pour les fonds dont on connaît le site ; undefined pour les autres lignes. */
+function managerQuote(symbol, isin) {
+  const amundi = fcpeCode(symbol, isin);
+  if (amundi) return managedFundQuote(amundi, symbol, amundiQuote(amundi), `amundi:${amundi}`);
+  const code = String(isin || '').trim().toUpperCase();
+  if (fundSymbol(symbol) && INDEPENDANCE_FUNDS.some((f) => f.isins.includes(code))) return managedFundQuote(code, symbol, independanceQuote(code));
+  return undefined;
 }
 
 /** Code du fonds à lire aussi chez Amundi, ou null (ligne avec un autre symbole choisi à la main). */
 function fcpeCode(symbol, isin) {
   if (AMUNDI_RE.test(symbol)) return symbol.slice(7).trim().toUpperCase();
   const code = String(isin || '').trim().toUpperCase();
-  return FCPE_RE.test(code) && (!symbol || /^0P/i.test(symbol)) ? code : null;
+  return FCPE_RE.test(code) && fundSymbol(symbol) ? code : null;
 }
 
 /**
@@ -346,9 +409,9 @@ export async function fetchQuotes(positions) {
     try {
       if (symbol.toLowerCase() === 'manuel') continue;
       if (!symbol && p.assetClass === 'Crypto') symbol = `coingecko:${await coingeckoId(p.label)}`;
-      const code = p.assetClass === 'Crypto' ? null : fcpeCode(symbol, p.isin);
-      if (code) {
-        const q = await fcpeQuote(code, symbol);
+      const managed = p.assetClass === 'Crypto' ? undefined : managerQuote(symbol, p.isin);
+      if (managed) {
+        const q = await managed;
         out.push(q ? { index, ...q } : { index, symbol: null, error: 'Introuvable sur Yahoo Finance' });
         continue;
       }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { fetchHistory, fetchQuotes, historySymbolForIsin, parseJustEtf } from '../src/quotes.js';
+import { fetchHistory, fetchQuotes, historySymbolForIsin, parseIndependance, parseJustEtf } from '../src/quotes.js';
 
 const XML = `<ETFQuoteResponse><latestQuote><raw>63.57</raw><localized>63,57</localized></latestQuote>
 <latestQuoteDate>2026</latestQuoteDate><latestQuoteDate>11</latestQuoteDate><latestQuoteDate>3</latestQuoteDate></ETFQuoteResponse>`;
@@ -183,3 +183,45 @@ test('fetchHistory : jours manquants chez Yahoo complétés par Amundi, sans tou
   assert.equal((await fetchHistory('0P0000TEST.F', '2026-12-10')).length, 2);
   assert.ok(!calls.some((u) => u.includes('amundi')));
 }));
+
+// Tableau de performances d'Indépendance AM (extrait de la réponse du site).
+const iamHtml = (shares, { head = 'NAV', day = '18/12/2026' } = {}) => `<div class="module-performance-table"><select>${shares.map(([id, isin]) => `<option value="${id}">I class – ${isin}</option>`).join('')}</select>
+${shares.map(([id, , nav]) => `<div class="performance-table-container" id="${id}"><table><thead><tr><th>Performance</th><th>${head}</th><th>YTD</th></tr></thead>
+<tbody><tr><td>Indépendance</td><td>
+   ${nav}   </td><td>12,2&nbsp;%</td></tr><tr class="compare"><td>STOXX</td><td>—</td><td>12,5&nbsp;%</td></tr></tbody></table><p class="label">Data by ${day} - <strong>Past performance</strong></p></div>`).join('')}</div>`;
+const iamReply = (html) => ({ success: true, data: JSON.stringify(html) });
+
+test('parseIndependance : la part demandée, et rien si la page a changé', () => {
+  const shares = [['ie-x', 'LU0104337620', '964,16'], ['ie-i', 'LU1964632324', '1&nbsp;087,66']];
+  assert.deepEqual(parseIndependance(iamHtml(shares), 'LU1964632324'), { price: 1087.66, date: '2026-12-18' });
+  assert.equal(parseIndependance(iamHtml(shares), 'LU1832175001'), null);
+  assert.equal(parseIndependance(iamHtml(shares, { head: 'AUM' }), 'LU0104337620'), null);
+  assert.equal(parseIndependance(iamHtml(shares, { day: '' }), 'LU0104337620'), null);
+  assert.equal(parseIndependance(iamHtml([['ie-x', 'LU0104337620', '—']]), 'LU0104337620'), null);
+});
+
+test('Indépendance AM : la valeur la plus récente du gérant ou de Yahoo, réponse du site gardée une heure', () => withRoutes([
+  [/chart\/0P0000TEST\.F/, yahooFund({ '2026-12-16': 253.62 })],
+  [/chart\/0P0000RECENT\.F/, yahooFund({ '2026-12-21': 262 })],
+  [/independance-am\.com/, iamReply(iamHtml([['ie-europe-i', 'LU1832175001', '260,77'], ['ie-europe-x', 'LU1832174889', '251,74']]))],
+], async (calls) => {
+  const [late, recent] = await fetchQuotes([fund('LU1832175001'), fund('LU1832174889', '0P0000RECENT.F')]);
+  assert.deepEqual([late.price, late.date, late.symbol], [260.77, '2026-12-18', '0P0000TEST.F']);
+  assert.deepEqual([recent.price, recent.date], [262, '2026-12-21']);
+  assert.equal(calls.filter((u) => u.includes('independance')).length, 1);
+}));
+
+test('Indépendance AM en panne ou page changée : Yahoo ; ETF du même gérant jamais demandé au site', async () => {
+  const yahoo = [/chart\//, yahooFund({ '2026-12-16': 253.62 })];
+  for (const reply of [[], [[/independance-am\.com/, '<html>maintenance</html>']], [[/independance-am\.com/, iamReply('<div></div>')]]]) {
+    await withRoutes([yahoo, ...reply], async () => {
+      const [q] = await fetchQuotes([fund('LU2798962895')]);
+      assert.equal(q.error, undefined);
+      assert.equal(q.price, 253.62);
+    });
+  }
+  await withRoutes([yahoo], async (calls) => {
+    await fetchQuotes([fund('LU3195985372', 'IMID.PA'), fund('LU1832174962', 'AUTRE.PA')]);
+    assert.ok(!calls.some((u) => u.includes('independance')));
+  });
+});
