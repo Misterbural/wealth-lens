@@ -1120,7 +1120,8 @@ if (!PERSON) {
 } else {
   routeFromHash();
   load().catch((e) => {
-    $('#main').innerHTML = `<div class="card soon"><b>${esc(tr('Unable to load', 'Chargement impossible'))}</b><p>${esc(e.message)}</p><button type="button" class="btn" onclick="location.reload()">${esc(tr('Retry', 'Réessayer'))}</button></div>`;
+    $('#main').innerHTML = `<div class="card soon"><b>${esc(tr('Unable to load', 'Chargement impossible'))}</b><p>${esc(e.message)}</p><button type="button" class="btn" data-reload>${esc(tr('Retry', 'Réessayer'))}</button></div>`;
+    $('#main [data-reload]').addEventListener('click', () => location.reload());
   });
 }
 

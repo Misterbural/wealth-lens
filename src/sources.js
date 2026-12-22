@@ -14,6 +14,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { assertPublicUrl } from './net-guard.js';
 import { cleanHoldings } from './normalize.js';
 import { parsePayload } from './parsing.js';
 import { describeReport, holdingsFromReport, loadReport } from './report.js';
@@ -36,22 +37,41 @@ export const isMsciCode = (code) => /^\d{3,10}$/.test(String(code ?? '').trim())
 
 // ------------------------------------------------------------------ HTTP
 
+const MAX_REDIRECTS = 5;
+
+/** GET suivi pas à pas : chaque adresse, redirections comprises, doit être publique (anti-SSRF). */
+async function fetchPublic(url, init) {
+  let current = url;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    await assertPublicUrl(current);
+    const response = await fetch(current, { ...init, redirect: 'manual' });
+    const location = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
+    if (!location) return { response, url: current };
+    await response.body?.cancel();
+    current = new URL(location, current).href;
+  }
+  throw new Error('trop de redirections');
+}
+
 async function httpFetch(method, url, headers = {}, body = null) {
   let response;
+  let finalUrl = url;
+  const init = {
+    method,
+    headers: { ...BROWSER_HEADERS, ...headers },
+    body: body ?? undefined,
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  };
   try {
-    response = await fetch(url, {
-      method,
-      headers: { ...BROWSER_HEADERS, ...headers },
-      body: body ?? undefined,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    if (method === 'GET') ({ response, url: finalUrl } = await fetchPublic(url, init));
+    else response = await fetch(url, init);
   } catch (e) {
     throw new SourceError(`Erreur réseau sur ${url} : ${e.cause?.message || e.message}`);
   }
   if (!response.ok) throw new SourceError(`HTTP ${response.status} sur ${url}`);
   const buffer = Buffer.from(await response.arrayBuffer());
   if (!buffer.length) throw new SourceError(`Réponse vide sur ${url}`);
-  return { buffer, contentType: response.headers.get('content-type') || '', url: response.url || url };
+  return { buffer, contentType: response.headers.get('content-type') || '', url: response.url || finalUrl };
 }
 
 async function parseResponse({ buffer, contentType, url }) {

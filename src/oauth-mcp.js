@@ -9,6 +9,14 @@
 import crypto from 'node:crypto';
 import { SCOPE_LABELS, WRITE_SCOPES } from './patrimoine-mcp-write.js';
 
+/** Inline script of the consent page (applies the chosen theme). Fixed text: its hash is allowed by the page's CSP. */
+export const CONSENT_SCRIPT = `
+    try {
+      const t = localStorage.getItem('theme');
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch {}
+  `;
+
 export const OAUTH_ACCESS_PREFIX = 'wlo_';
 export const OAUTH_REFRESH_PREFIX = 'wlr_';
 export const READ_SCOPE = 'mcp:read';
@@ -348,12 +356,7 @@ export function openOAuthMcp(store, { getMcpStore, now = () => Date.now() } = {}
   <title>${esc(tr('Authorize AI Client · Wealth Lens', 'Autoriser un client IA · Wealth Lens'))}</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/style.css">
-  <script>
-    try {
-      const t = localStorage.getItem('theme');
-      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
-    } catch {}
-  </script>
+  <script>${CONSENT_SCRIPT}</script>
   <style>
     .oauth-page { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
     .oauth-main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px 16px 48px; }
@@ -643,6 +646,12 @@ export function openOAuthMcp(store, { getMcpStore, now = () => Date.now() } = {}
     return listGrants(person);
   }
 
+  /** Revoke every OAuth token and pending authorization code (password change). */
+  function revokeAll() {
+    db.prepare('UPDATE oauth_tokens SET revoked_at = ? WHERE revoked_at IS NULL').run(new Date(now()).toISOString());
+    db.prepare('DELETE FROM oauth_codes WHERE used_at IS NULL').run();
+  }
+
   return {
     registerClient,
     validateAuthorizeParams,
@@ -653,5 +662,6 @@ export function openOAuthMcp(store, { getMcpStore, now = () => Date.now() } = {}
     verifyAccessToken,
     listGrants,
     revokeGrant,
+    revokeAll,
   };
 }

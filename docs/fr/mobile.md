@@ -90,7 +90,7 @@ L’APK généré se trouve dans `android/app/build/outputs/apk/release/app-rele
 1. Si vous utilisez **Cloudflare Access**, ajoutez une règle **Bypass** sur `/api/widget` (voir le [Guide d’installation](./installation.md#option-c--cloudflare-access-alternative-sso-zero-trust-ou-double-sécurité-optionnelle)). Si vous utilisez l’**authentification intégrée par mot de passe**, `/api/widget` fonctionne directement sans règle supplémentaire — la route est protégée par sa propre clé 256 bits (`X-Widget-Key`) et ne renvoie jamais de montants en euros.
 2. Appui long sur l’écran d’accueil Android → **Widgets → Wealth Lens → Aujourd’hui**.
 3. Ouvrez Wealth Lens sur votre téléphone → **Réglages → Widget mobile → Relier le widget**.
-4. Android ouvre `wealth-lens-widget://link?k=...&s=...`, enregistre la clé et l’URL du serveur localement, rafraîchit immédiatement le widget et affiche **« Widget relié »**.
+4. Android ouvre `wealth-lens-widget://link?k=...&s=...`, demande confirmation si le lien vise un autre serveur que le vôtre, enregistre la clé et l’URL du serveur localement, rafraîchit immédiatement le widget et affiche **« Widget relié »**.
 
 ---
 
@@ -113,7 +113,7 @@ Le moyen le plus simple et le plus fiable sur iPhone/iPad consiste à installer 
 
 - `ios/project.yml` — Spécification [XcodeGen](https://github.com/yonaskolb/XcodeGen) générant `WealthLens.xcodeproj` avec deux cibles : `WealthLens` (écran universel de configuration serveur SwiftUI + `WKWebView` avec `WKWebsiteDataStore.default()` persistant) et `WealthLensWidget` (widget WidgetKit petit et moyen format).
 - Écran de saisie d’URL au premier lancement (`ServerSetupView`) + changement de serveur à chaud via `wealth-lens://server`, stocké dans le `UserDefaults` partagé (App Group) afin que l’application et le widget partagent la même instance.
-- Gestionnaire de lien `wealth-lens-widget://link?k=...&s=...` enregistrant la clé et l’URL serveur dans l’App Group partagé puis rafraîchissant `WidgetCenter.shared.reloadAllTimelines()`.
+- Gestionnaire de lien `wealth-lens-widget://link?k=...&s=...` enregistrant la clé et l’URL serveur (après confirmation si le serveur change) dans l’App Group partagé puis rafraîchissant `WidgetCenter.shared.reloadAllTimelines()`.
 - `.github/workflows/ios.yml` — Workflow GitHub Actions sur `macos-latest` exécutant `xcodegen generate` et produisant un **`.ipa` universel non signé** (`wealth-lens-ios-experimental-unsigned.ipa`), également joint automatiquement aux GitHub Releases sur tag `v*`.
 
 ### Installer le `.ipa` universel non signé (AltStore / SideStore / Sideloadly)

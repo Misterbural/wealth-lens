@@ -1271,6 +1271,7 @@ p .link-btn { padding: 0; font-size: inherit; }
   gap: 10px;
 }
 .auth-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.84rem; color: var(--text-2); }
+.auth-form label.chk-inline { flex-direction: row; align-items: center; gap: 8px; white-space: normal; }
 .auth-disable-box { margin-top: 14px; }
 .auth-sessions { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
 .auth-sessions-head {

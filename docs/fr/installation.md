@@ -141,9 +141,11 @@ WEALTH_LENS_SESSION_DAYS=30
 
 - **Détails de sécurité :**
   - Mots de passe salés et hachés avec `crypto.scryptSync` natif Node.js (`N=16384, r=8, p=1`) et comparés en temps constant (`timingSafeEqual`).
-  - Protection anti-brute-force par IP sur `POST /api/auth/login` (HTTP `429` avec temporisation exponentielle après 5 échecs), coupe-circuit global anti-botnet et extraction d’IP proxy anti-usurpation (`WEALTH_LENS_TRUST_PROXY`).
+  - Protection anti-brute-force par IP sur `POST /api/auth/login` (HTTP `429` avec temporisation exponentielle après 5 échecs), coupe-circuit global anti-botnet (un navigateur déjà connecté garde sa propre limite : les échecs d’inconnus ne peuvent pas vous y bloquer) et extraction d’IP proxy anti-usurpation (`WEALTH_LENS_TRUST_PROXY`).
   - **Double authentification 2FA (TOTP, RFC 6238)** optionnelle sans dépendance avec QR code SVG intégré, 8 codes de secours à usage unique et commande de reset CLI d’urgence (`node src/cli.js reset-2fa`) activable dans **Réglages → Sécurité & Mot de passe**.
   - Sessions stockées sous forme de hash SHA-256 en SQLite, transmises via cookie `HttpOnly; SameSite=Lax` (`Secure` automatique en HTTPS) avec renouvellement glissant de 30 jours lorsque *« Rester connecté »* est coché.
+  - Changer le mot de passe déconnecte toutes les autres sessions et, sauf si vous décochez la case, les clients IA et les widgets mobiles. Activer la 2FA demande le mot de passe actuel.
+  - Les pages portent une `Content-Security-Policy` stricte (scripts de votre serveur uniquement). En HTTPS, `Strict-Transport-Security` fait refuser le HTTP simple sur votre domaine pendant 180 jours.
   - Gestion et révocation des appareils actifs (individuellement ou *« Déconnecter les autres appareils »*) dans **Réglages → Sécurité & Mot de passe** sur Desktop comme sur Mobile.
   - Compatibilité totale avec l’écosystème : `/api/widget` continue d’utiliser `X-Widget-Key`, et `/mcp` utilise OAuth 2.1 ou des clés Bearer `wlm_...`.
 - **SSO externe (Tailscale, Authelia, Authentik, Cloudflare Access) :**

@@ -307,9 +307,16 @@
     let challengeToken = '';
 
     function safeNext() {
-      const p = new URLSearchParams(location.search).get('next') || '/';
-      if (!p.startsWith('/') || p.startsWith('//') || p.startsWith('/\\') || p.startsWith('/login')) return '/';
-      return p;
+      // Same rule as safeNextPath() in src/auth.js: always a path on this server.
+      const p = (new URLSearchParams(location.search).get('next') || '/').trim();
+      if (!p.startsWith('/') || p.startsWith('//') || /[\\\u0000-\u001f\u007f]/.test(p)) return '/';
+      try {
+        const url = new URL(p, location.origin);
+        const next = `${url.pathname}${url.search}${url.hash}`;
+        return url.origin === location.origin && !next.startsWith('//') && !next.startsWith('/login') ? next : '/';
+      } catch {
+        return '/';
+      }
     }
 
     function applyText() {
