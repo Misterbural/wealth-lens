@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { fetchQuotes, parseJustEtf } from '../src/quotes.js';
+import { fetchHistory, fetchQuotes, historySymbolForIsin, parseJustEtf } from '../src/quotes.js';
 
 const XML = `<ETFQuoteResponse><latestQuote><raw>63.57</raw><localized>63,57</localized></latestQuote>
 <latestQuoteDate>2026</latestQuoteDate><latestQuoteDate>11</latestQuoteDate><latestQuoteDate>3</latestQuoteDate></ETFQuoteResponse>`;
@@ -100,3 +100,86 @@ test('fetchQuotes : clôture de la veille (ETF) et cours d’il y a 24 h (crypto
     m.restore();
   }
 });
+
+// Fonds d'épargne salariale : valeurs liquidatives Yahoo (navs : { date: valeur }) et Amundi.
+const yahooFund = (navs) => ({ chart: { result: [{
+  meta: { currency: 'EUR', regularMarketPrice: Object.values(navs).at(-1), regularMarketTime: Date.parse(`${Object.keys(navs).at(-1)}T21:00:00Z`) / 1000 },
+  timestamp: Object.keys(navs).map((d) => Date.parse(`${d}T07:00:00Z`) / 1000),
+  indicators: { quote: [{ close: Object.values(navs) }] },
+}] } });
+const amundiFund = (isin, navs, currency = 'EUR') => [{
+  isin,
+  currency: { iso3Code: currency },
+  lastNav: { date: Object.keys(navs).at(-1), value: Object.values(navs).at(-1), variationPercent: 0.5 },
+  navHistory: Object.entries(navs).map(([date, value]) => ({ date, value })).reverse(),
+}];
+const fund = (isin, quoteSymbol = '0P0000TEST.F') => ({ label: 'PEE', isin, assetClass: 'Actions', quoteSymbol });
+
+async function withRoutes(routes, fn) {
+  const m = mockFetch(routes);
+  try {
+    return await fn(m.calls);
+  } finally {
+    m.restore();
+  }
+}
+
+test('fonds d’épargne salariale : Yahoo en retard, valeur Amundi, symbole de la ligne gardé', () => withRoutes([
+  [/chart\/0P0000TEST\.F/, yahooFund({ '2026-12-15': 38.4, '2026-12-16': 38.88 })],
+  [/amundi-ee\.com.*QS0000000011/, amundiFund('QS0000000011', { '2026-12-18': 40.53, '2026-12-21': 40.67 })],
+], async () => {
+  const [q] = await fetchQuotes([fund('QS0000000011')]);
+  assert.equal(q.price, 40.67);
+  assert.equal(q.date, '2026-12-21');
+  assert.equal(q.symbol, '0P0000TEST.F');
+  assert.ok(Math.abs(q.prev - 40.67 / 1.005) < 1e-9);
+}));
+
+test('fonds d’épargne salariale : Yahoo plus récent qu’Amundi, ou Amundi en panne : Yahoo', async () => {
+  const yahoo = [/chart\/0P0000TEST\.F/, yahooFund({ '2026-12-21': 41, '2026-12-22': 42 })];
+  await withRoutes([yahoo, [/amundi-ee\.com/, amundiFund('QS0000000012', { '2026-12-21': 41 })]], async () => {
+    assert.equal((await fetchQuotes([fund('QS0000000012')]))[0].price, 42);
+  });
+  for (const amundi of [[], [[/amundi-ee\.com/, '<html>maintenance</html>']], [[/amundi-ee\.com/, amundiFund('QS0000000012', { '2026-12-23': 50 }, 'USD')]]]) {
+    await withRoutes([yahoo, ...amundi], async () => {
+      const [q] = await fetchQuotes([fund('QS0000000012')]);
+      assert.equal(q.error, undefined);
+      assert.equal(q.price, 42);
+    });
+  }
+});
+
+test('fonds d’épargne salariale : inconnu de Yahoo (ou Yahoo en panne), Amundi suffit', () => withRoutes([
+  [/finance\/search/, { quotes: [] }],
+  [/amundi-ee\.com/, amundiFund('QS0000000013', { '2026-12-21': 40.67 })],
+], async () => {
+  const [auto, set] = await fetchQuotes([fund('QS0000000013', null), fund('QS0000000013')]);
+  assert.equal(auto.symbol, 'amundi:QS0000000013');
+  assert.equal(auto.price, 40.67);
+  assert.equal(set.symbol, '0P0000TEST.F');
+  assert.equal(set.price, 40.67);
+  assert.equal(await historySymbolForIsin('QS0000000013'), 'amundi:QS0000000013');
+}));
+
+test('Amundi : fonds d’un autre gérant demandé une fois par jour ; jamais appelé pour un ETF ou un symbole choisi', () => withRoutes([
+  [/chart\//, yahooFund({ '2026-12-21': 41 })],
+  [/amundi-ee\.com/, []],
+], async (calls) => {
+  await fetchQuotes([fund('QS0000000014')]);
+  await fetchQuotes([fund('QS0000000014')]);
+  await fetchQuotes([fund('FR0011871110', 'PUST.PA'), fund('QS0000000015', 'AUTRE.PA')]);
+  assert.equal(calls.filter((u) => u.includes('amundi')).length, 1);
+}));
+
+test('fetchHistory : jours manquants chez Yahoo complétés par Amundi, sans toucher aux autres', () => withRoutes([
+  [/chart\/0P0000TEST\.F/, yahooFund({ '2026-12-15': 38.4, '2026-12-16': 38.88 })],
+  [/amundi-ee\.com/, amundiFund('QS0000000016', { '2026-12-01': 1, '2026-12-16': 99, '2026-12-17': 39.75, '2026-12-18': 40.53 })],
+], async (calls) => {
+  assert.deepEqual(await fetchHistory('0P0000TEST.F', '2026-12-10', '1d', { isin: 'QS0000000016' }), [
+    { date: '2026-12-15', price: 38.4 }, { date: '2026-12-16', price: 38.88 }, { date: '2026-12-17', price: 39.75 }, { date: '2026-12-18', price: 40.53 },
+  ]);
+  assert.equal((await fetchHistory('amundi:QS0000000016', '2026-12-10')).length, 3);
+  calls.length = 0;
+  assert.equal((await fetchHistory('0P0000TEST.F', '2026-12-10')).length, 2);
+  assert.ok(!calls.some((u) => u.includes('amundi')));
+}));

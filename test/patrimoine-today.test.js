@@ -47,6 +47,7 @@ test('variation du jour : par poche, rapportée à la veille, fonds non cotés e
     pos('Vieux', { priceDate: '2026-10-01' }),
     pos('SCPI', { quoteSymbol: 'manuel' }),
     { label: 'Hyperliquid', assetClass: 'Crypto', pocket: 'Crypto', envelope: 'Ledger', quantity: 5, price: 33, priceDate: '2026-11-06' },
+    pos('PEE Amundi', { isin: 'QS0000000002', quoteSymbol: 'amundi:QS0000000002', price: 120 }),
   ];
   // Cours de référence donnés par la source (clôture de la veille ; crypto : il y a 24 h).
   const quotes = [
@@ -56,6 +57,7 @@ test('variation du jour : par poche, rapportée à la veille, fonds non cotés e
     { key: key(positions[3]), date: '2026-11-06', price: 120, prev: 100 },
     { key: key(positions[4]), date: '2026-10-01', price: 100, prev: 90 },
     { key: 'ledger|hyperliquid', date: '2026-11-06', price: 33, prev: 30 },
+    { key: key(positions[7]), date: '2026-11-06', price: 120, prev: 100 },
   ];
   const m = dayMoves(positions, quotes, '2026-11-06');
   assert.deepEqual(dayMoves(positions, [], '2026-11-06').lines, []); // sans référence : rien
