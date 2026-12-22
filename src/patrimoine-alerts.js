@@ -55,8 +55,8 @@ const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinit
 const on = (v) => num(v) !== null && Number(v) > 0;
 const priceKey = (p) => String(p.isin || p.quoteSymbol || p.label || '').trim().toUpperCase();
 const quoted = (p) => Number(p.quantity) > 0 && Number(p.price) > 0;
-/** Fonds à valeur liquidative (identifiant Morningstar « 0P… » : PEE, fonds actifs) : publiée avec plusieurs jours de retard. */
-const lateNav = (p) => /^0P/i.test(String(p.quoteSymbol || '').trim());
+/** Fonds à valeur liquidative (« 0P… » chez Yahoo, « amundi: » ou « QS… » : PEE, fonds actifs) : publiée avec plusieurs jours de retard. */
+const lateNav = (p) => /^(0P|amundi:|QS[A-Z0-9]{10}$)/i.test(String(p.quoteSymbol || '').trim());
 const NAV_DELAY_DAYS = 5;
 const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00Z`) - new Date(`${a}T12:00:00Z`)) / 86_400_000);
 const dateFr = (d) => d.split('-').reverse().join('/');

@@ -211,4 +211,5 @@ test('cours périmés : délai plus long pour un fonds à valeur liquidative (0P
   assert.equal(run('CW8.PA', '2026-11-13'), true);
   assert.equal(run('0P00000ABC.F', '2026-11-13'), false);
   assert.equal(run('0P00000ABC.F', '2026-11-05'), true);
+  assert.equal(run('amundi:QS0000000001', '2026-11-13'), false);
 });
