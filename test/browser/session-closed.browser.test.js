@@ -50,7 +50,11 @@ test('session fermée à distance : copie hors ligne effacée à la prochaine ou
     // Un autre appareil ferme toutes les sessions.
     const other = (await post('/api/auth/login', { password: PASSWORD })).headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
     assert.equal((await post('/api/auth/sessions/revoke', { others: true }, { Cookie: other })).status, 200);
-    await page.goto(`${base}/app`);
+    // De retour en ligne, l'appli recharge ses données d'elle-même : refusée, elle peut partir vers /login
+    // avant cette ouverture et l'interrompre. Les deux chemins doivent mener à /login, copie effacée.
+    await page.goto(`${base}/app`).catch((e) => {
+      if (!/ERR_ABORTED|interrupted by another navigation/.test(e.message)) throw e;
+    });
     await page.waitForURL(/\/login/);
     await page.waitForFunction(() => document.readyState === 'complete');
     await waitUntil(page, async () => !(await caches.has('wealth-lens-app-api-v1')) || !(await (await caches.open('wealth-lens-app-api-v1')).keys()).length);
