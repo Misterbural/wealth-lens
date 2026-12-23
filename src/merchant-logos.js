@@ -2,7 +2,7 @@
 // opérations (Budget > Opérations), d'après le libellé marchand (renommé par les règles).
 // Tracés repris de Simple Icons (https://simpleicons.org, licence CC0) ; les marques absentes de
 // Simple Icons ont l'icône de leur site officiel (public/logos/marques/, via le service de favicons
-// Google, ou fournie par l'utilisateur pour Lemonade, Intervals.icu et Canal+ ; recadrée sur fond plein
+// Google, ou fournie par l'utilisateur pour Lemonade, Intervals.icu et Canal+ ; à défaut l'icône de leur appli officielle ; recadrée sur fond plein
 // de 96 px, le dessin tenant dans le rond) ; à défaut, repli sur l'icône de catégorie ; Engie et Société Générale reprennent les logos déjà fournis (public/logos/).
 // Clé : mot (ou début de mot) cherché dans le libellé de l'abonnement ou sa clé marchand, sans
 // accents ni ponctuation. La première règle qui correspond l'emporte (« Netflix / Canal+ » → Netflix).
@@ -32,7 +32,11 @@ const icon = (name, bg, fg = '#fff', k = 0.56) => ({
   svg: `<path transform="translate(${(12 - 12 * k).toFixed(2)} ${(12 - 12 * k).toFixed(2)}) scale(${k})" fill="${fg}" d="${PATHS[name]}"/>`,
 });
 
-/** [mots-clés (début de mot, plusieurs mots = suite exacte), logo]. */
+/**
+ * [mots-clés, logo] ; logo null = pas de logo, sans chercher plus loin.
+ * Un mot seul vaut aussi comme début de mot, plusieurs mots comme suite exacte.
+ * « =mot » : mot entier seulement ; « ^mots » : mots entiers, en tête de libellé.
+ */
 export const MERCHANT_RULES = [
   [['netflix'], icon('netflix', '#000', '#E50914', 0.6)],
   [['canal plus', 'canalplus', 'mycanal'], { img: 'marques/canal-plus' }],
@@ -88,14 +92,205 @@ export const MERCHANT_RULES = [
   [['grandoptical', 'grand optical'], { img: 'marques/grandoptical' }],
   [['z event', 'zevent'], { img: 'marques/zevent' }],
   [['association reves'], { img: 'marques/reves' }],
+  // Grandes enseignes françaises. Le tri par préfixe suffit aux noms sans ambiguïté ; « = » et « ^ » protègent des
+  // mots courants, prénoms et homonymes (« Action contre la Faim », « Artisan boulanger », « Essonne »).
+  // Alimentation.
+  [['carrefour'], { img: 'marques/carrefour' }],
+  [['leclerc'], { img: 'marques/leclerc' }],
+  [['auchan'], { img: 'marques/auchan' }],
+  [['lidl'], { img: 'marques/lidl' }],
+  [['=aldi'], { img: 'marques/aldi' }],
+  [['monoprix', '=monop'], { img: 'marques/monoprix' }],
+  [['franprix'], { img: 'marques/franprix' }],
+  [['systeme u', 'super u', 'hyper u', 'marche u', 'u express'], { img: 'marques/systeme-u' }],
+  [['^picard', 'picard surgeles'], { img: 'marques/picard' }],
+  [['grand frais'], { img: 'marques/grand-frais' }],
+  [['biocoop'], { img: 'marques/biocoop' }],
+  [['naturalia'], { img: 'marques/naturalia' }],
+  [['=netto'], { img: 'marques/netto' }],
+  [['costco'], { img: 'marques/costco' }],
+  [['chronodrive'], { img: 'marques/chronodrive' }],
+  [['la vie claire'], { img: 'marques/la-vie-claire' }],
+  [['marie blachere'], { img: 'marques/marie-blachere' }],
+  // Restauration.
+  [['uber eats', 'ubereats'], { img: 'marques/uber-eats' }],
+  [['just eat', 'justeat'], { img: 'marques/just-eat' }],
+  [['burger king'], { img: 'marques/burger-king' }],
+  [['=kfc'], { img: 'marques/kfc' }],
+  [['starbucks'], { img: 'marques/starbucks' }],
+  [['domino s', 'dominos'], { img: 'marques/dominos' }],
+  [['^quick'], { img: 'marques/quick' }],
+  [['=subway'], { img: 'marques/subway' }],
+  [['five guys'], { img: 'marques/five-guys' }],
+  [['pizza hut'], { img: 'marques/pizza-hut' }],
+  [['sushi shop'], { img: 'marques/sushi-shop' }],
+  [['flunch'], { img: 'marques/flunch' }],
+  [['buffalo grill'], { img: 'marques/buffalo-grill' }],
+  [['^hippopotamus'], { img: 'marques/hippopotamus' }],
+  [['brioche doree'], { img: 'marques/brioche-doree' }],
+  // Énergie et télécoms.
+  [['=edf'], { img: 'marques/edf' }],
+  [['totalenergies', 'total energies', 'total access', 'relais total'], { img: 'marques/totalenergies' }],
+  [['veolia'], { img: 'marques/veolia' }],
+  [['^free', 'free mobile', 'free telecom', 'freebox'], { img: 'marques/free' }],
+  [['=sfr'], { img: 'marques/sfr' }],
+  [['bouygues'], { img: 'marques/bouygues-telecom' }],
+  // Transports, auto et voyages.
+  [['=ratp'], { img: 'marques/ratp' }],
+  [['=uber'], { img: 'marques/uber' }],
+  [['blablacar'], { img: 'marques/blablacar' }],
+  [['^bolt', 'bolt eu'], { img: 'marques/bolt' }],
+  [['^lime'], { img: 'marques/lime' }],
+  [['flixbus'], { img: 'marques/flixbus' }],
+  [['=esso'], { img: 'marques/esso' }],
+  [['station bp', 'bp france'], { img: 'marques/bp' }], // « BP » seul : aussi Banque Populaire
+  [['^shell', 'station shell'], { img: 'marques/shell' }],
+  [['vinci autoroute', 'vinci autoroutes', 'cofiroute'], { img: 'marques/vinci-autoroutes' }],
+  [['=ulys'], { img: 'marques/ulys' }],
+  [['^indigo', 'parkindigo', 'parking indigo'], { img: 'marques/indigo' }],
+  [['=tesla'], { img: 'marques/tesla' }],
+  [['norauto'], { img: 'marques/norauto' }],
+  [['feu vert'], { img: 'marques/feu-vert' }],
+  [['=midas'], { img: 'marques/midas' }],
+  [['^speedy'], { img: 'marques/speedy' }],
+  [['air france', 'airfrance'], { img: 'marques/air-france' }],
+  [['easyjet'], { img: 'marques/easyjet' }],
+  [['ryanair'], { img: 'marques/ryanair' }],
+  [['transavia'], { img: 'marques/transavia' }],
+  [['airbnb'], { img: 'marques/airbnb' }],
+  [['^booking', 'booking com'], { img: 'marques/booking' }],
+  [['abritel'], { img: 'marques/abritel' }],
+  [['=sixt'], { img: 'marques/sixt' }],
+  [['europcar'], { img: 'marques/europcar' }],
+  [['=hertz'], { img: 'marques/hertz' }],
+  [['=accor', 'accorhotels'], { img: 'marques/accor' }],
+  // Loisirs, sport et culture.
+  [['spotify'], { img: 'marques/spotify' }],
+  [['deezer'], { img: 'marques/deezer' }],
+  [['disney plus', 'disneyplus'], { img: 'marques/disney-plus' }],
+  [['basic fit', 'basicfit'], { img: 'marques/basic-fit' }],
+  [['fitness park'], { img: 'marques/fitness-park' }],
+  [['=ugc'], { img: 'marques/ugc' }],
+  [['=pathe'], { img: 'marques/pathe' }],
+  [['=mk2'], { img: 'marques/mk2' }],
+  [['=cgr'], { img: 'marques/cgr' }],
+  [['=steam', 'steampowered', 'steamgames'], { img: 'marques/steam' }],
+  [['=xbox'], { img: 'marques/xbox' }],
+  [['micromania'], { img: 'marques/micromania' }],
+  [['=cultura'], { img: 'marques/cultura' }],
+  [['intersport'], { img: 'marques/intersport' }],
+  [['alltricks'], { img: 'marques/alltricks' }],
+  [['vieux campeur'], { img: 'marques/au-vieux-campeur' }],
+  [['king jouet'], { img: 'marques/king-jouet' }],
+  [['joueclub'], { img: 'marques/joueclub' }],
+  [['grande recre'], { img: 'marques/la-grande-recre' }],
+  [['nature et decouvertes', 'nature decouvertes'], { img: 'marques/nature-decouvertes' }],
+  [['^relay'], { img: 'marques/relay' }],
+  // High-tech et vente en ligne.
+  [['fnac'], { img: 'marques/fnac' }],
+  [['=darty'], { img: 'marques/darty' }],
+  [['^boulanger', 'boulanger com'], { img: 'marques/boulanger' }],
+  [['=ldlc'], { img: 'marques/ldlc' }],
+  [['back market', 'backmarket'], { img: 'marques/back-market' }],
+  [['electro depot'], { img: 'marques/electro-depot' }],
+  [['cdiscount'], { img: 'marques/cdiscount' }],
+  [['rakuten', 'priceminister'], { img: 'marques/rakuten' }],
+  [['vinted'], { img: 'marques/vinted' }],
+  [['veepee', 'vente privee com'], { img: 'marques/veepee' }],
+  [['showroomprive'], { img: 'marques/showroomprive' }],
+  [['aliexpress'], { img: 'marques/aliexpress' }],
+  [['=temu'], { img: 'marques/temu' }],
+  [['=shein'], { img: 'marques/shein' }],
+  [['zalando'], { img: 'marques/zalando' }],
+  [['=asos'], { img: 'marques/asos' }],
+  [['=ebay'], { img: 'marques/ebay' }],
+  [['la redoute', 'laredoute'], { img: 'marques/la-redoute' }],
+  // Mode et beauté.
+  [['galeries lafayette'], { img: 'marques/galeries-lafayette' }],
+  [['^printemps'], { img: 'marques/printemps' }],
+  [['=nike'], { img: 'marques/nike' }],
+  [['adidas'], { img: 'marques/adidas' }],
+  [['=zara'], { img: 'marques/zara' }],
+  [['^h m'], { img: 'marques/h-m' }],
+  [['uniqlo'], { img: 'marques/uniqlo' }],
+  [['kiabi'], { img: 'marques/kiabi' }],
+  [['=celio'], { img: 'marques/celio' }],
+  [['primark'], { img: 'marques/primark' }],
+  [['^c a'], { img: 'marques/c-a' }],
+  [['bershka'], { img: 'marques/bershka' }],
+  [['^mango'], { img: 'marques/mango' }],
+  [['=etam'], { img: 'marques/etam' }],
+  [['petit bateau'], { img: 'marques/petit-bateau' }],
+  [['=gemo'], { img: 'marques/gemo' }],
+  [['chaussea'], { img: 'marques/chaussea' }],
+  [['foot locker', 'footlocker'], { img: 'marques/foot-locker' }],
+  [['sephora'], { img: 'marques/sephora' }],
+  [['marionnaud'], { img: 'marques/marionnaud' }],
+  [['nocibe'], { img: 'marques/nocibe' }],
+  [['yves rocher'], { img: 'marques/yves-rocher' }],
+  // Maison, bricolage et jardin.
+  [['ikea'], { img: 'marques/ikea' }],
+  [['maisons du monde'], { img: 'marques/maisons-du-monde' }],
+  [['conforama'], { img: 'marques/conforama' }],
+  [['^but'], { img: 'marques/but' }],
+  [['=alinea'], { img: 'marques/alinea' }],
+  [['=hema'], { img: 'marques/hema' }],
+  [['action logement'], { img: 'marques/action-logement' }],
+  [['action contre', 'action enfance', 'action sociale'], null],
+  [['^action'], { img: 'marques/action' }],
+  [['=gifi'], { img: 'marques/gifi' }],
+  [['^normal'], { img: 'marques/normal' }],
+  [['flying tiger'], { img: 'marques/flying-tiger' }],
+  [['foir fouille', 'foirfouille'], { img: 'marques/la-foirfouille' }],
+  [['stokomani'], { img: 'marques/stokomani' }],
+  [['bureau vallee'], { img: 'marques/bureau-vallee' }],
+  [['leroy merlin', 'leroymerlin'], { img: 'marques/leroy-merlin' }],
+  [['castorama'], { img: 'marques/castorama' }],
+  [['brico depot', 'bricodepot'], { img: 'marques/brico-depot' }],
+  [['bricorama'], { img: 'marques/bricorama' }],
+  [['mr bricolage', 'monsieur bricolage'], { img: 'marques/mr-bricolage' }],
+  [['^truffaut'], { img: 'marques/truffaut' }],
+  [['jardiland'], { img: 'marques/jardiland' }],
+  [['gamm vert'], { img: 'marques/gamm-vert' }],
+  [['=botanic'], { img: 'marques/botanic' }],
+  [['manomano'], { img: 'marques/manomano' }],
+  [['point p'], { img: 'marques/point-p' }],
+  [['weldom'], { img: 'marques/weldom' }],
+  [['maxi zoo', 'maxizoo'], { img: 'marques/maxi-zoo' }],
+  // Santé, assurances, organismes et colis.
+  [['doctolib'], { img: 'marques/doctolib' }],
+  [['alan assurance', 'alan sante', 'alan sa'], { img: 'marques/alan' }],
+  [['optic 2000'], { img: 'marques/optic-2000' }],
+  [['=krys'], { img: 'marques/krys' }],
+  [['afflelou'], { img: 'marques/afflelou' }],
+  [['=maif'], { img: 'marques/maif' }],
+  [['=macif'], { img: 'marques/macif' }],
+  [['matmut'], { img: 'marques/matmut' }],
+  [['=gmf'], { img: 'marques/gmf' }],
+  [['=maaf'], { img: 'marques/maaf' }],
+  [['=mma'], { img: 'marques/mma' }],
+  [['=axa'], { img: 'marques/axa' }],
+  [['allianz'], { img: 'marques/allianz' }],
+  [['groupama'], { img: 'marques/groupama' }],
+  [['=caf'], { img: 'marques/caf' }],
+  [['france travail', 'pole emploi'], { img: 'marques/france-travail' }],
+  [['urssaf'], { img: 'marques/urssaf' }],
+  [['mondial relay'], { img: 'marques/mondial-relay' }],
+  [['chronopost'], { img: 'marques/chronopost' }],
+  // Services numériques.
+  [['=apple', 'itunes'], { img: 'marques/apple' }],
+  [['microsoft'], { img: 'marques/microsoft' }],
+  [['github'], { img: 'marques/github' }],
 ];
 
 /** Fichiers à servir sous /logos/<nom>.png (lus par le serveur). */
-export const MERCHANT_LOGO_FILES = [...new Set(MERCHANT_RULES.map(([, l]) => l.img).filter(Boolean))];
+export const MERCHANT_LOGO_FILES = [...new Set(MERCHANT_RULES.map(([, l]) => l?.img).filter(Boolean))];
 
 const hasWords = (hay, key) => {
   const h = ` ${hay} `;
   const k = norm(key);
+  if (key[0] === '^') return h.startsWith(` ${k} `);
+  if (key[0] === '=') return h.includes(` ${k} `);
   return k && (h.includes(` ${k} `) || (!k.includes(' ') && k.length >= 3 && h.split(' ').some((w) => w.startsWith(k))));
 };
 

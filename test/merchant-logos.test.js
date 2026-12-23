@@ -66,6 +66,20 @@ test('merchantLogo reconnaît les enseignes des opérations', () => {
   for (const l of ['Loyer', 'Virement interne', 'Famille (Dominique)', 'Dr Laboudie', 'Hasard (bar)', 'Versement épargne (Livret)']) assert.equal(img(l), null, l);
 });
 
+test('merchantLogo : grandes enseignes françaises, sans confondre les homonymes', () => {
+  const img = (label) => merchantLogo(label)?.img ?? null;
+  const cas = {
+    'Fnac Bordeaux': 'fnac', 'E.Leclerc': 'leclerc', 'Auchan Drive': 'auchan', IKEA: 'ikea', Bricorama: 'bricorama',
+    'Leroy Merlin': 'leroy-merlin', 'Carrefour Market': 'carrefour', 'Super U': 'systeme-u', "Domino's Pizza": 'dominos',
+    'Uber Eats': 'uber-eats', 'Uber Trip': 'uber', 'Free Mobile': 'free', 'H&M': 'h-m', 'C&A': 'c-a', 'Disney+': 'disney-plus',
+    "La Foir'Fouille": 'la-foirfouille', 'Nature & Découvertes': 'nature-decouvertes', 'But Mérignac': 'but', 'Action 1234': 'action',
+    'Action Logement': 'action-logement', 'Boulanger Lyon': 'boulanger', 'Mondial Relay': 'mondial-relay', Relay: 'relay',
+  };
+  for (const [label, logo] of Object.entries(cas)) assert.equal(img(label), `marques/${logo}`, label);
+  for (const l of ['Action contre la Faim', 'Boulangerie du Port', 'Artisan Boulanger', 'Mairie Essonne', 'Dupont Picard', 'BP Aquitaine',
+    'Association culturelle', 'Alan Dupont', 'Freelance Dupont', 'Monopoly', 'Café du Port']) assert.equal(img(l), null, l);
+});
+
 test('transactionLogoHtml : enseigne de l\'opération avec badge abonnement, sinon icône de catégorie', () => {
   assert.match(transactionLogoHtml({ merchantLabel: 'Unibet', merchantKey: 'unibet' }), /marques\/unibet\.png/);
   assert.match(transactionLogoHtml({ merchantLabel: 'Ligue 1+' }, { recurring: true }), /has-badge[^>]*>.*lb-rec/);
