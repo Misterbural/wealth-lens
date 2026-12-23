@@ -1714,3 +1714,13 @@ button.subcal-row { cursor: pointer; }
 .td-use-btn { display: block; width: 100%; margin-top: 10px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
 .td-use-btn:hover { border-color: var(--accent); }
 .td-panel .td-used { display: block; margin-top: 10px; }
+/* Comptes de l'épargne de précaution (cases à cocher). */
+.sn-accounts { max-width: 460px; }
+.param-grid div.profile-sub { margin: 0 0 6px; }
+.param-grid div.profile-sub p { margin: 0; }
+.sn-acc { display: flex; flex-direction: row; align-items: center; gap: 12px; min-height: 44px; padding: 4px 0; border-top: 1px solid var(--border); cursor: pointer; }
+.sn-acc:first-child { border-top: 0; }
+.sn-acc input[type="checkbox"] { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--ok); }
+.sn-acc .n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sn-acc .n small { display: block; }
+.sn-acc .a { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }

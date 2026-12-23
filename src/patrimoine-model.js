@@ -82,6 +82,18 @@ export const CURRENT_ACCOUNT_RE = /compte\s+(courant|ch[eè]que|pro|joint|perso|
 export const looksLikeCurrentAccount = (p) => p.assetClass === 'Liquidités' && CURRENT_ACCOUNT_RE.test(`${p.label || ''} ${p.envelope || ''}`);
 export const isCurrentAccount = (p) => looksLikeCurrentAccount(p) && !p.asSavings;
 
+/** Compte qu'on peut compter dans l'épargne de précaution : liquidités ou fonds euros hors long terme. */
+export const canBePrecaution = (p) => ['Liquidités', 'Fonds euros'].includes(p.assetClass) && !isLongTerm(p) && !p.pending;
+/**
+ * Compte dans l'épargne de précaution (matelas de sécurité). La case du compte décide (precaution :
+ * true ou false) ; jamais touchée (null), l'épargne du portefeuille Sécurité est comptée.
+ */
+export function isPrecaution(p) {
+  if (!canBePrecaution(p)) return false;
+  if (typeof p.precaution === 'boolean') return p.precaution;
+  return p.assetClass === 'Liquidités' && normalizeScope(p) === 'securite' && !isCurrentAccount(p);
+}
+
 /**
  * Libellé d'une ligne dans la répartition de la Synthèse. Seules les liquidités
  * sont détaillées : comptes courants, épargne (livrets, portefeuille Sécurité ou

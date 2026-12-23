@@ -13,6 +13,7 @@ import {
   isClosedLine,
   isCurrentAccount,
   isLongTerm,
+  isPrecaution,
   normalizeScope,
   parisDate,
   positionValue,
@@ -124,13 +125,14 @@ export function deriveProfile(profile = {}, rente = {}, today = parisDate()) {
 
 /**
  * Classe chaque position ouverte dans l'un des étages de la pyramide + trésorerie courante + épargne projet.
- * Invariant garanti : dailyCash + projectCash + safetyNet + realEstate + markets + crypto + alternative === total.
+ * Invariant garanti : dailyCash + projectCash + otherSavings + safetyNet + realEstate + markets + crypto + alternative === total.
  */
 export function classifyPyramid(positions = []) {
   const out = {
     total: 0,
     dailyCash: 0,
     projectCash: 0,
+    otherSavings: 0,
     safetyNet: 0,
     realEstate: 0,
     markets: 0,
@@ -148,14 +150,15 @@ export function classifyPyramid(positions = []) {
     out.total += v;
     switch (p.assetClass) {
       case 'Liquidités':
-        if (isCurrentAccount(p)) out.dailyCash += v;
+        if (isPrecaution(p)) out.safetyNet += v;
+        else if (isCurrentAccount(p)) out.dailyCash += v;
         else if (isLongTerm(p)) {
           out.markets += v;
           out.breakdown.markets.cashInvest += v;
         } else if (normalizeScope(p) === 'projet') {
           out.projectCash += v;
         } else {
-          out.safetyNet += v;
+          out.otherSavings += v; // épargne non cochée « épargne de précaution »
         }
         break;
       case 'Immobilier':
@@ -175,6 +178,10 @@ export function classifyPyramid(positions = []) {
         out.breakdown.markets.obligations += v;
         break;
       case 'Fonds euros':
+        if (isPrecaution(p)) {
+          out.safetyNet += v;
+          break;
+        }
         out.markets += v;
         out.breakdown.markets.fondsEuros += v;
         break;
@@ -186,7 +193,7 @@ export function classifyPyramid(positions = []) {
         break;
     }
   }
-  out.allocatable = Math.max(0, out.total - out.safetyNet - out.dailyCash - out.projectCash);
+  out.allocatable = Math.max(0, out.total - out.safetyNet - out.dailyCash - out.projectCash - out.otherSavings);
   return out;
 }
 
@@ -486,6 +493,7 @@ export function computeIndicators({
       total: r2(classified.total),
       dailyCash: r2(classified.dailyCash),
       projectCash: r2(classified.projectCash),
+      otherSavings: r2(classified.otherSavings),
       safetyNet: r2(classified.safetyNet),
       allocatable: r2(classified.allocatable),
       targetSource: targetResolution.source,

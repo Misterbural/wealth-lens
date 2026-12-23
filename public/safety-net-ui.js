@@ -2,6 +2,7 @@
 // Les chiffres viennent du serveur (GET /api/patrimoine/:id/indicators → safetyNet).
 
 import { locale, tr } from '/i18n-client.js';
+import { canBePrecaution, isClosedLine, isPrecaution, positionValue } from '/patrimoine-model.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const num = (v) => Number(v).toLocaleString(locale(), { maximumFractionDigits: 1 });
@@ -36,6 +37,9 @@ export function safetyGaugeHtml(sn) {
  */
 export function safetyCardHtml(sn, { euro, attrs = '' }) {
   const head = `<span class="l">${esc(tr('Safety net', 'Matelas de sécurité'))}<span class="go" aria-hidden="true">›</span></span>`;
+  if (safetyState(sn) !== 'none' && !(sn.value > 0)) {
+    return `<button type="button" class="k sn-card" ${attrs}>${head}<span class="s">${esc(tr('Tick the accounts that hold your emergency savings.', 'Cochez les comptes qui contiennent votre épargne de précaution.'))}</span></button>`;
+  }
   if (safetyState(sn) === 'none') {
     if (!(sn?.value > 0)) return '';
     return `<button type="button" class="k sn-card" ${attrs}>${head}<span class="s">${esc(tr(`${euro(sn.value)} saved. Enter your monthly spending to see how long it lasts.`, `${euro(sn.value)} de côté. Indiquez vos dépenses mensuelles pour savoir combien de temps il tiendrait.`))}</span></button>`;
@@ -46,6 +50,19 @@ export function safetyCardHtml(sn, { euro, attrs = '' }) {
     ${safetyGaugeHtml(sn)}
     <span class="s">${esc(tr(`${euro(sn.value)} saved · ${euro(sn.monthlyEssential)} spent per month`, `${euro(sn.value)} de côté · ${euro(sn.monthlyEssential)} dépensés par mois`))}</span>
   </button>`;
+}
+
+/** Liste à cocher des comptes qui forment l'épargne de précaution. attr : attribut qui porte l'indice du compte. */
+export function safetyAccountsHtml(positions, { euro, attr }) {
+  const rows = (positions || [])
+    .map((p, i) => ({ p, i, v: positionValue(p) }))
+    .filter(({ p }) => canBePrecaution(p) && !isClosedLine(p))
+    .sort((a, b) => b.v - a.v);
+  if (!rows.length) return `<p class="note flush small muted">${esc(tr('No cash account or euro fund outside the long-term portfolio yet.', 'Aucun compte de liquidités ni fonds euros hors du portefeuille long terme.'))}</p>`;
+  return `<div class="sn-accounts" role="group" aria-label="${esc(tr('Emergency savings accounts', 'Comptes de l’épargne de précaution'))}">${rows.map(({ p, i, v }) => {
+    const env = p.envelope && p.envelope.toLowerCase() !== String(p.label || '').toLowerCase() ? `<small class="muted">${esc(p.envelope)}</small>` : '';
+    return `<label class="sn-acc"><input type="checkbox" ${attr}="${i}" ${isPrecaution(p) ? 'checked' : ''}><span class="n">${esc(p.label || tr('Untitled', 'Sans nom'))}${env}</span><span class="a">${esc(euro(v))}</span></label>`;
+  }).join('')}</div>`;
 }
 
 export const SAFETY_BASIS_LABELS = () => [['all', tr('All', 'Toutes')], ['essential', tr('Essential', 'Essentielles')], ['manual', tr('Fixed amount', 'Montant fixe')]];

@@ -8,7 +8,7 @@
 import crypto from 'node:crypto';
 
 import { ledger, MOVEMENT_TYPES, positionKey } from './patrimoine-ledger.js';
-import { ASSET_CLASSES, isValueClass, parisDate, planEntryDate, targetsAt } from './patrimoine-model.js';
+import { ASSET_CLASSES, canBePrecaution, isValueClass, parisDate, planEntryDate, targetsAt } from './patrimoine-model.js';
 import { toggleTodo } from './patrimoine-todos.js';
 import { normalizeCategoryName } from './budget-model.js';
 import { ToolError } from './patrimoine-mcp-calc.js';
@@ -539,7 +539,7 @@ export function writeToolDefinitions(people, allowedScopes) {
       name: 'update_position',
       scope: 'portefeuille:write',
       title: 'Mettre à jour une position existante',
-      description: 'Met à jour valeur (refusé si ligne synchronisée par banque), prix manuel, poche, portefeuille ou commentaire d’une ligne existante. Aucune suppression.',
+      description: 'Met à jour valeur (refusé si ligne synchronisée par banque), prix manuel, poche, portefeuille, épargne de précaution ou commentaire d’une ligne existante. Aucune suppression.',
       inputSchema: obj({
         enveloppe: { type: 'string', description: 'Enveloppe exacte de la ligne.' },
         support: { type: 'string', description: 'Nom exact du support.' },
@@ -547,6 +547,7 @@ export function writeToolDefinitions(people, allowedScopes) {
         prix: { type: 'number', description: 'Nouveau prix manuel (SCPI/immobilier).' },
         poche: { type: 'string' },
         portefeuille: { type: 'string', enum: ['invest', 'securite', 'projet'] },
+        epargne_precaution: { type: 'boolean', description: 'Compter ce compte (liquidités ou fonds euros hors long terme) dans l’épargne de précaution, donc dans le matelas de sécurité.' },
         commentaire: { type: 'string' },
       }, ['enveloppe', 'support']),
     },
@@ -1317,6 +1318,10 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       if (args.prix !== undefined) pos.price = Number(args.prix);
       if (args.poche !== undefined) pos.pocket = String(args.poche).trim();
       if (args.portefeuille !== undefined) pos.scope = args.portefeuille;
+      if (args.epargne_precaution !== undefined) {
+        if (!canBePrecaution(pos)) throw new ToolError('Épargne de précaution : seulement pour des liquidités ou un fonds euros hors du portefeuille long terme.');
+        pos.precaution = !!args.epargne_precaution;
+      }
       if (args.commentaire !== undefined) pos.comment = String(args.commentaire).trim();
       store.write(id, 'positions', positions, data.revisions?.positions);
       ok = true;

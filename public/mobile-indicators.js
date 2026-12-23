@@ -10,7 +10,7 @@ import {
   TMI_VALUES,
 } from '/patrimoine-indicators.js';
 import { edits, esc, euro, hooks, pending, refreshSheet, save, seg, signedEuro, srow, state, tr } from '/mobile-core.js';
-import { monthsLabel, SAFETY_BASIS_LABELS, safetyBasisNote, safetyGaugeHtml, safetyState } from '/safety-net-ui.js';
+import { monthsLabel, safetyAccountsHtml, SAFETY_BASIS_LABELS, safetyBasisNote, safetyGaugeHtml, safetyState } from '/safety-net-ui.js';
 import { labelHousehold, labelRiskProfile } from '/i18n-client.js';
 
 export function profileSheet() {
@@ -40,18 +40,19 @@ export function safetySheet() {
   return `<h3>${esc(tr('Safety net', 'Matelas de sécurité'))}</h3>
     <div class="sub">${esc(tr('How long your savings would cover your spending with no income at all.', 'Combien de temps votre épargne paierait vos dépenses, sans aucun revenu.'))}</div>
     ${known ? `<div class="td-big"><span class="v">${esc(monthsLabel(sn.coverageMonths))}</span><span class="p muted">${esc(tr(`target ${sn.targetMonths}`, `sur ${sn.targetMonths} visés`))}</span></div>${safetyGaugeHtml(sn)}` : ''}
-    ${sn ? srow(esc(tr('Safety savings', 'Épargne de sécurité')), euro(sn.value, 0)) : ''}
+    ${sn ? srow(esc(tr('Emergency savings', 'Épargne de précaution')), euro(sn.value, 0)) : ''}
     ${known ? srow(esc(tr('Spending per month', 'Dépenses par mois')), euro(sn.monthlyEssential, 0))
       + srow(esc(tr('Target amount', 'Montant visé')), euro(sn.targetEur, 0))
       + srow(esc(sn.gapEur > 0 ? tr('Still missing', 'Il manque') : tr('Above target', 'Au-dessus de la cible')), sn.gapEur > 0 ? euro(sn.gapEur, 0) : signedEuro(-sn.gapEur, 0), sn.gapEur > 0 ? '' : 'pos') : ''}
+    <h3 class="sub-h">${esc(tr('Emergency savings accounts', 'Comptes de l’épargne de précaution'))}</h3>
+    ${safetyAccountsHtml(state.data.positions, { euro: (v) => euro(v, 0), attr: 'data-sn-acc' })}
     <h3 class="sub-h">${esc(tr('Spending taken into account', 'Dépenses prises en compte'))}</h3>
     ${seg('data-sn-basis', SAFETY_BASIS_LABELS(), basis, `role="group" aria-label="${esc(tr('Spending taken into account', 'Dépenses prises en compte'))}"`)}
     <p class="note flush">${esc(safetyBasisNote(sn, basis))}</p>
     ${basis === 'manual'
       ? `<div class="field"><label for="prof-monthlyEssentialOverride">${esc(tr('Spending per month (€)', 'Dépenses par mois (€)'))}</label><input id="prof-monthlyEssentialOverride" name="prof-monthlyEssentialOverride" type="number" step="10" min="0" inputmode="decimal" data-prof="monthlyEssentialOverride" value="${p.monthlyEssentialOverride ?? ''}"></div>`
       : `<h3 class="sub-h">${esc(tr('Average over', 'Moyenne sur'))}</h3>${seg('data-sn-average', SAFETY_AVERAGES.map((n) => [String(n), esc(monthsLabel(n))]), String(safetyNetAverage(p)), `role="group" aria-label="${esc(tr('Average over', 'Moyenne sur'))}"`)}`}
-    ${targetField(p)}
-    <p class="note flush">${esc(tr('Counted: cash savings in the Safety portfolio. Checking accounts and project savings are not.', 'Compté : l’épargne rangée dans le portefeuille Sécurité. Les comptes courants et l’épargne de projet ne le sont pas.'))}</p>`;
+    ${targetField(p)}`;
 }
 
 // Appui en cours, jusqu'au clic qui le suit : redessiner entre les deux ferait perdre ce toucher.
@@ -66,15 +67,15 @@ export function refreshSafetySheet() {
   const sheet = document.querySelector('[data-sn-basis]')?.closest('.sheet');
   if (!sheet) return;
   const field = document.activeElement;
-  if (pressing || (field?.matches('input') && sheet.contains(field))) sheetTimer = setTimeout(refreshSafetySheet, 150);
+  if (pressing || (field?.matches('input:not([type="checkbox"])') && sheet.contains(field))) sheetTimer = setTimeout(refreshSafetySheet, 150);
   else refreshSheet();
 }
 
 /** Après l'enregistrement des réglages : nouveaux chiffres du serveur. */
 let safetyTimer = null;
-function reloadSafety() {
+export function reloadSafety() {
   clearTimeout(safetyTimer);
-  safetyTimer = setTimeout(() => (pending.has('settings') || edits.inFlight > 0 ? reloadSafety() : hooks.loadSafety()), 120);
+  safetyTimer = setTimeout(() => (pending.size || edits.inFlight > 0 ? reloadSafety() : hooks.loadSafety()), 120);
 }
 
 const SAFETY_FIELDS = new Set(['safetyNetMonths', 'monthlyEssentialOverride', 'safetyNetBasis', 'safetyNetAverage']);
@@ -96,6 +97,12 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('change', (e) => {
+  if (e.target.dataset.snAcc !== undefined) {
+    state.data.positions[Number(e.target.dataset.snAcc)].precaution = e.target.checked;
+    save('positions', 0);
+    reloadSafety();
+    return;
+  }
   if (e.target.dataset.prof) {
     updateProfileField(e.target.dataset.prof, e.target.value);
     // Matelas de sécurité : redessiné au retour des nouveaux chiffres (voir refreshSafetySheet).

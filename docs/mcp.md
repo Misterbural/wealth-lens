@@ -137,7 +137,7 @@ Every tool takes an optional `personne` argument (the profile ID; defaults to th
 - `get_daily_change` — Today's (or last session's) move of listed holdings, per line and in total
 - `get_goals` — Savings goals with linked holdings, progress, required return, projection and verdict
 - `get_alerts_and_tasks` — Alerts from the last 30 days (target bands, drops, bank sync, subscription price changes and new recurring payments, tasks due within a week), to-do tasks (one-off or yearly), and saved notes
-- `get_wealth_indicators` — Wealth pyramid, safety net (months of spending covered; basis: whole budget, essential categories or a fixed amount), tax profile, savings rate, score out of 100 and observations
+- `get_wealth_indicators` — Wealth pyramid, safety net (months of spending covered; basis: whole budget, essential categories or a fixed amount; savings: the accounts ticked as emergency savings), tax profile, savings rate, score out of 100 and observations
 - `get_bank_status` — Open Banking (Enable Banking / PSD2) connections, consent expiry, synced accounts and last reads
 
 **Budget**

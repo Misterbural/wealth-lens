@@ -146,6 +146,7 @@ const MIGRATIONS = [
   ['goals', 'alloc', 'TEXT'],
   ['positions', 'pending', 'INTEGER'],
   ['positions', 'as_savings', 'INTEGER'],
+  ['positions', 'precaution', 'INTEGER'],
   ['prices', 'buy', 'REAL'],
   ['todos', 'repeat', 'TEXT'],
   ['todos', 'kind', 'TEXT'],
@@ -216,6 +217,7 @@ function cleanPosition(p) {
     goal: str(p.goal, 40),
     pending: assetClass === 'Liquidités' && !!p.pending,
     asSavings: assetClass === 'Liquidités' && !!p.asSavings,
+    precaution: ['Liquidités', 'Fonds euros'].includes(assetClass) && typeof p.precaution === 'boolean' ? p.precaution : null,
   };
 }
 const GOAL_KEY_RE = /^[A-Za-z0-9_-]{1,40}$/;
@@ -483,7 +485,7 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
   const mapPosition = (r) => ({
     id: r.id, envelope: r.envelope, label: r.label, isin: r.isin, pocket: r.pocket, assetClass: r.asset_class, scope: r.scope,
     quantity: r.quantity, price: r.price, value: r.value, indexKey: r.index_key, leverage: r.leverage, comment: r.comment,
-    quoteSymbol: r.quote_symbol, priceDate: r.price_date, goal: r.goal, pending: !!r.pending, asSavings: !!r.as_savings,
+    quoteSymbol: r.quote_symbol, priceDate: r.price_date, goal: r.goal, pending: !!r.pending, asSavings: !!r.as_savings, precaution: r.precaution === null ? null : !!r.precaution,
   });
   const readSettings = (id) => mergeSettings(DEFAULT_SETTINGS, JSON.parse(person(id).settings || '{}'));
   const readPositions = (id) => {
@@ -571,9 +573,9 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
     positions(id, items) {
       const rows = list(items, 'Positions').map(cleanPosition);
       db.prepare('DELETE FROM positions WHERE person = ?').run(id);
-      const ins = db.prepare(`INSERT INTO positions (person, sort, envelope, label, isin, pocket, asset_class, scope, quantity, price, value, index_key, leverage, comment, quote_symbol, price_date, goal, pending, as_savings)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-      rows.forEach((p, i) => ins.run(id, i, p.envelope, p.label, p.isin, p.pocket, p.assetClass, p.scope, p.quantity, p.price, p.value, p.indexKey, p.leverage, p.comment, p.quoteSymbol, p.priceDate, p.goal, p.pending ? 1 : 0, p.asSavings ? 1 : 0));
+      const ins = db.prepare(`INSERT INTO positions (person, sort, envelope, label, isin, pocket, asset_class, scope, quantity, price, value, index_key, leverage, comment, quote_symbol, price_date, goal, pending, as_savings, precaution)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      rows.forEach((p, i) => ins.run(id, i, p.envelope, p.label, p.isin, p.pocket, p.assetClass, p.scope, p.quantity, p.price, p.value, p.indexKey, p.leverage, p.comment, p.quoteSymbol, p.priceDate, p.goal, p.pending ? 1 : 0, p.asSavings ? 1 : 0, p.precaution === null ? null : Number(p.precaution)));
     },
     goals(id, items) {
       const rows = list(items, 'Goals', 200).map(cleanGoal);

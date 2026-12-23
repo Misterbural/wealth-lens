@@ -1594,6 +1594,20 @@ test('appli & site : jauge du matelas de sécurité dans la Synthèse, réglée 
     await page.click('.sheet [data-sn-average="3"]');
     await page.waitForFunction(async () => (await (await fetch('/api/patrimoine/alice')).json()).settings.profile.safetyNetAverage === 3);
 
+    // Comptes de l'épargne de précaution : décocher le livret, cocher le livret de projet.
+    const box = (label) => page.locator('.sheet .sn-acc', { hasText: label }).locator('input');
+    const saved = async () => (await (await fetch(`${base}/api/patrimoine/alice`)).json()).positions;
+    assert.equal(await box('Livret A').isChecked(), true);
+    assert.equal(await box('Compte courant').isChecked(), false);
+    await box('Livret voyage').check();
+    await box('Livret A').uncheck();
+    await page.waitForFunction(async () => (await (await fetch('/api/patrimoine/alice/indicators')).json()).safetyNet.value === 2600);
+    assert.deepEqual((await saved()).filter((p) => p.precaution !== null).map((p) => [p.label, p.precaution]), [['Livret A', false], ['Livret voyage', true]]);
+    await box('Livret voyage').uncheck();
+    await page.waitForFunction(() => /Tick the accounts/.test(document.querySelector('#main .sn-card')?.textContent));
+    await box('Livret A').check();
+    await page.waitForFunction(async (v) => (await (await fetch('/api/patrimoine/alice/indicators')).json()).safetyNet.value === v, all.value);
+
     // Ordinateur : même jauge, qui ouvre ses réglages ; un montant saisi devient la base du calcul.
     await page.setViewportSize({ width: 1280, height: 850 });
     await page.goto(`${base}/patrimoine`);
@@ -1601,13 +1615,24 @@ test('appli & site : jauge du matelas de sécurité dans la Synthèse, réglée 
     await page.waitForSelector('#profile-safety', { state: 'visible' });
     await page.fill('#profile-form [name="monthlyEssentialOverride"]', '5000');
     assert.equal(await page.locator('#profile-form [name="safetyNetBasis"]').inputValue(), 'manual');
+    await page.locator('#profile-form .sn-acc', { hasText: 'Livret voyage' }).locator('input').check();
     await page.click('#profile-form [type="submit"]');
     await page.click('[data-group="synthese"]');
-    await page.waitForFunction((t) => document.querySelector('#kpis .sn-card .v')?.textContent === t, months(Math.round((all.value / 5000) * 10) / 10));
+    await page.waitForFunction((t) => document.querySelector('#kpis .sn-card .v')?.textContent === t, months(Math.round(((all.value + 2600) / 5000) * 10) / 10));
+
+    // La même case dans la fiche du compte.
+    await page.click('[data-group="portefeuille"]');
+    await page.locator('tr[data-pos-open]', { hasText: 'Livret voyage' }).first().click();
+    const drawerBox = page.locator('#pos-drawer [data-field="precaution"]');
+    assert.equal(await drawerBox.isChecked(), true);
+    await drawerBox.uncheck();
+    await page.waitForFunction(async (v) => (await (await fetch('/api/patrimoine/alice/indicators')).json()).safetyNet.value === v, all.value);
+    await shot(page, 'fiche-precaution');
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
     const now = await (await fetch(`${base}/api/patrimoine/alice`)).json();
+    await fetch(`${base}/api/patrimoine/alice/positions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value: now.positions.map((p) => ({ ...p, precaution: null })), rev: now.revisions.positions }) });
     await fetch(`${base}/api/patrimoine/alice/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value: { ...now.settings, profile: original }, rev: now.revisions.settings }) });
   }
 });

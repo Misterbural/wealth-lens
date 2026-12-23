@@ -9,8 +9,9 @@ import {
   safetyNetBasis,
   TMI_VALUES,
 } from '/patrimoine-indicators.js';
+import { isPrecaution } from '/patrimoine-model.js';
 import { labelHousehold, labelRiskProfile, tr } from '/i18n-client.js';
-import { SAFETY_BASIS_LABELS } from '/safety-net-ui.js';
+import { safetyAccountsHtml, SAFETY_BASIS_LABELS } from '/safety-net-ui.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -41,6 +42,7 @@ export function initIndicators(ctx) {
         <label>${esc(tr('Target retirement age', 'Âge cible retraite'))} <input type="number" step="1" min="40" max="85" name="retirementAge" value="${p.retirementAge ?? ''}"></label>
         <label>${esc(tr('Risk profile', 'Profil de risque'))} <select name="riskProfile">${riskOpts}</select></label>
         <h3 class="profile-sub" id="profile-safety">${esc(tr('Safety net', 'Matelas de sécurité'))}</h3>
+        <div class="profile-sub"><p class="small muted">${esc(tr('Accounts that hold your emergency savings:', 'Comptes qui forment votre épargne de précaution :'))}</p>${safetyAccountsHtml(ctx.positions(), { euro: (v) => ctx.euro(v, 0), attr: 'data-sn-acc' })}</div>
         <label>${esc(tr('Target (months)', 'Cible (mois)'))} <input type="number" step="1" min="1" max="36" name="safetyNetMonths" value="${p.safetyNetMonths ?? 6}"></label>
         <label>${esc(tr('Spending taken into account', 'Dépenses prises en compte'))} <select name="safetyNetBasis">${SAFETY_BASIS_LABELS().map(([v, l]) => `<option value="${v}" ${safetyNetBasis(p) === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
         <label>${esc(tr('Average over', 'Moyenne sur'))} <select name="safetyNetAverage">${SAFETY_AVERAGES.map((n) => `<option value="${n}" ${safetyNetAverage(p) === n ? 'selected' : ''}>${n} ${esc(tr('complete months', 'mois complets'))}</option>`).join('')}</select></label>
@@ -82,6 +84,14 @@ export function initIndicators(ctx) {
       safetyNetBasis: fd.get('safetyNetBasis') || null,
       safetyNetAverage: optN(fd.get('safetyNetAverage')) ?? 6,
     };
+    let ticked = false;
+    for (const box of e.target.querySelectorAll('[data-sn-acc]')) {
+      const p = ctx.positions()[Number(box.dataset.snAcc)];
+      if (!p || isPrecaution(p) === box.checked) continue;
+      p.precaution = box.checked;
+      ticked = true;
+    }
+    if (ticked) ctx.savePositions();
     ctx.saveSettings();
     st.profileSaved = tr('Profile saved.', 'Profil enregistré.');
     renderProfileCard();

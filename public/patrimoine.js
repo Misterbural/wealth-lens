@@ -76,6 +76,8 @@ const budgetUi = initBudget({
 
 const indicatorsUi = initIndicators({
   settings: () => state.data?.settings,
+  positions: () => state.data?.positions || [],
+  savePositions: () => save('positions', 0),
   saveSettings: () => save('settings', 0),
   euro: (v, d) => euro(v, d),
   esc,
