@@ -782,7 +782,7 @@ export function createMcpHandler({
       return { personne: data.person, range: ov.range, envelopes: ov.envelopes };
     }
     if (name === 'get_wealth_indicators') {
-      const ctx = getBudget ? (await getBudget()).engine.indicatorsContext(id) : { budgetSummary: null, essentialEstimate: null };
+      const ctx = getBudget ? (await getBudget()).engine.indicatorsContext(id) : { budgetSummary: null, essentialEstimate: null, spendingEstimate: null };
       return {
         personne: data.person,
         ...computeIndicators({
@@ -792,6 +792,7 @@ export function createMcpHandler({
           goals: data.goals,
           budgetSummary: ctx.budgetSummary,
           essentialEstimate: ctx.essentialEstimate,
+          spendingEstimate: ctx.spendingEstimate,
         }),
       };
     }

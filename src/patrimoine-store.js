@@ -71,6 +71,8 @@ export const DEFAULT_SETTINGS = {
     retirementAge: null,
     riskProfile: null,
     safetyNetMonths: 6,
+    safetyNetBasis: null,
+    safetyNetAverage: 6,
     monthlyEssentialOverride: null,
   },
   pyramid: { targets: null },

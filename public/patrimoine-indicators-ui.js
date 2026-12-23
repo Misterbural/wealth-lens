@@ -4,9 +4,13 @@ import {
   deriveProfile,
   HOUSEHOLD_LABELS,
   RISK_PROFILE_LABELS,
+  SAFETY_AVERAGES,
+  safetyNetAverage,
+  safetyNetBasis,
   TMI_VALUES,
 } from '/patrimoine-indicators.js';
 import { labelHousehold, labelRiskProfile, tr } from '/i18n-client.js';
+import { SAFETY_BASIS_LABELS } from '/safety-net-ui.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -36,8 +40,12 @@ export function initIndicators(ctx) {
         <label>${esc(tr('Withholding tax rate (%)', 'Taux PAS (%)'))} <input type="number" step="0.1" min="0" max="60" name="withholdingRatePct" value="${p.withholdingRatePct ?? ''}"></label>
         <label>${esc(tr('Target retirement age', 'Âge cible retraite'))} <input type="number" step="1" min="40" max="85" name="retirementAge" value="${p.retirementAge ?? ''}"></label>
         <label>${esc(tr('Risk profile', 'Profil de risque'))} <select name="riskProfile">${riskOpts}</select></label>
-        <label>${esc(tr('Target emergency fund (months)', 'Matelas cible (mois)'))} <input type="number" step="1" min="1" max="36" name="safetyNetMonths" value="${p.safetyNetMonths ?? 6}"></label>
-        <label>${esc(tr('Manual essential expenses (€/mo)', 'Dépenses essentielles manuelles (€/m)'))} <input type="number" step="10" min="0" class="money" name="monthlyEssentialOverride" value="${p.monthlyEssentialOverride ?? ''}" placeholder="${esc(tr('Auto from Budget', 'Auto via Budget'))}"></label>
+        <h3 class="profile-sub" id="profile-safety">${esc(tr('Safety net', 'Matelas de sécurité'))}</h3>
+        <label>${esc(tr('Target (months)', 'Cible (mois)'))} <input type="number" step="1" min="1" max="36" name="safetyNetMonths" value="${p.safetyNetMonths ?? 6}"></label>
+        <label>${esc(tr('Spending taken into account', 'Dépenses prises en compte'))} <select name="safetyNetBasis">${SAFETY_BASIS_LABELS().map(([v, l]) => `<option value="${v}" ${safetyNetBasis(p) === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        <label>${esc(tr('Average over', 'Moyenne sur'))} <select name="safetyNetAverage">${SAFETY_AVERAGES.map((n) => `<option value="${n}" ${safetyNetAverage(p) === n ? 'selected' : ''}>${n} ${esc(tr('complete months', 'mois complets'))}</option>`).join('')}</select></label>
+        <label>${esc(tr('Fixed amount (€/mo)', 'Montant fixe (€/mois)'))} <input type="number" step="10" min="0" class="money" name="monthlyEssentialOverride" value="${p.monthlyEssentialOverride ?? ''}"></label>
+        <p class="small muted profile-sub">${esc(tr('Spending comes from the Budget page, except savings, investments and internal transfers. A fixed amount replaces it.', 'Les dépenses viennent du Budget, hors épargne, investissement et virements internes. Un montant fixe les remplace.'))}</p>
         <div class="profile-actions">
           <button type="submit" class="btn-primary">${esc(tr('Save profile', 'Enregistrer le profil'))}</button>
           ${derived?.monthlyNetIncome !== null && derived?.monthlyNetIncome !== undefined ? `<span class="small muted">${esc(tr('Estimated net after tax:', 'Net après impôt calculé :'))} <strong>${esc(ctx.euro(derived.monthlyNetIncome, 0))}/${esc(tr('mo', 'mois'))}</strong>${derived.age !== null ? ` · ${derived.age} ${esc(tr('yrs', 'ans'))}` : ''}</span>` : ''}
@@ -47,6 +55,12 @@ export function initIndicators(ctx) {
   }
 
   const optN = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
+
+  // Montant fixe saisi : c'est lui qui sert, sans avoir à changer aussi la liste.
+  document.addEventListener('input', (e) => {
+    const form = e.target.closest?.('#profile-form');
+    if (form && e.target.name === 'monthlyEssentialOverride' && Number(e.target.value) > 0) form.elements.safetyNetBasis.value = 'manual';
+  });
 
   document.addEventListener('submit', (e) => {
     if (e.target.id !== 'profile-form') return;
@@ -65,6 +79,8 @@ export function initIndicators(ctx) {
       riskProfile: fd.get('riskProfile') || null,
       safetyNetMonths: optN(fd.get('safetyNetMonths')) ?? 6,
       monthlyEssentialOverride: optN(fd.get('monthlyEssentialOverride')),
+      safetyNetBasis: fd.get('safetyNetBasis') || null,
+      safetyNetAverage: optN(fd.get('safetyNetAverage')) ?? 6,
     };
     ctx.saveSettings();
     st.profileSaved = tr('Profile saved.', 'Profil enregistré.');

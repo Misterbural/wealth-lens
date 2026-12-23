@@ -600,6 +600,8 @@ export function writeToolDefinitions(people, allowedScopes) {
             retirementAge: { type: ['integer', 'null'] },
             riskProfile: { type: ['string', 'null'], enum: ['prudent', 'equilibre', 'dynamique', 'offensif', null] },
             safetyNetMonths: { type: ['number', 'null'] },
+            safetyNetBasis: { type: ['string', 'null'], enum: ['all', 'essential', 'manual', null], description: 'Dépenses comparées au matelas de sécurité : all = toutes celles du budget (hors épargne et investissement), essential = catégories essentielles, manual = monthlyEssentialOverride.' },
+            safetyNetAverage: { type: ['integer', 'null'], enum: [3, 6, 12, null], description: 'Nombre de mois complets de la moyenne.' },
             monthlyEssentialOverride: { type: ['number', 'null'] },
           },
           additionalProperties: false,

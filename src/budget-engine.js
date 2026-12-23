@@ -18,6 +18,7 @@ import {
   effectiveBudgetDate,
   envelopeProgress,
   estimateEssentialExpenses,
+  estimateMonthlySpending,
   filterByBudgetRange,
   nextCadenceDate,
   predictNextSalaryDate,
@@ -25,6 +26,7 @@ import {
   spendingByCategory,
 } from './budget-model.js';
 import { positionKey } from './patrimoine-ledger.js';
+import { safetyNetAverage } from './patrimoine-indicators.js';
 import { isLongTerm, parisDate } from './patrimoine-model.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -995,7 +997,9 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
       withTotal: false,
     }).items;
 
-    const essentialEstimate = estimateEssentialExpenses({ transactions: allTx, categories, accounts, cycleStartDay, today });
+    const months = safetyNetAverage(settings?.profile);
+    const essentialEstimate = estimateEssentialExpenses({ transactions: allTx, categories, accounts, cycleStartDay, today, months });
+    const spendingEstimate = estimateMonthlySpending({ transactions: allTx, categories, cycleStartDay, today, months });
 
     const inRange = (from, to) => (salaryCarryoverDay > 0
       ? filterByBudgetRange(allTx, { from, to, catById, salaryCarryoverDay })
@@ -1038,7 +1042,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
         }
       : null;
 
-    return { budgetSummary, essentialEstimate };
+    return { budgetSummary, essentialEstimate, spendingEstimate };
   }
 
   /** Résumé budget d'un mois civil donné (« AAAA-MM ») pour le bilan mensuel par email. */

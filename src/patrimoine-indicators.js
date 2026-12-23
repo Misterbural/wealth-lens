@@ -71,6 +71,20 @@ export function ageFromDate(birthDate, birthMonth = null, today = parisDate()) {
 }
 
 /**
+ * Dépense mensuelle à laquelle le matelas de sécurité est comparé : toutes les dépenses du budget
+ * (hors épargne et investissement), les seules catégories essentielles, ou un montant saisi.
+ * Sans choix : le montant saisi s'il y en a un, sinon toutes les dépenses.
+ */
+export const SAFETY_BASES = ['all', 'essential', 'manual'];
+export const SAFETY_AVERAGES = [3, 6, 12];
+export function safetyNetBasis(profile = {}) {
+  if (SAFETY_BASES.includes(profile?.safetyNetBasis)) return profile.safetyNetBasis;
+  return optNum(profile?.monthlyEssentialOverride) > 0 ? 'manual' : 'all';
+}
+/** Nombre de mois complets de la moyenne (6 par défaut). */
+export const safetyNetAverage = (profile = {}) => (SAFETY_AVERAGES.includes(optNum(profile?.safetyNetAverage)) ? optNum(profile.safetyNetAverage) : 6);
+
+/**
  * Dérive les grandeurs calculées du profil personnel et fiscal.
  * Un champ non renseigné reste null : on n'invente jamais de taux ni de revenu.
  * monthlyNetIncome est calculé uniquement si net avant impôt ET taux de PAS sont fournis (0 % accepté).
@@ -287,7 +301,7 @@ export function wealthObservations({ positions = [], classified, safetyNet, pyra
       code: 'CUSHION_INSUFFICIENT',
       level: 'warn',
       title: 'Matelas de sécurité inférieur à 3 mois',
-      detail: `Votre épargne disponible couvre actuellement ${safetyNet.coverageMonths} mois de dépenses essentielles (cible : ${safetyNet.targetMonths} mois).`,
+      detail: `Votre épargne disponible couvre actuellement ${safetyNet.coverageMonths} mois de dépenses (cible : ${safetyNet.targetMonths} mois).`,
     });
   } else if (safetyNet.coverageRatio !== null && safetyNet.coverageRatio > 1.2 && (safetyNet.value - safetyNet.targetEur) > 0.01 * total) {
     obs.push({
@@ -327,7 +341,7 @@ export function wealthObservations({ positions = [], classified, safetyNet, pyra
 /**
  * Calcule l'ensemble des indicateurs patrimoniaux pour un patrimoine.
  * budgetSummary (facultatif) : { cyclePct, avg3mPct, avg12mPct, cycleIncome, cycleExpense, cycleSaved, cycleLabel }
- * essentialEstimate (facultatif) : { monthly, source, monthsCount }
+ * essentialEstimate, spendingEstimate (facultatifs) : { monthly, source, monthsCount }
  */
 export function computeIndicators({
   positions = [],
@@ -336,6 +350,7 @@ export function computeIndicators({
   goals = [],
   budgetSummary = null,
   essentialEstimate = null,
+  spendingEstimate = null,
   today = parisDate(),
 } = {}) {
   const month = String(today || parisDate()).slice(0, 7);
@@ -347,13 +362,15 @@ export function computeIndicators({
   let monthlyEssential = null;
   let essentialSource = 'none';
   let essentialMonthsCount = 0;
-  if (profile.monthlyEssentialOverride !== null && profile.monthlyEssentialOverride > 0) {
+  const basis = safetyNetBasis(settings?.profile);
+  const estimate = basis === 'essential' ? essentialEstimate : basis === 'all' ? spendingEstimate : null;
+  if (basis === 'manual' && profile.monthlyEssentialOverride > 0) {
     monthlyEssential = profile.monthlyEssentialOverride;
     essentialSource = 'manual';
-  } else if (essentialEstimate && Number(essentialEstimate.monthly) > 0) {
-    monthlyEssential = r2(Number(essentialEstimate.monthly));
-    essentialSource = essentialEstimate.source || 'budget';
-    essentialMonthsCount = Number(essentialEstimate.monthsCount) || 0;
+  } else if (Number(estimate?.monthly) > 0) {
+    monthlyEssential = r2(Number(estimate.monthly));
+    essentialSource = estimate.source || 'budget';
+    essentialMonthsCount = Number(estimate.monthsCount) || 0;
   }
 
   const targetEur = monthlyEssential !== null ? r2(monthlyEssential * profile.safetyNetMonths) : null;
@@ -366,6 +383,7 @@ export function computeIndicators({
     dailyCash: r2(classified.dailyCash),
     projectCash: r2(classified.projectCash),
     targetMonths: profile.safetyNetMonths,
+    basis,
     monthlyEssential,
     essentialSource,
     essentialMonthsCount,

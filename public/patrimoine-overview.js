@@ -8,6 +8,7 @@ import { renderClassesDonut, renderEvolution } from '/patrimoine-charts.js';
 import { posView, renderPositions } from '/patrimoine-positions.js';
 import { adviceCard, renderGoalsCount, todoItem } from '/patrimoine-goals-ui.js';
 import { activeTodos } from '/patrimoine-todos.js';
+import { safetyCardHtml } from '/safety-net-ui.js';
 
 // ------------------------------------------------------------------ header, profiles & KPIs
 
@@ -118,6 +119,23 @@ function renderTodayChip() {
   btn.textContent = `${todayLabel(m)} ${signedPct(m.total, 2)} · ${signedEuro(m.gain)} ›`;
 }
 
+/** Matelas de sécurité (jauge de la Synthèse) : chiffres du serveur, d'après les positions et le budget. */
+let safetySeq = 0;
+async function loadSafety() {
+  const person = state.person;
+  const seq = ++safetySeq;
+  if (!person) return;
+  try {
+    const res = await api(`/api/patrimoine/${encodeURIComponent(person)}/indicators`);
+    if (state.person !== person || seq !== safetySeq) return; // réponse dépassée
+    state.safety = res.safetyNet;
+  } catch {
+    if (seq !== safetySeq) return;
+    state.safety = null;
+  }
+  if (state.data) renderKpis();
+}
+
 async function loadToday() {
   const person = state.person;
   if (!person) return;
@@ -202,7 +220,7 @@ function renderKpis() {
   ];
   $('#kpis').innerHTML = kpis
     .map(([label, value, sub, cls = '']) => `<div class="k"><div class="l">${esc(label)}</div><div class="v ${cls}">${esc(value)}</div><div class="s" title="${esc(sub)}">${esc(sub)}</div></div>`)
-    .join('');
+    .join('') + (state.safety ? safetyCardHtml(state.safety, { euro: (v) => euro(v), attrs: 'data-safety-open' }) : '');
   const open = activeTodos(d.todos, isoDay()).length;
   $('#todo-count').textContent = open ? String(open) : '';
   renderGoalsCount();
@@ -295,5 +313,5 @@ function renderHistory() {
 }
 
 export {
-  exposureDrop, loadToday, openTodayDrawer, renderExposure, renderHistory, renderKpis, renderPersonSwitch, renderProfilesCard, renderSynthese, renderWidgetCard, setExposureDrop, widgetPairingUrl,
+  exposureDrop, loadSafety, loadToday, openTodayDrawer, renderExposure, renderHistory, renderKpis, renderPersonSwitch, renderProfilesCard, renderSynthese, renderWidgetCard, setExposureDrop, widgetPairingUrl,
 };

@@ -9,6 +9,7 @@ import {
   deriveProfile,
   INSEE_SAVINGS_RATE_PCT,
   resolvePyramidTargets,
+  safetyNetAverage,
 } from '../src/patrimoine-indicators.js';
 import { DEFAULT_SETTINGS, openStore } from '../src/patrimoine-store.js';
 
@@ -127,4 +128,28 @@ test('patrimoine-store : nouveaux réglages par défaut conservés et patchables
   } finally {
     store.close();
   }
+});
+
+test('matelas de sécurité : dépenses comparées selon le choix (toutes, essentielles, montant fixe)', () => {
+  const positions = [{ envelope: 'BoursoBank', label: 'Livret A', assetClass: 'Liquidités', scope: 'securite', value: 12000 }];
+  const run = (profile) => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    Object.assign(settings.profile, { safetyNetMonths: 5 }, profile);
+    return computeIndicators({
+      positions, settings, today: '2026-11-21',
+      spendingEstimate: { monthly: 2400, source: 'budget', monthsCount: 6 },
+      essentialEstimate: { monthly: 1500, source: 'categories_essential', monthsCount: 6 },
+    }).safetyNet;
+  };
+  const pick = (sn) => [sn.basis, sn.monthlyEssential, sn.coverageMonths, sn.essentialSource];
+  assert.deepEqual(pick(run({})), ['all', 2400, 5, 'budget']);
+  assert.deepEqual(pick(run({ safetyNetBasis: 'essential' })), ['essential', 1500, 8, 'categories_essential']);
+  // Montant saisi avant l'arrivée du choix : il continue de s'appliquer.
+  assert.deepEqual(pick(run({ monthlyEssentialOverride: 2000 })), ['manual', 2000, 6, 'manual']);
+  // Un choix explicite l'emporte sur un montant resté dans le profil.
+  assert.deepEqual(pick(run({ safetyNetBasis: 'all', monthlyEssentialOverride: 2000 })), ['all', 2400, 5, 'budget']);
+  assert.deepEqual(pick(run({ safetyNetBasis: 'manual' })), ['manual', null, null, 'none']);
+  assert.equal(safetyNetAverage({}), 6);
+  assert.equal(safetyNetAverage({ safetyNetAverage: 12 }), 12);
+  assert.equal(safetyNetAverage({ safetyNetAverage: 5 }), 6);
 });

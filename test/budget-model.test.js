@@ -8,6 +8,7 @@ import {
   effectiveBudgetDate,
   envelopeProgress,
   estimateEssentialExpenses,
+  estimateMonthlySpending,
   filterByBudgetRange,
   filterTransactions,
   formatDueBadge,
@@ -306,6 +307,29 @@ test('estimateEssentialExpenses exclut le cycle en cours et exige >= 2 cycles co
   const tooShort = estimateEssentialExpenses({ transactions: txs.slice(0, 4), categories: CATS, cycleStartDay: 1, today: '2026-04-10' });
   assert.equal(tooShort.source, 'none');
   assert.equal(tooShort.monthly, null);
+});
+
+test('estimateMonthlySpending : toutes les dépenses, sans épargne ni investissement ni cycle en cours', () => {
+  const cats = [
+    { id: 1, name: 'Loyer', kind: 'expense', essential: true },
+    { id: 2, name: 'Restaurants', kind: 'expense', essential: false },
+    { id: 3, name: 'Épargne', kind: 'saving' },
+    { id: 4, name: 'Investissement', kind: 'saving' },
+    { id: 5, name: 'Virement interne', kind: 'transfer' },
+    { id: 6, name: 'Salaire', kind: 'income' },
+  ];
+  let id = 0;
+  const tx = (date, amount, categoryId) => ({ id: ++id, date, amount, categoryId, status: 'BOOK', excluded: false });
+  const month = (m, resto) => [
+    tx(`${m}-02`, 3000, 6), tx(`${m}-03`, -1000, 1), tx(`${m}-10`, -resto, 2),
+    tx(`${m}-11`, 50, 2), // remboursement
+    tx(`${m}-12`, -500, 3), tx(`${m}-13`, -700, 4), tx(`${m}-14`, -900, 5),
+  ];
+  const transactions = [...month('2026-01', 850), ...month('2026-02', 250), ...month('2026-03', 350), ...month('2026-04', 450), tx('2026-05-03', -9999, 2)];
+  const args = { transactions, categories: cats, today: '2026-05-10' };
+  assert.deepEqual(estimateMonthlySpending(args), { monthly: 1425, source: 'budget', monthsCount: 4 }); // 1 800, 1 200, 1 300, 1 400
+  assert.deepEqual(estimateMonthlySpending({ ...args, months: 3 }), { monthly: 1300, source: 'budget', monthsCount: 3 });
+  assert.equal(estimateMonthlySpending({ ...args, transactions: month('2026-04', 450) }).monthly, null);
 });
 
 test('Lot 1 : catégorie expense bidirectionnelle (Jeux d’argent) — gain net bascule en Entrées, perte nette reste en Dépenses, enveloppe bornée à 0', () => {

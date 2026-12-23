@@ -1564,6 +1564,54 @@ test('appli : Synthèse › Répartition en donut compact avec légende sur le c
   }
 });
 
+test('appli & site : jauge du matelas de sécurité dans la Synthèse, réglée depuis son panneau', async () => {
+  const { context, page, errors } = await openApp();
+  const net = async () => (await (await fetch(`${base}/api/patrimoine/alice/indicators`)).json()).safetyNet;
+  const original = (await (await fetch(`${base}/api/patrimoine/alice`)).json()).settings.profile;
+  const months = (v) => `${v.toLocaleString('en-GB', { maximumFractionDigits: 1 })} months`;
+  try {
+    await page.goto(`${base}/app`);
+    await page.waitForSelector('#main .sn-card .sn-bar');
+    const all = await net();
+    assert.equal(all.basis, 'all');
+    assert.equal(await page.locator('.sn-card .v').innerText(), months(all.coverageMonths));
+
+    // Panneau : montant fixe, puis retour à toutes les dépenses. La carte suit.
+    await page.click('.sn-card');
+    await page.waitForSelector('.sheet.open');
+    await page.click('.sheet [data-sn-basis="manual"]');
+    await page.fill('.sheet #prof-monthlyEssentialOverride', '4000');
+    await page.locator('.sheet #prof-monthlyEssentialOverride').blur();
+    const fixed = months(Math.round((all.value / 4000) * 10) / 10);
+    await page.waitForFunction((t) => document.querySelector('.sheet .td-big .v')?.textContent === t && document.querySelector('#main .sn-card .v')?.textContent === t, fixed);
+    assert.equal((await net()).monthlyEssential, 4000);
+    // Chiffre retouché puis toucher direct sur un autre choix : le premier toucher compte.
+    await page.focus('.sheet #prof-monthlyEssentialOverride');
+    await page.keyboard.type('5');
+    await page.waitForTimeout(700);
+    await page.locator('.sheet [data-sn-basis="all"]').click({ delay: 60 });
+    await page.waitForFunction((t) => document.querySelector('.sheet .td-big .v')?.textContent === t, months(all.coverageMonths));
+    await page.click('.sheet [data-sn-average="3"]');
+    await page.waitForFunction(async () => (await (await fetch('/api/patrimoine/alice')).json()).settings.profile.safetyNetAverage === 3);
+
+    // Ordinateur : même jauge, qui ouvre ses réglages ; un montant saisi devient la base du calcul.
+    await page.setViewportSize({ width: 1280, height: 850 });
+    await page.goto(`${base}/patrimoine`);
+    await page.locator('#kpis .sn-card').click();
+    await page.waitForSelector('#profile-safety', { state: 'visible' });
+    await page.fill('#profile-form [name="monthlyEssentialOverride"]', '5000');
+    assert.equal(await page.locator('#profile-form [name="safetyNetBasis"]').inputValue(), 'manual');
+    await page.click('#profile-form [type="submit"]');
+    await page.click('[data-group="synthese"]');
+    await page.waitForFunction((t) => document.querySelector('#kpis .sn-card .v')?.textContent === t, months(Math.round((all.value / 5000) * 10) / 10));
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+    const now = await (await fetch(`${base}/api/patrimoine/alice`)).json();
+    await fetch(`${base}/api/patrimoine/alice/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value: { ...now.settings, profile: original }, rev: now.revisions.settings }) });
+  }
+});
+
 test('appli : Budget › Synthèse, Perf en boutons de période, synchro bancaire depuis Réglages', async () => {
   const { context, page, errors } = await openApp();
   // Banque fictive : aucune connexion réelle, la synchro demandée est enregistrée ici.

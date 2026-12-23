@@ -19,7 +19,7 @@ Wealth Lens gives you a unified view of your net worth across brokerage accounts
 ## Feature Showcase
 
 ### 1. Net Worth Overview & Expected Curve
-Track your total net worth over time **against your theoretical expected curve** (return weighted by your target allocation, plus planned contributions): gap in euros and %, year-by-year review, and projection to your goal. The overview also shows live intraday performance (the **Today** chip & breakdown drawer), your effective market exposure (including daily leveraged ETFs), one-click crash stress tests (`-10%` to `-50%`), and allocation drift alerts.
+Track your total net worth over time **against your theoretical expected curve** (return weighted by your target allocation, plus planned contributions): gap in euros and %, year-by-year review, and projection to your goal. The overview also shows live intraday performance (the **Today** chip & breakdown drawer), your **safety net** (a gauge of how many months of spending your savings cover, from your budget average), your effective market exposure (including daily leveraged ETFs), one-click crash stress tests (`-10%` to `-50%`), and allocation drift alerts.
 
 <table>
   <tr>
