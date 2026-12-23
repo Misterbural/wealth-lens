@@ -64,7 +64,8 @@ test('fichiers statiques : ETag et réponse 304 si la copie du navigateur est à
     const first = await request(port, { path: '/patrimoine.js', headers: { Host } });
     assert.equal(first.status, 200);
     assert.ok(first.body.length > 0);
-    assert.equal(first.headers['cache-control'], 'no-cache');
+    // « private » : sans lui, Cloudflare remplace no-cache par 4 h de cache dans le navigateur.
+    assert.equal(first.headers['cache-control'], 'private, no-cache');
     const etag = first.headers.etag;
     assert.match(etag, /^"[0-9a-z]+-[0-9a-z]+"$/);
     const again = await request(port, { path: '/patrimoine.js', headers: { Host, 'If-None-Match': etag } });
