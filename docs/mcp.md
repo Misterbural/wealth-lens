@@ -148,7 +148,7 @@ Every tool takes an optional `personne` argument (the profile ID; defaults to th
 - `get_budget_merchants` — Transactions grouped by normalized merchant (count, total, current categories, rule coverage, raw label samples) to audit history and prepare rules
 - `get_budget_categories` — Budget categories (tree, leaf flag, color) and existing automatic rules
 - `get_budget_subscriptions` — Detected or confirmed subscriptions, normalized monthly cost, 30-day agenda, estimated next payday with the bills still due before it, price changes (rises and drops)
-- `get_budget_envelopes` — Progress of each budget envelope over the cycle or year
+- `get_budget_envelopes` — Progress of each budget envelope over the cycle or year (year view: monthly limit × months covered)
 
 **Calculations & simulations** (nothing is saved; what-if parameters are accepted)
 

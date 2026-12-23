@@ -139,6 +139,8 @@ export const labelMovementType = (tp) => movementTypeLabel(tp, currentLang);
 export const labelMovementHelp = (tp, frHelp) => movementTypeHelp(tp, currentLang, frHelp);
 export const labelAccountKind = (k) => accountKindLabel(k, currentLang);
 export const labelBudgetCategory = (cat) => budgetCategoryLabel(cat, currentLang);
+/** Appareil d'une session (le serveur écrit « Chrome on Windows »). */
+export const labelDevice = (d) => tr(d, String(d || '').replace(' on ', ' sur ').replace('Unknown device', 'Appareil inconnu'));
 export const labelSector = (s) => sectorLabel(s, currentLang);
 export const labelCountry = (c) => countryLabel(c, currentLang);
 export const labelCrisis = (name) => crisisLabel(name, currentLang);

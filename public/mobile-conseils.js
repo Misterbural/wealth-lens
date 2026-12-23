@@ -1,7 +1,7 @@
 // Page Conseils de l'appli mobile (cloche, lien « Conseils » de la Synthèse) : alertes,
 // tâches, ce que disent les chiffres, règles notées et historique des alertes.
 import { adviceFor } from '/patrimoine-model.js';
-import { activeTodos, hasTaxReminder, isUpcoming, taxPrompt, taxReminderTodo, toggleTodo } from '/patrimoine-todos.js';
+import { activeTodos, byDue, hasTaxReminder, isMovable, isUpcoming, moveTodo, taxPrompt, taxReminderTodo, toggleTodo } from '/patrimoine-todos.js';
 import {
   $, adaptAlertText, api, base, confirmTap, dateTime, esc, euro, hooks, locale, maskText, num, openSheet, plural, pref, save, seg, setPref, state, today, toast, TODAY, tr,
 } from '/mobile-core.js';
@@ -18,7 +18,7 @@ export function render() {
   const advice = adviceFor({ ...d, today: TODAY }).filter((a) => !live.some((l) => norm(l.title) === norm(a.title)));
   const past = state.alerts.filter((a) => !live.some((l) => l.id === a.id) && !a.key.startsWith('rule:'));
   const todos = d.todos;
-  const shown = todos.map((t, i) => [t, i]).filter(([t]) => local.filter === 'all' || (local.filter === 'done' ? t.done : !t.done));
+  const shown = todos.map((t, i) => [t, i]).filter(([t]) => local.filter === 'all' || (local.filter === 'done' ? t.done : !t.done)).sort(([a], [b]) => byDue(a, b));
   const now = today();
   const open = activeTodos(todos, now);
   const later = todos.filter((t) => isUpcoming(t, now)).length;
@@ -69,7 +69,7 @@ function todoSheet() {
     ${t.kind === 'tax-ifu' && !t.done ? `<button type="button" class="btn block" data-todo-prompt>${esc(tr('Copy the AI prompt', 'Copier la consigne pour l’IA'))}</button>
       <p class="note">${esc(tr('Paste it into your AI assistant with every IFU attached. The app computes no tax.', 'À coller dans votre assistant IA avec tous les IFU en pièces jointes. L’app ne calcule aucun impôt.'))}</p>` : ''}
     ${isNew ? `<button type="button" class="btn block primary" data-todo-save>${esc(tr('Add task', 'Ajouter la tâche'))}</button>` : `
-      <div class="btn-row"><button type="button" class="btn" data-todo-move="-1">${esc(tr('Move up', 'Monter'))}</button><button type="button" class="btn" data-todo-move="1">${esc(tr('Move down', 'Descendre'))}</button></div>
+      ${isMovable(t) ? `<div class="btn-row"><button type="button" class="btn" data-todo-move="-1">${esc(tr('Move up', 'Monter'))}</button><button type="button" class="btn" data-todo-move="1">${esc(tr('Move down', 'Descendre'))}</button></div>` : ''}
       <button type="button" class="btn block primary" data-todo-save>${esc(tr('Save', 'Enregistrer'))}</button>
       <button type="button" class="btn block ghost" data-todo-del>${esc(tr('Delete task', 'Supprimer la tâche'))}</button>`}`;
 }
@@ -150,11 +150,8 @@ document.addEventListener('click', (e) => {
   }
   if (el.hasAttribute('data-todo-save')) return saveTodo();
   if (el.dataset.todoMove) {
-    const list = state.data.todos;
-    const i = local.todo;
-    const j = i + Number(el.dataset.todoMove);
-    if (j < 0 || j >= list.length) return;
-    [list[i], list[j]] = [list[j], list[i]];
+    const j = moveTodo(state.data.todos, local.todo, Number(el.dataset.todoMove));
+    if (j === local.todo) return;
     local.todo = j;
     save('todos', 300);
     return toast(Number(el.dataset.todoMove) < 0 ? 'Tâche montée' : 'Tâche descendue');

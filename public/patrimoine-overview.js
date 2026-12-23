@@ -100,7 +100,9 @@ function renderWidgetCard() {
 
 function todayLabel(m) {
   if (m.lines?.some((l) => !l.crypto && l.date === isoDay())) return t('today');
-  return m.lines?.some((l) => !l.crypto) ? t('lastSession') : t('last24h');
+  if (!m.lines?.some((l) => !l.crypto)) return t('last24h');
+  // Bourse fermée : les cryptos, cotées en continu, bougent encore sur 24 heures glissantes.
+  return m.lines.some((l) => l.crypto) ? tr('Last session + 24h crypto', 'Dernière séance + cryptos 24 h') : t('lastSession');
 }
 
 function renderTodayChip() {
@@ -195,7 +197,7 @@ function renderKpis() {
   if (pend.total > 0) chips.push(`<button type="button" class="chip chip-pending" data-pending-open title="${esc(tr('Unsettled sale proceeds included in total net worth', 'Produit d’une vente pas encore versé, compté dans le total'))}">${esc(tr('incl.', 'dont'))} ${esc(euro(pend.total))} ${esc(t('pendingSettlementChip'))}</button>`);
   $('#hero-chips').innerHTML = chips.join('');
   const kpis = [
-    [t('gapToCurve'), st ? signedEuro(st.gap) : '—', st ? `${signedPct(st.gapPct)} · ${fmtMonth(st.lastMonth)}` : t('fillProjection'), st ? (st.gap >= 0 ? 'pos' : 'neg') : ''],
+    [t('gapToCurve'), st ? signedEuro(st.gap) : '—', st ? `${signedPct(st.gapPct)} ${tr('vs the expected curve', 'de la courbe')} · ${fmtMonth(st.lastMonth)}` : t('fillProjection'), st ? (st.gap >= 0 ? 'pos' : 'neg') : ''],
     [`${t('subProjection')} · ${goalLbl}`, st?.goalProjection ? compact(st.goalProjection) : '—', st ? `${t('expectedCurveLabel')}: ${compact(st.goalTheoretical)}` : ''],
   ];
   $('#kpis').innerHTML = kpis

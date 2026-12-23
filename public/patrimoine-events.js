@@ -5,7 +5,7 @@ import { askConfirm, confirmDelete } from '/confirm-dialog.js';
 import { goalAllocationAdvice } from '/patrimoine-goals.js';
 import { locale, setLang, t, tr } from '/i18n-client.js';
 import { $, $$, TODAY, api, esc, euro, isoDay, masked, numOrNull, save, setSaveState, state } from '/patrimoine-core.js';
-import { hasTaxReminder, taxPrompt, taxReminderTodo, toggleTodo } from '/patrimoine-todos.js';
+import { hasTaxReminder, moveTodo, taxPrompt, taxReminderTodo, toggleTodo } from '/patrimoine-todos.js';
 import { renderEvolution } from '/patrimoine-charts.js';
 import {
   openTodayDrawer, renderExposure, renderHistory, renderKpis, renderPersonSwitch, renderProfilesCard, renderWidgetCard, setExposureDrop, widgetPairingUrl,
@@ -415,10 +415,8 @@ export function bindEvents() {
     }
     if (el.dataset.todoMove) {
       const [i, dir] = el.dataset.todoMove.split('|').map(Number);
-      const list = state.data.todos;
-      const j = i + dir;
-      if (j < 0 || j >= list.length) return;
-      [list[i], list[j]] = [list[j], list[i]];
+      const j = moveTodo(state.data.todos, i, dir);
+      if (j === i) return;
       save('todos', 300);
       renderTodos();
       return $(`[data-todo-move="${j}|${dir}"]`)?.focus();

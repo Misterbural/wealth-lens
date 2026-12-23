@@ -40,8 +40,27 @@ export function nextOccurrence(due, today) {
 /** Tâche annuelle encore loin de son échéance : listée, mais pas comptée « à faire ». */
 export const isUpcoming = (t, today, lead = YEARLY_LEAD_DAYS) => !t.done && isYearly(t) && day(t.due) > addDays(today, lead);
 
-/** Tâches à faire maintenant : ouvertes, hors tâches annuelles encore lointaines. */
-export const activeTodos = (todos, today) => (todos || []).filter((t) => !t.done && String(t.text || '').trim() && !isUpcoming(t, today));
+/** Ordre d'affichage : à faire d'abord, par échéance, puis sans date dans l'ordre choisi à la main ; faites à la fin. */
+export const byDue = (a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (day(a.due) || '9999').localeCompare(day(b.due) || '9999');
+
+/** Tâches à faire maintenant : ouvertes, hors tâches annuelles encore lointaines, la plus proche échéance d'abord. */
+export const activeTodos = (todos, today) => (todos || []).filter((t) => !t.done && String(t.text || '').trim() && !isUpcoming(t, today)).sort(byDue);
+
+/** Une tâche datée est rangée par échéance : seules les tâches sans date se déplacent à la main. */
+export const isMovable = (t) => !t.done && !day(t.due);
+
+/**
+ * Échange la tâche sans date i avec la précédente (dir −1) ou la suivante (dir +1) de même nature
+ * (modifie la liste). Renvoie son nouvel index, ou i si elle ne peut pas bouger.
+ */
+export function moveTodo(todos, i, dir) {
+  if (!todos[i] || !isMovable(todos[i])) return i;
+  let j = i + dir;
+  while (todos[j] && !isMovable(todos[j])) j += dir;
+  if (!todos[j]) return i;
+  [todos[i], todos[j]] = [todos[j], todos[i]];
+  return j;
+}
 
 /**
  * Coche la tâche i (modifie la liste). Une tâche annuelle garde son occurrence faite

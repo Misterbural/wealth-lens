@@ -136,6 +136,8 @@ function median(sorted) {
 /** Ouvre le moteur métier Budget au-dessus de store + budgetStore. */
 export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } = {}) {
   const { db, tx } = budgetStore;
+  // Langue de l'instance pour les libellés de période (« déc. 2026 »), anglais tant qu'aucune n'est choisie.
+  const labelLang = () => store.language?.() || undefined;
   const readSettings = (person) => (typeof store.readSettings === 'function' ? store.readSettings(person) : store.read(person).settings);
   const readPositions = (person) => (typeof store.readPositions === 'function' ? store.readPositions(person) : store.read(person).positions || []);
 
@@ -896,7 +898,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
     const cycleStartDay = settings?.budget?.cycleStartDay || 1;
     const salaryCarryoverDay = carryoverDayOf(settings);
     const effFlowMode = flowMode === 'gross' ? 'gross' : 'net';
-    const range = cycleRange(anchor || today, cycleStartDay, mode === 'year' ? 'year' : 'cycle', today);
+    const range = cycleRange(anchor || today, cycleStartDay, mode === 'year' ? 'year' : 'cycle', today, labelLang());
     const categories = budgetStore.listCategories(person);
     const catById = new Map(categories.map((c) => [c.id, c]));
     const accounts = budgetStore.listAllAccounts(person);
@@ -981,7 +983,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
     const categories = budgetStore.listCategories(person);
     const catById = new Map(categories.map((c) => [c.id, c]));
     const accounts = budgetStore.listAllAccounts(person);
-    const curRange = cycleRange(today, cycleStartDay, 'cycle', today);
+    const curRange = cycleRange(today, cycleStartDay, 'cycle', today, labelLang());
     const last12 = completedCycleRanges(today, cycleStartDay, 12);
     const earliest = last12.at(-1)?.from || curRange.from;
 
@@ -1140,7 +1142,7 @@ export function openBudgetEngine(store, budgetStore, { kb = loadMerchantKB() } =
             : `Nouveau prélèvement récurrent : ${r.label} (${money(r.amount)}/${per[1]})`,
           text: en
             ? `${r.occurrences} payments since ${dmy(first)}.${toConfirm ? ' Confirm or ignore it in Budget > Subscriptions.' : ''}`
-            : `${r.occurrences} prélèvements depuis le ${dmy(first)}.${toConfirm ? ' À confirmer ou ignorer dans Budget > Abos.' : ''}`,
+            : `${r.occurrences} prélèvement${r.occurrences > 1 ? 's' : ''} depuis le ${dmy(first)}.${toConfirm ? ' À confirmer ou ignorer dans Budget > Abos.' : ''}`,
         });
       }
     }

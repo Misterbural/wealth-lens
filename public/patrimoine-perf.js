@@ -2,7 +2,7 @@
 // « Fiscalité » (impôt estimé en cas de vente, enveloppe par enveloppe) de la
 // page /patrimoine. Les calculs sont dans src/patrimoine-ledger.js.
 import {
-  ACCOUNT_KINDS, accountList, benchAu, benchDans, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, CRYPTO_BENCHMARK, isBondKey, isCryptoKey, orderGroups, isScpiKey, isEquityKey, buyPriceAt, priceChanges, costBasis, FEE_KINDS, FEE_PERIODS, frDate, groupKeys, ledger, perfMovements, priceIndex, ledgerFor, marketPrice, MOVEMENT_TYPES, PERIODS, performance, positionKey, saleTaxes, saleTaxSummary, startingMovements,
+  ACCOUNT_KINDS, accountList, benchAu, benchDans, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, CRYPTO_BENCHMARK, isBondKey, isCryptoKey, orderGroups, isScpiKey, isEquityKey, buyPriceAt, priceChanges, costBasis, FEE_KINDS, FEE_PERIODS, frDate, groupKeys, ledger, perfMovements, priceIndex, ledgerFor, marketPrice, MOVEMENT_TYPES, PERIODS, performance, positionKey, saleTaxes, saleTaxSummary, sessionPerformance, startingMovements,
 } from '/patrimoine-ledger.js';
 import { ASSET_CLASSES, isValueClass, isLongTerm, parisDate, positionValue, totals } from '/patrimoine-model.js';
 import { envelopeLogo, INSTITUTION_LIST, logoHtml } from '/brand-logos.js';
@@ -695,9 +695,9 @@ export function setupPerf(ctx) {
       <tbody>${shown
         .map(([m, i]) => {
           const gross = num(m.amount) ?? (num(m.quantity) !== null && num(m.price) !== null ? m.quantity * m.price : null);
-          return `<tr><td>${frDate(m.date)}</td><td>${esc(labelMovementType(m.type))}</td><td>${esc(m.envelope || '')}</td><td>${esc(m.label || '—')}</td>
-          <td class="num">${m.quantity ?? ''}</td><td class="num">${m.type === 'reprise' && m.quantity ? `<input type="number" class="money pru-input" step="any" min="0" data-mv-pru="${i}" value="${m.price ?? ''}" aria-label="${esc(tr(`Average cost of ${m.label}`, `PRU de ${m.label}`))}" title="${esc(tr('Average cost per unit shown by your broker', 'PRU (prix de revient unitaire) affiché par votre courtier'))}">` : m.price !== null && m.price !== undefined ? euro(m.price, 2) : ''}</td><td class="num">${gross !== null ? euro(gross, 2) : ''}</td>
-          <td class="num">${m.fees ? euro(m.fees, 2) : ''}</td><td class="small muted">${esc(m.note || '')}</td>
+          return `<tr><td>${frDate(m.date)}</td><td>${esc(labelMovementType(m.type))}</td><td>${esc(m.envelope || '')}</td><td class="mv-label">${esc(m.label || '—')}</td>
+          <td class="num">${num(m.quantity) === null ? '' : esc(Number(m.quantity).toLocaleString(locale(), { maximumFractionDigits: 8 }))}</td><td class="num">${m.type === 'reprise' && m.quantity ? `<input type="number" class="money pru-input" step="any" min="0" data-mv-pru="${i}" value="${m.price ?? ''}" aria-label="${esc(tr(`Average cost of ${m.label}`, `PRU de ${m.label}`))}" title="${esc(tr('Average cost per unit shown by your broker', 'PRU (prix de revient unitaire) affiché par votre courtier'))}">` : m.price !== null && m.price !== undefined ? euro(m.price, 2) : ''}</td><td class="num">${gross !== null ? euro(gross, 2) : ''}</td>
+          <td class="num">${m.fees ? euro(m.fees, 2) : ''}</td><td class="small muted mv-note">${esc(maskText(m.note || ''))}</td>
           <td><button type="button" class="icon-btn" data-del-mv="${i}" aria-label="${esc(tr('Delete this transaction', 'Supprimer ce mouvement'))}">✕</button></td></tr>`;
         })
         .join('') || `<tr><td colspan="10" class="muted">${tr('No transactions.', 'Aucun mouvement.')}</td></tr>`}</tbody>`;
@@ -948,21 +948,29 @@ export function setupPerf(ctx) {
         if (!g || !(g.cost > 0)) return null;
         return { pct: (g.gain / g.cost) * 100, gain: g.gain };
       }
+      return this.periodReturn([p], period);
+    },
+    /** Same { pct, gain } for a group of positions over a period; positions without a known return are left out. */
+    periodReturn(list, period) {
       if (!local.prices?.length) return null;
-      const key = positionKey(p);
       const todayIso = parisDate();
       const shiftDays = (d) => {
         const dt = new Date(`${todayIso}T12:00:00Z`);
         dt.setUTCDate(dt.getUTCDate() - d);
         return dt.toISOString().slice(0, 10);
       };
-      const fromMap = { '1d': shiftDays(1), '1w': shiftDays(7), '1m': shiftDays(30), ytd: `${todayIso.slice(0, 4)}-01-01`, '1y': shiftDays(365), '3y': shiftDays(1095) };
-      const from = fromMap[period];
-      if (!from) return null;
+      const from = { '1w': shiftDays(7), '1m': shiftDays(30), ytd: `${todayIso.slice(0, 4)}-01-01`, '1y': shiftDays(365), '3y': shiftDays(1095) }[period];
+      if (!from && period !== '1d') return null;
+      const of = (keys) => {
+        const args = { keys, positions: data().positions, movements: perfMs(), prices: local.index, cache: local.cache, asOf: todayIso };
+        const res = period === '1d' ? sessionPerformance({ ...args, day: state.today }) : performance({ ...args, from });
+        return res && Number.isFinite(res.twr) ? { pct: res.twr, gain: res.gain } : null;
+      };
       try {
-        const res = performance({ keys: [key], positions: data().positions, movements: perfMs(), prices: local.index, cache: local.cache, from, asOf: todayIso });
-        if (!res || !Number.isFinite(res.twr)) return null;
-        return { pct: res.twr, gain: res.gain };
+        const keys = [...new Set(list.map(positionKey))];
+        if (keys.length === 1) return of(keys);
+        const known = keys.filter((k) => of([k]));
+        return known.length ? of(known) : null;
       } catch {
         return null;
       }

@@ -60,7 +60,7 @@ function renderProjectionNumbers() {
       .map(
         (r) => `<tr><td>${esc(r.label)}</td><td class="num">${euro(r.start)}</td><td class="num">${euro(r.end)} <span class="tag">${monthLabel(r.endMonth)}</span></td>
         <td class="num">${signedEuro(r.progress)}</td><td class="num">${signedEuro(r.expected)}</td>
-        <td class="num ${r.gap >= 0 ? 'pos' : 'neg'}">${signedEuro(r.gap)} <span class="tag">${signedPct(r.gapPct)}</span></td>
+        <td class="num ${r.gap >= 0 ? 'pos' : 'neg'}">${signedEuro(r.gap)} <span class="tag" title="${esc(tr('Gap as a share of the starting net worth', 'Écart rapporté au patrimoine de début'))}">${signedPct(r.gapPct)} ${esc(tr('of start', 'du début'))}</span></td>
         <td><span class="status ${r.gap >= 0 ? 'ok' : 'ko'}">${esc(r.verdict)}</span></td></tr>`,
       )
       .join('') || `<tr><td colspan="7" class="muted">${esc(tr('At least one year-end snapshot after the curve start is needed.', 'Il faut au moins un relevé de fin d’année après le départ de la courbe.'))}</td></tr>`
