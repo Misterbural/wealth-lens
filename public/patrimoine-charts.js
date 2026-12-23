@@ -1,6 +1,6 @@
 /* global Chart */
 // Wealth Lens desktop UI — Chart helpers, net-worth evolution chart (hover readout, zoom) and asset-class donut.
-import { monthIndex, positionValue, realSeries, rebasedCurve, repartitionLabel, status, thinSeries, totals } from '/patrimoine-model.js';
+import { monthEnd, monthIndex, positionValue, realSeries, rebasedCurve, repartitionLabel, status, thinSeries, totals } from '/patrimoine-model.js';
 import { labelRepartition, locale, tr } from '/i18n-client.js';
 import { $, compact, css, curve, esc, euro, fmtMonth, goalMonth, isoDay, pct, signedEuro, signedPct, state } from '/patrimoine-core.js';
 
@@ -22,7 +22,7 @@ const tooltipEuro = { callbacks: { label: (ctx) => `${ctx.dataset.label} : ${eur
 // Axe du temps linéaire (millisecondes) : points datés et relevés mensuels sur la même échelle.
 const DAY = 86400000;
 const ts = (date) => Date.parse(`${date}T00:00:00Z`);
-const monthTs = (m) => ts(`${m}-01`) + 27 * DAY; // fin de mois approximative, comme un relevé
+const monthTs = (m) => ts(monthEnd(m)); // fin du mois, comme les relevés et l'appli mobile
 const dateLabel = (t, withDay = false) => new Date(t).toLocaleDateString(locale(), withDay ? { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' } : { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 // Valeur d'une courbe (points triés par x) à la date x, par interpolation linéaire ; null hors de la courbe.

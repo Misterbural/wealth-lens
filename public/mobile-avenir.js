@@ -200,7 +200,7 @@ function projectionHtml() {
     ${shownYears.map((r) => `<div class="card yr">
       <div class="t"><b>${esc(r.label)}</b><span class="vchip ${r.gap >= 0 ? 'ok' : 'bad'}">${esc(r.verdict)}</span></div>
       <div class="nums"><div>${esc(tr('Progress', 'Progression'))}<b>${signedEuro(r.progress)}</b></div><div>${esc(tr('Expected', 'Attendue'))}<b>${signedEuro(r.expected)}</b></div><div>${esc(tr('Gap', 'Écart'))}<b class="${cls(r.gap)}">${signedEuro(r.gap)}</b></div></div>
-      <div class="gl muted"><span>${compact(r.start)} → ${compact(r.end)} (${monthName(r.endMonth)})</span><span class="${cls(r.gapPct)}">${signedPct(r.gapPct)}</span></div>
+      <div class="gl muted"><span>${compact(r.start)} → ${compact(r.end)} (${monthName(r.endMonth)})</span><span class="${cls(r.gapPct)}">${signedPct(r.gapPct)} ${esc(tr('of start', 'du début'))}</span></div>
     </div>`).join('') || `<div class="card empty">${esc(tr('At least one year-end snapshot after the curve start is required.', 'Il faut au moins un relevé de fin d’année après le départ de la courbe.'))}</div>`}
     ${review.length > shownYears.length ? `<button type="button" class="more" data-av-years>${esc(tr(`Show all ${review.length} years`, `Afficher les ${review.length} années`))}</button>` : ''}
     ${!(d.goals || []).length ? `<button type="button" class="card av-goal-bridge" data-av-go-goals><span><b>${esc(tr('A dated project to fund?', 'Un projet daté à financer ?'))}</b><small>${esc(tr('Create a goal in Goals', 'Créez un objectif dans Objectifs'))}</small></span><span class="chev" aria-hidden="true">›</span></button>` : ''}`;

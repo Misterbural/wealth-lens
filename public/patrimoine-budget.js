@@ -646,7 +646,7 @@ export function initBudget(ctx) {
             ${transactionLogoHtml(t, { recurring: isRec, fallback: catLogo(t.categoryId, { recurring: isRec }) })}
             <div class="b-with-logo-txt">
               <div class="b-merchant">${esc(t.merchantLabel || t.counterparty || t.description || '—')}${badges ? ` ${badges}` : ''}</div>
-              ${subTxt ? `<div class="muted small">${esc(subTxt)}</div>` : ''}
+              ${subTxt ? `<div class="muted small b-sub">${esc(subTxt)}</div>` : ''}
             </div>
           </div>
         </td>
@@ -833,10 +833,15 @@ export function initBudget(ctx) {
     };
 
 
+    // Aucun revenu récurrent suivi : un « net » négatif et « 0 € » de revenus induiraient en erreur,
+    // seules les échéances à payer sont montrées (comme sur mobile).
+    const billsCount = tr(`${r.upcoming.length} bill${r.upcoming.length > 1 ? 's' : ''}`, `${r.upcoming.length} échéance${r.upcoming.length > 1 ? 's' : ''}`);
     return `<div class="kgrid budget-kgrid">
         <div class="k"><div class="l">${esc(tr('Monthly bills', 'Charges mensuelles'))}</div><div class="v">${esc(ctx.euro(r.monthlyExpense, 2))}</div><div class="s">${confirmed.filter((x) => x.direction === 'expense' && x.runtimeStatus !== 'stale').length} ${esc(tr('active', 'actives'))}</div></div>
-        <div class="k"><div class="l">${esc(tr('Recurring income', 'Revenus récurrents'))}</div><div class="v pos">${esc(ctx.euro(r.monthlyIncome, 2))}</div><div class="s">${esc(tr('Monthly equivalent', 'Équivalent mensuel'))}</div></div>
-        <div class="k"><div class="l">${esc(tr('Next 30 days net', 'Net 30 prochains jours'))}</div><div class="v ${r.next30Net >= 0 ? 'pos' : ''}">${esc(ctx.signedEuro(r.next30Net))}</div><div class="s">${esc(tr(`${r.upcoming.length} bill${r.upcoming.length > 1 ? 's' : ''}`, `${r.upcoming.length} échéance${r.upcoming.length > 1 ? 's' : ''}`))}</div></div>
+        ${r.monthlyIncome > 0
+          ? `<div class="k"><div class="l">${esc(tr('Recurring income', 'Revenus récurrents'))}</div><div class="v pos">${esc(ctx.euro(r.monthlyIncome, 2))}</div><div class="s">${esc(tr('Monthly equivalent', 'Équivalent mensuel'))}</div></div>
+        <div class="k"><div class="l">${esc(tr('Next 30 days net', 'Net 30 prochains jours'))}</div><div class="v ${r.next30Net >= 0 ? 'pos' : ''}">${esc(ctx.signedEuro(r.next30Net))}</div><div class="s">${esc(billsCount)}</div></div>`
+          : `<div class="k" data-b-upcoming30><div class="l">${esc(tr('Upcoming (30 days)', 'À venir (30 jours)'))}</div><div class="v">${esc(ctx.euro(r.next30Net ? -r.next30Net : 0, 2))}</div><div class="s">${esc(billsCount)}</div></div>`}
         ${r.untilSalary ? `<div class="k" data-b-until-salary><div class="l">${esc(tr('Left to pay before payday', 'Reste à payer avant le salaire'))}</div><div class="v">${esc(ctx.euro(r.untilSalary.expense, 2))}</div><div class="s">${esc(tr(`${r.untilSalary.count} bill${r.untilSalary.count > 1 ? 's' : ''} · ${r.untilSalary.source === 'recurring' ? 'payday' : 'expected payday'} ${formatShortDate(r.untilSalary.date, now)}`, `${r.untilSalary.count} échéance${r.untilSalary.count > 1 ? 's' : ''} · ${r.untilSalary.source === 'recurring' ? 'salaire le' : 'salaire attendu le'} ${formatShortDate(r.untilSalary.date, now)}`))}</div></div>` : ''}
         <div class="k"><div class="l">${esc(tr('Suggestions', 'Suggestions'))}</div><div class="v">${suggested.length}</div><div class="s">${esc(tr('To confirm or ignore', 'À confirmer ou ignorer'))}</div></div>
       </div>
@@ -994,7 +999,7 @@ export function initBudget(ctx) {
       </div>
       <div class="b-env-track"><span class="b-env-fill st-${esc(e.state)}" style="width:${w}%"></span>${marker}</div>
       <div class="b-env-foot small muted">
-        <span>${e.remaining >= 0 ? `${esc(tr('Remaining', 'Reste'))} ${esc(ctx.euro(e.remaining, 0))}` : `<span class="neg">${esc(tr('Over by', 'Dépassée de'))} ${esc(ctx.euro(-e.remaining, 0))}</span>`}</span>
+        <span>${e.months > 1 ? `${esc(tr(`${e.months} months × ${ctx.euro(e.monthlyLimit, 0)}`, `${e.months} mois × ${ctx.euro(e.monthlyLimit, 0)}`))} · ` : ''}${e.remaining >= 0 ? `${esc(tr('Remaining', 'Reste'))} ${esc(ctx.euro(e.remaining, 0))}` : `<span class="neg">${esc(tr('Over by', 'Dépassée de'))} ${esc(ctx.euro(-e.remaining, 0))}</span>`}</span>
         ${withActions ? `<button type="button" class="link-btn neg" data-b-delenv="${e.categoryId}">${esc(tr('Remove', 'Retirer'))}</button>` : ''}
       </div>
     </div>`;

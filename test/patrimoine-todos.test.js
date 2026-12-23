@@ -6,7 +6,7 @@ import { evaluateAlerts } from '../src/patrimoine-alerts.js';
 import { adviceFor } from '../src/patrimoine-model.js';
 import { openStore } from '../src/patrimoine-store.js';
 import {
-  activeTodos, addYears, completeTodo, dueReminders, hasTaxReminder, isUpcoming, nextOccurrence, reopenTodo, taxPrompt, taxReminderDue, taxReminderTodo, toggleTodo,
+  activeTodos, addYears, completeTodo, dueReminders, hasTaxReminder, isUpcoming, moveTodo, nextOccurrence, reopenTodo, taxPrompt, taxReminderDue, taxReminderTodo, toggleTodo,
 } from '../src/patrimoine-todos.js';
 
 const yearly = (text, due, extra = {}) => ({ text, amount: null, due, repeat: 'yearly', done: false, doneAt: null, createdAt: '2026-01-01T00:00:00.000Z', ...extra });
@@ -101,4 +101,16 @@ test('store keeps repeat and kind, and refuses a yearly task without a date', as
   const todos = store.read(id).todos;
   assert.deepEqual(todos.map((t) => [t.repeat, t.kind]), [['yearly', 'tax-ifu'], ['yearly', null], [null, null]]);
   assert.throws(() => store.write(id, 'todos', [{ text: 'Sans date', repeat: 'yearly' }]), /yearly task needs a due date/);
+});
+
+test('tâches ouvertes par échéance ; seules les tâches sans date se déplacent', () => {
+  const t = (text, due = null, done = false) => ({ text, due, done });
+  const todos = [t('B', '2034-09-01'), t('Libre 1'), t('Faite', '2026-01-01', true), t('A', '2027-04-15'), t('Libre 2')];
+  assert.deepEqual(activeTodos(todos, '2026-12-22').map((x) => x.text), ['A', 'B', 'Libre 1', 'Libre 2']);
+  const advice = adviceFor({ positions: [], targets: [], history: [], settings: {}, todos });
+  assert.match(JSON.stringify(advice), /Prochaine : A/);
+  assert.equal(moveTodo(todos, 0, 1), 0); // datée : ne bouge pas
+  assert.equal(moveTodo(todos, 1, 1), 4); // saute les tâches datées et faites
+  assert.deepEqual(todos.map((x) => x.text), ['B', 'Libre 2', 'Faite', 'A', 'Libre 1']);
+  assert.equal(moveTodo(todos, 4, 1), 4);
 });

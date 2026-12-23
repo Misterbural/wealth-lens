@@ -20,6 +20,8 @@ const {
   normalizeEtfHoldingsUrl,
   openRebalances,
   prioritizeRebalanceSources,
+  quickDiff,
+  isSignificant,
   rebalanceDetail,
   rebalanceSlotKey,
   resolveRebalanceCadence,
@@ -28,6 +30,7 @@ const {
   serializeSnapshot,
   watchedIndices,
 } = await import('../src/rebalances.js');
+const { openAlerts } = await import('../src/patrimoine-alerts.js');
 const { openStore } = await import('../src/patrimoine-store.js');
 const { createAppServer } = await import('../src/server.js');
 const { runPeriodicJobs } = await import('../src/patrimoine-sync.js');
@@ -722,7 +725,7 @@ test('9 décembre : fichier source incomplet (dizaines de sorties hors revue) et
 });
 
 test('suivi : smart beta signalé sur changement significatif, indices larges sur entrée significative', async () => {
-  const { trackingMode, isSignificant } = await import('../src/rebalances.js');
+  const { trackingMode } = await import('../src/rebalances.js');
   assert.equal(trackingMode('MSCI World Momentum', null), 'changes');
   assert.equal(trackingMode('MSCI World', null), 'entries');
   assert.equal(trackingMode('S&P 500', null), 'entries');
@@ -763,4 +766,70 @@ test('10 décembre : des sociétés absentes d’un seul fichier puis revenues n
   } finally {
     store.close();
   }
+});
+
+test('alertes de rebalancement fausses ou sous le seuil : retirées une fois, les vraies restent ; date de la dernière vérification', async () => {
+  const store = await openStore(':memory:');
+  const alerts = openAlerts(store);
+  let names = ['NVIDIA', 'APPLE', 'MICROSOFT', 'NOVO NORDISK', 'ASML HOLDING'];
+  let small = [];
+  const fetchRawFn = async () => [...names.map((name) => ({ name, weight: 100 / names.length })), ...small].map((h) => ({ ...h, country: 'United States', sector: 'Information Technology' }));
+  try {
+    const reb = openRebalances(store, { fetchRawFn });
+    await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-10-01') });
+    names = ['NVIDIA', 'APPLE', 'MICROSOFT', 'ASML HOLDING', 'BROADCOM'];
+    await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-11-01') });
+    // Petite entrée réelle (0,2 %) : enregistrée, mais plus signalée sur un indice large.
+    small = [{ name: 'SMALL COMPANY', weight: 0.2 }];
+    const { results: [tiny] } = await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-11-05') });
+    assert.equal(tiny.status, 'recorded');
+    const add = store.db.prepare("INSERT INTO alerts (person, key, kind, level, title, opened_at) VALUES ('alice', ?, 'event', 'info', ?, '2026-11-01')");
+    add.run('index:rebalance:msci_world:2026-11-01', 'vraie');
+    add.run('index:rebalance:msci_world:2026-10-20', 'fausse');
+    add.run('index:rebalance:msci_world:2026-11-05', 'petite');
+    add.run('index:rebalance:msci_world:2026-09-15', 'avant les relevés');
+    add.run('index:rebalance:sans_releve:2026-10-20', 'inconnue');
+    add.run('day:2026-10-20', 'autre');
+    store.db.prepare("DELETE FROM meta WHERE key = 'rebalances:cleanup:alerts-v1'").run();
+    const again = openRebalances(store, { fetchRawFn });
+    assert.deepEqual(store.db.prepare('SELECT title FROM alerts ORDER BY id').all().map((r) => r.title), ['vraie', 'avant les relevés', 'inconnue', 'autre']);
+    // Vérification sans changement : la page montre sa date, pas celle du dernier relevé enregistré.
+    await again.checkAll({ onlyKey: 'msci_world', now: at('2026-11-20') });
+    assert.equal(again.listWatches().indices.find((w) => w.key === 'msci_world').latest.date, '2026-11-20');
+  } finally {
+    alerts.close?.();
+    store.close?.();
+  }
+});
+
+test('smart beta : un rebalancement exceptionnel hors calendrier est signalé, un fichier incomplet reste suspect', () => {
+  // Poids tous différents : une sortie et une entrée de même poids passeraient pour un changement de nom.
+  const rows = (prefix, n, weight, step) => Array.from({ length: n }, (_, i) => [`${prefix}${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))} HOLDING`, weight + i * step, 'United States', 'Industrials']);
+  const snap = (label, date, constituents) => ({ index: label.toLowerCase().replace(/ /g, '_'), label, date, source_label: 'Fichier', constituents });
+  const keep = rows('KEEP', 60, 0.012, 0);
+  const old = rows('OLD', 12, 0.02, 0.0001);
+  const fresh = rows('NEW', 12, 0.03, 0.0001);
+  const diff = (label, after) => quickDiff(snap(label, '2026-09-30', [...keep, ...old]), snap(label, '2026-10-01', after));
+
+  const adHoc = diff('MSCI World Momentum', [...keep, ...fresh]);
+  assert.equal(adHoc.suspect, false);
+  assert.equal(adHoc.kind, 'rebalancement');
+  assert.ok(isSignificant(adHoc, 'changes'), JSON.stringify(adHoc));
+  assert.equal(diff('MSCI World Momentum', keep).suspect, true); // sorties seules : fichier incomplet
+  assert.equal(diff('MSCI World', [...keep, ...fresh]).suspect, true); // indice large : inchangé
+});
+
+test('revue du Nasdaq : une société sortie dont l’ETF garde quelques titres est une sortie, pas une ligne conservée', async () => {
+  const row = (name, weight) => [name, weight, 'United States', 'Industrials'];
+  const base = [row('ALPHA', 45), row('BETA', 40), row('GAMMA', 14.72), row('TINY KEPT', 0.004)];
+  const before = { index: 'nasdaq_100', label: 'Nasdaq-100', date: '2026-12-18', source_label: 'ETF', constituents: [...base, row('OLD DOMINION FREIGHT LINE', 0.176), row('COREWEAVE', 0.1)] };
+  const after = { ...before, date: '2026-12-22', constituents: [...base, row('ANTHROPIC', 0.27), row('OLD DOMINION FREIGHT LINE', 0.0021), row('COREWEAVE', 0.0013)] };
+  const diff = quickDiff(before, after);
+  assert.deepEqual([diff.entries, diff.exits, diff.countBefore, diff.countAfter], [1, 2, 6, 5]);
+  const detail = await rebalanceDetail(before, after);
+  assert.deepEqual(detail.exits.map((r) => r.afterPct), [0, 0]);
+  assert.deepEqual([detail.entries.length, detail.kept, detail.before.count, detail.after.count], [1, 4, 6, 5]);
+  // Le reliquat vendu plus tard ne refait pas de sortie.
+  const later = quickDiff(after, { ...after, date: '2026-12-29', source_kind: 'etf', constituents: after.constituents.slice(0, 5) });
+  assert.equal(later.exits, 0);
 });

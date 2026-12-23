@@ -148,7 +148,7 @@ Chaque outil accepte un argument facultatif `personne` (identifiant du profil ; 
 - `get_budget_merchants` — Opérations regroupées par marchand normalisé (nombre, total, catégories, présence d’une règle, exemples de libellés bruts) pour auditer l’historique et préparer des règles
 - `get_budget_categories` — Catégories budgétaires (arbre, feuilles, couleurs) et règles automatiques existantes
 - `get_budget_subscriptions` — Abonnements détectés ou confirmés, coût mensuel normalisé, agenda à 30 jours, date estimée du prochain salaire avec ce qui reste à payer d’ici là, changements de prix (hausses et baisses)
-- `get_budget_envelopes` — Avancement de chaque enveloppe budgétaire sur le cycle ou l’année
+- `get_budget_envelopes` — Avancement de chaque enveloppe budgétaire sur le cycle ou l’année (vue Année : plafond mensuel × mois couverts)
 
 **Calculs & simulations** (rien n’est enregistré ; paramètres « et si » acceptés)
 
