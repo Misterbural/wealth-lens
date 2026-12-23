@@ -1,0 +1,54 @@
+name: Move release tags (one-off)
+
+# The history of main was rewritten: every commit has a new id. This job, started by hand once,
+# points each v* tag at the same commit in the new history. It changes nothing unless every tag
+# has an exact counterpart, and it can be deleted afterwards.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  move:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Move the tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --quiet --force origin '+refs/tags/*:refs/tags/*'
+          mapfile -t NEW < <(git rev-list --reverse --first-parent origin/main)
+          identity() { git show -s --format='%an|%ad|%cd|%s' "$1"; }
+          refs=()
+          for tag in $(git tag --list 'v*'); do
+            old=$(git rev-parse "$tag^{commit}")
+            if git merge-base --is-ancestor "$old" origin/main; then
+              echo "$tag: already on main"
+              continue
+            fi
+            # Same position in the history, same author, dates and title, and only test files differ.
+            new="${NEW[$(( $(git rev-list --count --first-parent "$old") - 1 ))]}"
+            if [ "$(identity "$old")" != "$(identity "$new")" ]; then
+              echo "::error::$tag: no matching commit on main, nothing was moved."
+              exit 1
+            fi
+            if [ -n "$(git diff --name-only "$old" "$new" -- . ':!test')" ]; then
+              echo "::error::$tag: files outside test/ differ, nothing was moved."
+              exit 1
+            fi
+            echo "$tag: ${old:0:7} -> ${new:0:7}"
+            refs+=("--force-with-lease=refs/tags/$tag:$(git rev-parse "refs/tags/$tag")" "$new:refs/tags/$tag")
+          done
+          if [ ${#refs[@]} -eq 0 ]; then
+            echo "Every tag is already on main."
+            exit 0
+          fi
+          git push --atomic origin "${refs[@]}"
+          echo "$(( ${#refs[@]} / 2 )) tags moved." | tee -a "$GITHUB_STEP_SUMMARY"
