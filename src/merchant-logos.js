@@ -83,7 +83,7 @@ export const MERCHANT_RULES = [
   [['deliveroo'], { img: 'marques/deliveroo' }],
   [['mcdonald'], { img: 'marques/mcdonalds' }],
   [['amorino'], { img: 'marques/amorino' }],
-  [['areas gare'], { img: 'marques/areas' }], // restauration en gare ; pas Aréas Assurances
+  [['boulangerie paul'], { img: 'marques/paul' }], // pas « Paul » seul : un prénom
   [['sogeres'], { img: 'marques/sogeres' }],
   [['grandoptical', 'grand optical'], { img: 'marques/grandoptical' }],
   [['z event', 'zevent'], { img: 'marques/zevent' }],
