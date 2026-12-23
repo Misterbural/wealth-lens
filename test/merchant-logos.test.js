@@ -54,6 +54,9 @@ test('merchantLogo reconnaît les enseignes des opérations', () => {
   assert.equal(img('Ticketmaster'), 'marques/ticketmaster');
   assert.equal(img('Intermarché'), 'marques/intermarche');
   assert.equal(img('Le Coin des Barons'), 'marques/coin-des-barons');
+  assert.equal(img('Too Good To Go'), 'marques/toogoodtogo');
+  assert.equal(img('Joybuy'), 'marques/joybuy');
+  assert.equal(img('École du Vin de Bordeaux'), 'marques/ecole-du-vin');
   assert.equal(img('ChatGPT (OpenAI)'), 'marques/openai');
   assert.equal(img('Anthropic (API)'), '#D97757');
   assert.equal(img('Remboursement Google One'), '#4285F4');
