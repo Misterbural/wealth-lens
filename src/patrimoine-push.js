@@ -12,7 +12,7 @@ import { isPrivateHost } from './net-guard.js';
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS push_config (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS push_subscriptions (
-  endpoint TEXT PRIMARY KEY, keys TEXT NOT NULL, people TEXT NOT NULL, label TEXT, created_at TEXT NOT NULL, last_ok_at TEXT, last_error TEXT);
+  endpoint TEXT PRIMARY KEY, keys TEXT NOT NULL, people TEXT NOT NULL, label TEXT, created_at TEXT NOT NULL, last_ok_at TEXT, last_error TEXT, session_id TEXT);
 `;
 
 // Contact exigé par les services push (Apple refuse « localhost ») : PUSH_CONTACT,
@@ -49,6 +49,7 @@ export function pushPayload(personName, personId, alerts, isDefault = false) {
 export function openPush(store, { send = webpush.sendNotification.bind(webpush) } = {}) {
   const { db } = store;
   db.exec(SCHEMA);
+  if (!db.prepare('PRAGMA table_info(push_subscriptions)').all().some((c) => c.name === 'session_id')) db.exec('ALTER TABLE push_subscriptions ADD COLUMN session_id TEXT');
   const getConf = (k) => db.prepare('SELECT value FROM push_config WHERE key = ?').get(k)?.value;
   let publicKey = getConf('vapid_public');
   let privateKey = getConf('vapid_private');
@@ -81,23 +82,40 @@ export function openPush(store, { send = webpush.sendNotification.bind(webpush) 
 
   return {
     publicKey,
-    /** Ajoute ou met à jour l'abonnement d'un appareil et les patrimoines qu'il suit. */
-    subscribe(subscription, people, label = null) {
+    /**
+     * Ajoute ou met à jour l'abonnement d'un appareil et les patrimoines qu'il suit.
+     * session : session de connexion de l'appareil ; la fermer supprime l'abonnement.
+     */
+    subscribe(subscription, people, label = null, session = null) {
       const sub = cleanSubscription(subscription);
       const list = validPeople(people);
       if (!list.length) throw new Error('Choisissez au moins un patrimoine à suivre.');
-      db.prepare(`INSERT INTO push_subscriptions (endpoint, keys, people, label, created_at) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(endpoint) DO UPDATE SET keys = excluded.keys, people = excluded.people, label = excluded.label`)
-        .run(sub.endpoint, JSON.stringify(sub.keys), JSON.stringify(list), label ? String(label).slice(0, 100) : null, new Date().toISOString());
+      db.prepare(`INSERT INTO push_subscriptions (endpoint, keys, people, label, created_at, session_id) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(endpoint) DO UPDATE SET keys = excluded.keys, people = excluded.people, label = excluded.label, session_id = excluded.session_id`)
+        .run(sub.endpoint, JSON.stringify(sub.keys), JSON.stringify(list), label ? String(label).slice(0, 100) : null, new Date().toISOString(), session);
       return this.status(sub.endpoint);
     },
     unsubscribe(endpoint) {
       db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(String(endpoint || ''));
       return { subscribed: false, people: [] };
     },
-    status(endpoint) {
+    /** État de l'abonnement ; avec session, le rattache à la session en cours de l'appareil (reconnexion). */
+    status(endpoint, session = null) {
+      if (session) db.prepare('UPDATE push_subscriptions SET session_id = ? WHERE endpoint = ?').run(session, String(endpoint || ''));
       const r = rows().find((x) => x.endpoint === endpoint);
       return r ? { subscribed: true, people: r.people, lastOkAt: r.last_ok_at, lastError: r.last_error } : { subscribed: false, people: [] };
+    },
+    /** Session fermée (déconnexion, appareil révoqué) : cet appareil ne reçoit plus rien. */
+    closeSession(session) {
+      if (session) db.prepare('DELETE FROM push_subscriptions WHERE session_id = ?').run(session);
+    },
+    /**
+     * Toutes les sessions fermées sauf `keep`, dont l'abonnement passe à la session `as` si elle a
+     * changé. Un abonnement sans session connue est supprimé : son appareil le renvoie une fois reconnecté.
+     */
+    closeSessions({ keep = null, as = keep } = {}) {
+      db.prepare('DELETE FROM push_subscriptions WHERE session_id IS NOT ? OR session_id IS NULL').run(keep);
+      if (keep && as !== keep) db.prepare('UPDATE push_subscriptions SET session_id = ? WHERE session_id = ?').run(as, keep);
     },
     /** Nombre d'appareils abonnés par patrimoine. */
     devices() {

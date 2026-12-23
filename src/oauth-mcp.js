@@ -29,6 +29,7 @@ const CSRF_TTL_S = 600; // 10 minutes
 const MAX_CLIENTS = 200;
 const DCR_WINDOW_MS = 3600_000;
 const DCR_MAX_PER_IP = 30;
+const MAX_REDIRECT_URI_LEN = 2000;
 
 const OAUTH_SCHEMA = `
 CREATE TABLE IF NOT EXISTS oauth_clients (
@@ -208,6 +209,7 @@ export function openOAuthMcp(store, { getMcpStore, now = () => Date.now() } = {}
 
   function checkDcrRateLimit(ip) {
     const t = now();
+    if (dcrBuckets.size > 1000) for (const [k, v] of dcrBuckets) if (t - v.at(-1) >= DCR_WINDOW_MS) dcrBuckets.delete(k);
     const hits = (dcrBuckets.get(ip) || []).filter((ts) => t - ts < DCR_WINDOW_MS);
     if (hits.length >= DCR_MAX_PER_IP) {
       throw oauthError('temporarily_unavailable', 'Too many dynamic client registrations. Try again later.', 429);
@@ -233,7 +235,7 @@ export function openOAuthMcp(store, { getMcpStore, now = () => Date.now() } = {}
   function registerClient(body, ip = 'local') {
     checkDcrRateLimit(ip);
     const uris = Array.isArray(body?.redirect_uris) ? body.redirect_uris.map((u) => String(u).trim()).filter(Boolean) : [];
-    if (!uris.length || uris.length > 10 || !uris.every(isValidRedirectUri)) {
+    if (!uris.length || uris.length > 10 || !uris.every((u) => u.length <= MAX_REDIRECT_URI_LEN && isValidRedirectUri(u))) {
       throw oauthError('invalid_redirect_uri', 'redirect_uris must be a non-empty array of valid https:// (or loopback http://) URLs.', 400);
     }
     const clientName = String(body?.client_name || '').trim().slice(0, 80) || new URL(uris[0]).hostname;
@@ -255,9 +257,13 @@ export function openOAuthMcp(store, { getMcpStore, now = () => Date.now() } = {}
       VALUES (?, ?, ?, ?, ?, ?)
     `).run(clientId, secretHash, clientName, JSON.stringify(uris), authMethod, createdAt);
 
+    // Anyone can register a client: keep the newest ones, and never drop one the owner has authorized
+    // (tokens issued or code pending), or a flood of registrations would disconnect their AI clients.
     db.prepare(`
       DELETE FROM oauth_clients
-      WHERE client_id NOT IN (SELECT client_id FROM oauth_clients ORDER BY created_at DESC LIMIT ?)
+      WHERE client_id NOT IN (SELECT client_id FROM oauth_tokens)
+        AND client_id NOT IN (SELECT client_id FROM oauth_codes)
+        AND client_id NOT IN (SELECT client_id FROM oauth_clients ORDER BY created_at DESC LIMIT ?)
     `).run(MAX_CLIENTS);
 
     return {

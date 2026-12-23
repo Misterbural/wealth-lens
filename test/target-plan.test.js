@@ -11,7 +11,7 @@ import { openStore } from '../src/patrimoine-store.js';
 import { runSchedule } from '../src/patrimoine-sync.js';
 import { createAppServer } from '../src/server.js';
 
-// Cible d'Eliott, simplifiée : poches actions, avec World x2 qui baisse à 40 puis 43 ans.
+// Cible d'exemple : poches actions, avec World x2 qui baisse à 40 puis 43 ans.
 const targets = [
   { kind: 'class', name: 'Actions', pct: 80, min: null, max: null },
   { kind: 'class', name: 'Fonds euros', pct: 20, min: null, max: null },

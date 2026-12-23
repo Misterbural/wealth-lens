@@ -300,6 +300,7 @@
   <script type="module" src="/theme.js"></script>
   <script type="module">
     import { getLang, setLang, tr } from '/i18n-client.js';
+    import { forgetLocalCopy } from '/local-copy.js';
 
     const $ = (s) => document.querySelector(s);
     const isNativeApp = /WealthLensApp\//.test(navigator.userAgent || '');
@@ -389,7 +390,9 @@
           sessionDays = st.sessionDays;
           applyText();
         }
-        if (st.authenticated || !st.enabled) location.replace(safeNext());
+        if (st.authenticated || !st.enabled) return location.replace(safeNext());
+        // Session closed (signed out remotely, password changed): nothing stays on this device.
+        forgetLocalCopy();
       })
       .catch(() => {});
 

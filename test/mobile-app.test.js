@@ -176,10 +176,10 @@ test('safeLinearGradient protège createLinearGradient contre chartArea absent o
 
 test('Synthèse mode Objectif : la légende inclut la courbe Projection avec la même valeur finale que le KPI', () => {
   const settings = {
-    projection: { startMonth: '2025-01', startCapital: 150000, contributions: [{ until: null, monthly: 2000 }], extraYearly: 0, returns: { Actions: 7 }, goalMonth: '2038-12', goalLabel: '45 ans' },
+    projection: { startMonth: '2025-01', startCapital: 100000, contributions: [{ until: null, monthly: 1000 }], extraYearly: 0, returns: { Actions: 7 }, goalMonth: '2038-12', goalLabel: 'Objectif' },
   };
   const targets = [{ kind: 'class', name: 'Actions', pct: 100 }];
-  const history = [{ month: '2026-10', total: 287675 }];
+  const history = [{ month: '2026-10', total: 210000 }];
   const c = buildCurve(settings, targets, history, '2038-12');
   const st = status(c, '2038-12');
 
@@ -191,7 +191,7 @@ test('Synthèse mode Objectif : la légende inclut la courbe Projection avec la 
   assert.equal(projection.at(-1).y, st.goalProjection);
 
   const series = [
-    { label: 'Réel', data: [{ x: Date.parse('2026-10-31'), y: 287675 }, { x: lastReal, y: 265649 }], swatch: '#6584f5' },
+    { label: 'Réel', data: [{ x: Date.parse('2026-10-31'), y: 210000 }, { x: lastReal, y: 200000 }], swatch: '#6584f5' },
     { label: 'Attendue', data: c.rows.map((r) => ({ x: monthTs(r.month), y: r.theoretical })), borderColor: '#888', dash: true },
     { label: 'Projection', data: projection, borderColor: '#22c55e', dash: true },
   ];
@@ -221,16 +221,16 @@ test('Synthèse : niceEvolutionYMax arrondit les graduations hautes et todayDiff
   const past = Date.parse('2026-10-31');
   const lastReal = Date.parse('2026-11-24');
   const series = [
-    { label: 'Réel', data: [{ x: past, y: 287675 }, { x: lastReal, y: 265649 }], swatch: '#6584f5' },
+    { label: 'Réel', data: [{ x: past, y: 210000 }, { x: lastReal, y: 200000 }], swatch: '#6584f5' },
   ];
   const valueAt = (pts, x) => pts.find((p) => p.x === x)?.y ?? null;
   const compact = (v) => `${Math.round(v / 1000)} k€`;
 
-  const dragPast = evolutionReadoutItems({ series, x: past, hx: past, range: 'all', goalLabel: '', valueAt, compact, lastReal, lastRealVal: 265649 });
+  const dragPast = evolutionReadoutItems({ series, x: past, hx: past, range: 'all', goalLabel: '', valueAt, compact, lastReal, lastRealVal: 200000 });
   assert.ok(dragPast.todayDiff);
-  assert.equal(dragPast.todayDiff.delta, 265649 - 287675);
-  assert.ok(Math.abs(dragPast.todayDiff.pct - ((265649 - 287675) / 287675) * 100) < 1e-9);
+  assert.equal(dragPast.todayDiff.delta, 200000 - 210000);
+  assert.ok(Math.abs(dragPast.todayDiff.pct - ((200000 - 210000) / 210000) * 100) < 1e-9);
 
-  const dragToday = evolutionReadoutItems({ series, x: lastReal, hx: lastReal, range: 'all', goalLabel: '', valueAt, compact, lastReal, lastRealVal: 265649 });
+  const dragToday = evolutionReadoutItems({ series, x: lastReal, hx: lastReal, range: 'all', goalLabel: '', valueAt, compact, lastReal, lastRealVal: 200000 });
   assert.equal(dragToday.todayDiff, null);
 });

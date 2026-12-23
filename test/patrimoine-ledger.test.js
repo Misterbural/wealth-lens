@@ -640,21 +640,21 @@ test('Performance : TRI annualisé masqué (null, irrShort) sous 90 jours de dé
 });
 
 test('saleTaxSummary sépare bien le ratio d’impôt (taxPct) et le ratio de plus-values imposables (gainPct)', () => {
-  // Cas exact observé : 11 020 € d'impôt, 48 688 € de plus-values imposables, 265 649 € de patrimoine.
+  // 8 000 € d'impôt, 40 000 € de plus-values imposables, 200 000 € de patrimoine.
   const s = saleTaxSummary([
-    { tax: 6020, gain: 30000, waitSaving: 500 },
-    { tax: 5000, gain: 18688, waitSaving: 0 },
+    { tax: 5000, gain: 25000, waitSaving: 500 },
+    { tax: 3000, gain: 15000, waitSaving: 0 },
     { tax: 0, gain: -2000, waitSaving: 0 },
     { tax: null, gain: 10000, waitSaving: 0 }, // enveloppe inconnue : exclue des totaux connus
-  ], 265649);
+  ], 200000);
   assert.equal(s.knownCount, 3);
   assert.equal(s.totalCount, 4);
-  assert.equal(s.totalTax, 11020);
-  assert.equal(s.totalGain, 48688);
+  assert.equal(s.totalTax, 8000);
+  assert.equal(s.totalGain, 40000);
   assert.equal(s.totalWait, 500);
-  assert.equal(s.netAfterTax, 265649 - 11020);
-  near(s.taxPct, 4.15, 0.05);
-  near(s.gainPct, 18.33, 0.05);
+  assert.equal(s.netAfterTax, 200000 - 8000);
+  near(s.taxPct, 4, 0.05);
+  near(s.gainPct, 20, 0.05);
   assert.ok(s.gainPct > s.taxPct * 4);
 });
 
@@ -679,21 +679,21 @@ test('plafond de versements : PEA 150 000 €, PEA-PME limité au reste des 225 
   const c = contributionCeilings({
     positions: [{ envelope: 'PEA', label: 'ETF' }, { envelope: 'PEA-PME', label: 'ETF PME' }, { envelope: 'CTO', label: 'Action' }],
     movements: [
-      { date: '2025-11-26', type: 'versement', envelope: 'PEA', amount: 43600 },
+      { date: '2025-11-26', type: 'versement', envelope: 'PEA', amount: 40000 },
       { date: '2026-03-01', type: 'retrait', envelope: 'PEA', amount: 5000 },
-      { date: '2025-08-04', type: 'versement', envelope: 'PEA-PME', amount: 6400 },
+      { date: '2025-08-04', type: 'versement', envelope: 'PEA-PME', amount: 5000 },
       { date: '2025-01-01', type: 'versement', envelope: 'CTO', amount: 1000 },
     ],
-    accounts: [{ name: 'PEA', kind: 'PEA', opened: '2019-11-04', contributions: 24000 }, { name: 'PEA-PME', kind: 'PEA-PME', opened: '2023-05-08' }],
+    accounts: [{ name: 'PEA', kind: 'PEA', opened: '2018-03-12', contributions: 20000 }, { name: 'PEA-PME', kind: 'PEA-PME', opened: '2023-02-06' }],
   });
   assert.deepEqual(Object.keys(c).sort(), ['PEA', 'PEA-PME']);
   assert.equal(c.PEA.ceiling, 150000);
-  assert.equal(c.PEA.paid, 67600);
-  assert.equal(c.PEA.remaining, 82400);
-  assert.ok(Math.abs(c.PEA.pct - 45.07) < 0.01);
+  assert.equal(c.PEA.paid, 60000);
+  assert.equal(c.PEA.remaining, 90000);
+  assert.ok(Math.abs(c.PEA.pct - 40) < 0.01);
   assert.equal(c.PEA.incomplete, false);
-  assert.equal(c['PEA-PME'].ceiling, 225000 - 67600);
-  assert.equal(c['PEA-PME'].paid, 6400);
+  assert.equal(c['PEA-PME'].ceiling, 225000 - 60000);
+  assert.equal(c['PEA-PME'].paid, 5000);
   // Ouvert deux ans avant le premier versement du journal, sans versements antérieurs saisis.
   assert.equal(c['PEA-PME'].incomplete, true);
   const full = contributionCeilings({ positions: [], movements: [{ date: '2020-01-02', type: 'versement', envelope: 'PEA', amount: 160000 }], accounts: [{ name: 'PEA', kind: 'PEA', opened: '2020-01-01' }] });

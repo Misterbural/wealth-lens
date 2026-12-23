@@ -1,6 +1,7 @@
 // Wealth Lens desktop UI — Shared state, formatting helpers and server I/O (load, debounced saves, conflict reload) for the desktop UI.
 import { addMonths, buildCurve, currentMonth, isMonth, monthIndex, monthLabel, parisDate, settingsPatch } from '/patrimoine-model.js';
 import { locale, t, tr } from '/i18n-client.js';
+import { forgetLocalCopy } from '/local-copy.js';
 import { renderAll } from '/patrimoine.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -74,6 +75,7 @@ async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.authRequired) {
+    forgetLocalCopy();
     location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`);
     throw Object.assign(new Error(data.error || tr('Authentication required.', 'Authentification requise.')), { status: 401, authRequired: true });
   }

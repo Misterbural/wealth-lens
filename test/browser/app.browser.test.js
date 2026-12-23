@@ -18,6 +18,7 @@ import { createAppServer } from '../../src/server.js';
 import { totpCode } from '../../src/totp.js';
 import { demoCompute, demoData, demoQuotes, seedDemoBudget } from './demo-data.js';
 import { writeSyntheticBacktest } from '../helpers/synthetic-datasets.js';
+import { waitUntil } from './wait.js';
 
 const SHOTS = process.env.SCREENSHOTS || '';
 const PHONE = { width: 412, height: 915 };
@@ -197,7 +198,7 @@ test('appli : s’ouvre hors ligne sur la copie de l’appareil, en lecture seul
     await page.goto(`${base}/app`);
     await page.waitForSelector('#main .screen');
     // Fichiers de l'appli gardés par le service worker, données gardées par la page.
-    await page.waitForFunction(async () => (await (await caches.open('wealth-lens-app-shell-v1')).keys()).length >= 15 && !!localStorage.getItem('patrimoine-app-data-alice'), null, { timeout: 15000 });
+    await waitUntil(page, async () => (await (await caches.open('wealth-lens-app-shell-v1')).keys()).length >= 15 && !!localStorage.getItem('patrimoine-app-data-alice'), null, { timeout: 15000 });
     await page.reload();
     await page.waitForSelector('#main .screen');
     assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller), 'page servie par le service worker');
@@ -1184,14 +1185,14 @@ test('Budget › Abonnements : dates sans troncature (375 px), regroupement chro
 
   // Crée des abonnements couvrant En retard, 7 prochains jours (dont 2 même date) et mois suivant.
   await postJson('/api/patrimoine/alice/budget/transactions', {
-    op: 'create', date: todayIso, amount: -74, merchantLabel: 'Engie Gaz Elec', categoryId: energie.id, manualAccountId: cc.id,
+    op: 'create', date: todayIso, amount: -60, merchantLabel: 'Engie Gaz Elec', categoryId: energie.id, manualAccountId: cc.id,
   });
   await postJson('/api/patrimoine/alice/budget/recurring', {
     op: 'create', label: 'Zwift Ret', amount: 19.99, cadence: 'monthly', direction: 'expense',
     lastDate: addDaysIso(todayIso, -42), nextDueDate: addDaysIso(todayIso, -12), categoryId: energie.id, status: 'confirmed',
   });
   await postJson('/api/patrimoine/alice/budget/recurring', {
-    op: 'create', label: 'Engie Gaz Elec', amount: 74, cadence: 'monthly', direction: 'expense',
+    op: 'create', label: 'Engie Gaz Elec', amount: 60, cadence: 'monthly', direction: 'expense',
     lastDate: addDaysIso(todayIso, -28), nextDueDate: addDaysIso(todayIso, 2), categoryId: energie.id, status: 'confirmed',
   });
   // Choisit une date dans les 7 prochains jours libre de tout autre récurrent (ex. salaire le 1er du mois).
@@ -1592,7 +1593,7 @@ test('appli & site : jauge du matelas de sécurité dans la Synthèse, réglée 
     await page.locator('.sheet [data-sn-basis="all"]').click({ delay: 60 });
     await page.waitForFunction((t) => document.querySelector('.sheet .td-big .v')?.textContent === t, months(all.coverageMonths));
     await page.click('.sheet [data-sn-average="3"]');
-    await page.waitForFunction(async () => (await (await fetch('/api/patrimoine/alice')).json()).settings.profile.safetyNetAverage === 3);
+    await waitUntil(page, async () => (await (await fetch('/api/patrimoine/alice')).json()).settings.profile.safetyNetAverage === 3);
 
     // Comptes de l'épargne de précaution : décocher le livret, cocher le livret de projet.
     const box = (label) => page.locator('.sheet .sn-acc', { hasText: label }).locator('input');
@@ -1601,12 +1602,12 @@ test('appli & site : jauge du matelas de sécurité dans la Synthèse, réglée 
     assert.equal(await box('Compte courant').isChecked(), false);
     await box('Livret voyage').check();
     await box('Livret A').uncheck();
-    await page.waitForFunction(async () => (await (await fetch('/api/patrimoine/alice/indicators')).json()).safetyNet.value === 2600);
+    await waitUntil(page, async () => (await (await fetch('/api/patrimoine/alice/indicators')).json()).safetyNet.value === 2600);
     assert.deepEqual((await saved()).filter((p) => p.precaution !== null).map((p) => [p.label, p.precaution]), [['Livret A', false], ['Livret voyage', true]]);
     await box('Livret voyage').uncheck();
     await page.waitForFunction(() => /Tick the accounts/.test(document.querySelector('#main .sn-card')?.textContent));
     await box('Livret A').check();
-    await page.waitForFunction(async (v) => (await (await fetch('/api/patrimoine/alice/indicators')).json()).safetyNet.value === v, all.value);
+    await waitUntil(page, async (v) => (await (await fetch('/api/patrimoine/alice/indicators')).json()).safetyNet.value === v, all.value);
 
     // Ordinateur : même jauge, qui ouvre ses réglages ; un montant saisi devient la base du calcul.
     await page.setViewportSize({ width: 1280, height: 850 });
@@ -1626,7 +1627,7 @@ test('appli & site : jauge du matelas de sécurité dans la Synthèse, réglée 
     const drawerBox = page.locator('#pos-drawer [data-field="precaution"]');
     assert.equal(await drawerBox.isChecked(), true);
     await drawerBox.uncheck();
-    await page.waitForFunction(async (v) => (await (await fetch('/api/patrimoine/alice/indicators')).json()).safetyNet.value === v, all.value);
+    await waitUntil(page, async (v) => (await (await fetch('/api/patrimoine/alice/indicators')).json()).safetyNet.value === v, all.value);
     await shot(page, 'fiche-precaution');
     assert.deepEqual(errors, []);
   } finally {
@@ -3007,7 +3008,7 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
         await panel.locator('.td-more summary').first().click();
         await panel.locator('.td-more tbody tr', { hasText: 'WPEA' }).locator('[data-td-use]').click();
         await page.waitForSelector('#td-panel .td-info', { state: 'visible' });
-        await page.waitForFunction(async () => {
+        await waitUntil(page, async () => {
           const r = await fetch('/api/patrimoine/alice').then((x) => x.json());
           return Math.abs((r.settings.backtestTd || {})['msci_world|1'] - 0.3) < 0.02;
         }, null, { timeout: 10000 });
@@ -3154,7 +3155,7 @@ test('site & appli : cible dans le temps (programmer un changement à un âge, �
     await page.waitForSelector('#plan-card .plan-item');
     assert.match(await page.locator('#plan-card .plan-item').innerText(), /World x2.*15 → 10\s?%/s);
     assert.match(await page.locator('#tab-allocation').innerText(), /→ 10\s?% · Sept? 2034/);
-    await page.waitForFunction(async (u) => (await (await fetch(u)).json()).targetPlan?.length === 1, `${base}/api/patrimoine/alice`);
+    await waitUntil(page, async (u) => (await (await fetch(u)).json()).targetPlan?.length === 1, `${base}/api/patrimoine/alice`);
     const saved = await (await fetch(`${base}/api/patrimoine/alice`)).json();
     assert.equal(saved.targetPlan[0].age, 40);
     assert.deepEqual(saved.targetPlan[0].changes.find((c) => c.name === 'World x2'), { kind: 'pocket', name: 'World x2', pct: 10, min: 7, max: 13 });
@@ -3179,7 +3180,7 @@ test('site & appli : cible dans le temps (programmer un changement à un âge, �
     await m.click('.sheet [data-plan-del="0"]');
     await m.click('.sheet [data-plan-del="0"]');
     await m.waitForSelector('.sheet .plan-empty');
-    await m.waitForFunction(async (u) => (await (await fetch(u)).json()).targetPlan?.length === 0, `${base}/api/patrimoine/alice`);
+    await waitUntil(m, async (u) => (await (await fetch(u)).json()).targetPlan?.length === 0, `${base}/api/patrimoine/alice`);
     assert.deepEqual(mobile.errors, []);
   } finally {
     await context.close();

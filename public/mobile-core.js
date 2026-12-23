@@ -4,6 +4,7 @@ import { addMonths, buildCurve, currentMonth, isMonth, monthIndex, parisDate, se
 import {
   adoptServerLang, applyStaticI18n, getLang, labelAccountKind, labelBondSleeve, labelBudgetCategory, labelClass, labelCountry, labelMovementHelp, labelMovementType, labelRepartition, labelScope, labelSector, locale, setLang, t, tr,
 } from '/i18n-client.js';
+import { copyForgotten, forgetLocalCopy } from '/local-copy.js';
 
 // Textes fixes de mobile.html (aria-label, chargement) dans la langue choisie.
 if (typeof document !== 'undefined') applyStaticI18n();
@@ -27,6 +28,7 @@ async function loadPeople() {
   try {
     const res = await fetch('/api/patrimoine', { headers: { Accept: 'application/json' }, cache: 'no-store' });
     if (res.status === 401) {
+      forgetLocalCopy();
       location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`);
       return { people: [], defaultPerson: null, androidPackage: null };
     }
@@ -168,7 +170,7 @@ export function readCache() {
   }
 }
 export function writeCache() {
-  if (!PERSON || !state.live || !state.data || pending.size) return;
+  if (!PERSON || !state.live || !state.data || pending.size || copyForgotten()) return;
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify({ at: new Date(state.loadedAt).toISOString(), data: state.data, alerts: state.alerts, today: state.today || null, safety: state.safety || null }));
   } catch {}
@@ -184,6 +186,7 @@ export async function api(path, body, { fresh = false } = {}) {
   if (fresh && res.headers.get('X-Patrimoine-Copie')) throw Object.assign(new Error(tr('No connection.', 'Pas de connexion.')), { network: true });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.authRequired) {
+    forgetLocalCopy();
     location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`);
     throw Object.assign(new Error(data.error || tr('Authentication required.', 'Authentification requise.')), { status: 401, authRequired: true });
   }
