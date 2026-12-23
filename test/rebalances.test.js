@@ -790,7 +790,7 @@ test('alertes de rebalancement fausses ou sous le seuil : retirées une fois, le
     add.run('index:rebalance:msci_world:2026-09-15', 'avant les relevés');
     add.run('index:rebalance:sans_releve:2026-10-20', 'inconnue');
     add.run('day:2026-10-20', 'autre');
-    store.db.prepare("DELETE FROM meta WHERE key = 'rebalances:cleanup:alerts-v1'").run();
+    store.db.prepare("DELETE FROM meta WHERE key = 'rebalances:cleanup:alerts-v2'").run();
     const again = openRebalances(store, { fetchRawFn });
     assert.deepEqual(store.db.prepare('SELECT title FROM alerts ORDER BY id').all().map((r) => r.title), ['vraie', 'avant les relevés', 'inconnue', 'autre']);
     // Vérification sans changement : la page montre sa date, pas celle du dernier relevé enregistré.

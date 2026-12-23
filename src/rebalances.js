@@ -1090,9 +1090,10 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
       if (has('index_events')) db.prepare("DELETE FROM index_events WHERE kind = 'rebalance' AND index_key = ? AND date = ?").run(key, date);
     }
   };
-  if (!db.prepare('SELECT 1 FROM meta WHERE key = ?').get('rebalances:cleanup:alerts-v1')) {
+  // v2 : rejoué en 1.3.11, les libellés changés pendant une revue ne sont plus des entrées.
+  if (!db.prepare('SELECT 1 FROM meta WHERE key = ?').get('rebalances:cleanup:alerts-v2')) {
     pruneAlerts();
-    db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('rebalances:cleanup:alerts-v1', new Date().toISOString());
+    db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('rebalances:cleanup:alerts-v2', new Date().toISOString());
   }
 
   const getWatches = () =>
