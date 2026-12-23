@@ -663,9 +663,10 @@ export function buildCashflowGraph({ transactions = [], categories = [], account
 /**
  * Mois couverts par la vue Année : du premier mois avec des opérations (ou du début de la période)
  * au mois en cours. Un historique bancaire qui commence en août ne compte pas les mois d'avant.
+ * Les opérations exclues du budget (avant son démarrage, par exemple) ne font pas commencer le compte.
  */
 function yearMonths(range, transactions) {
-  const dates = (transactions || []).map((t) => t.budgetDate || t.date).filter((d) => parseDate(d) && d >= range.from && d <= range.to);
+  const dates = (transactions || []).filter((t) => !t.excluded).map((t) => t.budgetDate || t.date).filter((d) => parseDate(d) && d >= range.from && d <= range.to);
   const first = parseDate(dates.length ? dates.reduce((a, d) => (d < a ? d : a)) : range.from);
   const last = parseDate(range.to);
   return {
@@ -676,8 +677,9 @@ function yearMonths(range, transactions) {
 }
 
 /**
- * Suivi des enveloppes sur la période (une enveloppe parente cumule ses sous-catégories). Le plafond saisi est mensuel : en vue Année (range.mode
- * 'year'), il est multiplié par le nombre de mois couverts (months), monthlyLimit reste le plafond saisi.
+ * Suivi des enveloppes sur la période (une enveloppe parente cumule ses sous-catégories). Le plafond
+ * saisi est mensuel : en vue Année (range.mode 'year'), il est multiplié par le nombre de mois
+ * couverts (months), monthlyLimit reste le plafond saisi.
  */
 export function envelopeProgress({ envelopes = [], transactions = [], categories = [], range = null, today = parisDate() }) {
   const byId = new Map((categories || []).map((c) => [c.id, c]));
@@ -869,12 +871,7 @@ export function predictNextSalaryDate({ salarySeries = [], salaryTxs = [], today
     .map((s) => s.nextDueDate)
     .filter((d) => d >= today)
     .sort()[0];
-  // Montant estimé (médiane des derniers mois), seulement si le salaire n'est pas déjà suivi comme
-  // revenu récurrent confirmé : il serait compté deux fois dans les 30 prochains jours.
-  const tracked = (salarySeries || []).some((s) => s && s.status === 'confirmed' && s.direction === 'income' && recurringRuntimeStatus(s, today) !== 'stale');
-  const amounts = mains.map((t) => Number(t.amount)).sort((a, b) => a - b);
-  const amount = tracked || !amounts.length ? null : round2(amounts[Math.floor(amounts.length / 2)]);
-  if (fromSeries) return { date: fromSeries, source: 'recurring', day: parseDate(fromSeries).d, history, amount };
+  if (fromSeries) return { date: fromSeries, source: 'recurring', day: parseDate(fromSeries).d, history };
 
   const last = mains[0]?.date;
   if (!last || last < addDays(today, -45)) return null;
@@ -887,7 +884,7 @@ export function predictNextSalaryDate({ salarySeries = [], salaryTxs = [], today
     const ym = addMonthsYM(t.y, t.m, i);
     const est = estimateSalaryDate(fmtDate(ym.y, ym.m, 1), day);
     if (est <= addDays(last, 20)) continue;
-    return { date: est < today ? today : est, source: 'transactions', day, history, amount };
+    return { date: est < today ? today : est, source: 'transactions', day, history };
   }
   return null;
 }
@@ -968,10 +965,6 @@ export function recurringSummary(list = [], today = parisDate(), { nextSalary = 
   upcoming.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
   activity.sort((a, b) => b.date.localeCompare(a.date));
 
-  // Salaire attendu, non suivi comme revenu récurrent : compté dans le net des 30 prochains jours.
-  const salaryAmount = salaryDate && nextSalary.amount > 0 ? nextSalary.amount : null;
-  if (salaryAmount && salaryDate <= horizon30) next30Net += salaryAmount;
-
   return {
     monthlyExpense: round2(monthlyExpense),
     monthlyIncome: round2(monthlyIncome),
@@ -980,7 +973,7 @@ export function recurringSummary(list = [], today = parisDate(), { nextSalary = 
       ? { date: salaryDate, source: nextSalary.source || null, expense: round2(untilSalaryExpense), count: untilSalaryCount }
       : null,
     salary: salaryDate
-      ? { next: salaryDate, source: nextSalary.source || null, day: nextSalary.day ?? null, history: nextSalary.history || [], amount: salaryAmount }
+      ? { next: salaryDate, source: nextSalary.source || null, day: nextSalary.day ?? null, history: nextSalary.history || [] }
       : null,
     items: enriched,
     upcoming,

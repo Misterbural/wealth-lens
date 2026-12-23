@@ -766,24 +766,31 @@ test('10 décembre : des sociétés absentes d’un seul fichier puis revenues n
   }
 });
 
-test('alertes de rebalancement que les relevés ne confirment plus : retirées une fois ; date de la dernière vérification', async () => {
+test('fausses alertes de rebalancement : retirées une fois, les vraies restent même sous le seuil actuel ; date de la dernière vérification', async () => {
   const store = await openStore(':memory:');
   const alerts = openAlerts(store);
   let names = ['NVIDIA', 'APPLE', 'MICROSOFT', 'NOVO NORDISK', 'ASML HOLDING'];
-  const fetchRawFn = async () => names.map((name) => ({ name, weight: 100 / names.length, country: 'United States', sector: 'Information Technology' }));
+  let small = [];
+  const fetchRawFn = async () => [...names.map((name) => ({ name, weight: 100 / names.length })), ...small].map((h) => ({ ...h, country: 'United States', sector: 'Information Technology' }));
   try {
     const reb = openRebalances(store, { fetchRawFn });
     await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-10-01') });
     names = ['NVIDIA', 'APPLE', 'MICROSOFT', 'ASML HOLDING', 'BROADCOM'];
     await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-11-01') });
+    // Petite entrée réelle (0,2 %) : enregistrée, mais plus signalée sur un indice large.
+    small = [{ name: 'SMALL COMPANY', weight: 0.2 }];
+    const { results: [tiny] } = await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-11-05') });
+    assert.equal(tiny.status, 'recorded');
     const add = store.db.prepare("INSERT INTO alerts (person, key, kind, level, title, opened_at) VALUES ('alice', ?, 'event', 'info', ?, '2026-11-01')");
     add.run('index:rebalance:msci_world:2026-11-01', 'vraie');
     add.run('index:rebalance:msci_world:2026-10-20', 'fausse');
+    add.run('index:rebalance:msci_world:2026-11-05', 'petite');
+    add.run('index:rebalance:msci_world:2026-09-15', 'avant les relevés');
     add.run('index:rebalance:sans_releve:2026-10-20', 'inconnue');
     add.run('day:2026-10-20', 'autre');
     store.db.prepare("DELETE FROM meta WHERE key = 'rebalances:cleanup:alerts-v1'").run();
     const again = openRebalances(store, { fetchRawFn });
-    assert.deepEqual(store.db.prepare('SELECT title FROM alerts ORDER BY id').all().map((r) => r.title), ['vraie', 'inconnue', 'autre']);
+    assert.deepEqual(store.db.prepare('SELECT title FROM alerts ORDER BY id').all().map((r) => r.title), ['vraie', 'petite', 'avant les relevés', 'inconnue', 'autre']);
     // Vérification sans changement : la page montre sa date, pas celle du dernier relevé enregistré.
     await again.checkAll({ onlyKey: 'msci_world', now: at('2026-11-20') });
     assert.equal(again.listWatches().indices.find((w) => w.key === 'msci_world').latest.date, '2026-11-20');

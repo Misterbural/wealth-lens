@@ -55,9 +55,6 @@ const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinit
 const on = (v) => num(v) !== null && Number(v) > 0;
 const priceKey = (p) => String(p.isin || p.quoteSymbol || p.label || '').trim().toUpperCase();
 const quoted = (p) => Number(p.quantity) > 0 && Number(p.price) > 0;
-/** Fonds à valeur liquidative (« 0P… » chez Yahoo, « amundi: » ou « QS… » : PEE, fonds actifs) : publiée avec plusieurs jours de retard. */
-const lateNav = (p) => /^(0P|amundi:|QS[A-Z0-9]{10}$)/i.test(String(p.quoteSymbol || '').trim());
-const NAV_DELAY_DAYS = 5;
 const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00Z`) - new Date(`${a}T12:00:00Z`)) / 86_400_000);
 const dateFr = (d) => d.split('-').reverse().join('/');
 
@@ -230,7 +227,7 @@ export function evaluateAlerts({ positions, targets, settings, today, todos = []
     }
   }
   if (on(s.staleDays)) {
-    const old = positions.filter((p) => quoted(p) && p.priceDate && String(p.quoteSymbol || '').toLowerCase() !== 'manuel' && daysBetween(p.priceDate, today) > Number(s.staleDays) + (lateNav(p) ? NAV_DELAY_DAYS : 0));
+    const old = positions.filter((p) => quoted(p) && p.priceDate && String(p.quoteSymbol || '').toLowerCase() !== 'manuel' && daysBetween(p.priceDate, today) > Number(s.staleDays));
     if (old.length) {
       out.push({
         key: 'stale',

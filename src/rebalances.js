@@ -1035,9 +1035,10 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
     db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('rebalances:cleanup:suspect-v1', new Date().toISOString());
   }
 
-  // Alertes d'un changement que les relevés ne confirment plus (fichier source incomplet, ligne
-  // revenue le lendemain, règles devenues plus strictes) : retirées, l'historique des alertes dit
-  // la même chose que la page Rebalancements. Sans relevé de l'indice, rien n'est jugé.
+  // Alertes d'un faux changement (fichier source incomplet, ligne revenue le lendemain) : les
+  // relevés n'en gardent aucune trace à cette date, elles sont retirées. Un vrai changement, même
+  // sous le seuil de signalement actuel, garde son alerte. Sans relevé plus ancien que l'alerte,
+  // rien n'est jugé.
   const pruneAlerts = (onlyKey = null) => {
     const has = (t) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
     const PREFIX = 'index:rebalance:';
@@ -1049,9 +1050,8 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
       const date = alertKey.slice(-10);
       const key = alertKey.slice(PREFIX.length, -11);
       if (onlyKey && key !== onlyKey) continue;
-      const w = db.prepare('SELECT key, label FROM rebalance_watches WHERE key = ?').get(key);
-      const snaps = w ? loadSnaps(key) : [];
-      if (!snaps.length || eventsFromSnaps(snaps, w).some((e) => e.after === date)) continue;
+      const snaps = loadSnaps(key);
+      if (!snaps.length || snaps[0].date >= date || eventsFromSnapshots(snaps).some((e) => e.after === date)) continue;
       if (has('alerts')) db.prepare('DELETE FROM alerts WHERE key = ?').run(alertKey);
       if (has('index_events')) db.prepare("DELETE FROM index_events WHERE kind = 'rebalance' AND index_key = ? AND date = ?").run(key, date);
     }

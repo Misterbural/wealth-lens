@@ -757,25 +757,12 @@ test('envelopeProgress en vue Année : plafond mensuel × mois couverts par les 
   const txs = [
     { id: 1, amount: -450, date: '2026-08-12', categoryId: 3, status: 'BOOK', excluded: false },
     { id: 2, amount: -600, date: '2026-10-03', categoryId: 4, status: 'BOOK', excluded: false },
+    // Avant le début du budget : exclue, juillet ne compte pas dans les mois couverts.
+    { id: 3, amount: -80, date: '2026-07-28', categoryId: 3, status: 'BOOK', excluded: true },
   ];
   const year = run({ from: '2026-01-01', to: '2026-10-31', mode: 'year' }, txs);
   assert.deepEqual([year.months, year.monthlyLimit, year.limit, year.spent, year.remaining, year.state], [3, 500, 1500, 1050, 450, 'ok']);
   assert.equal(year.cyclePct, 82.6); // 76 jours sur 92 (août à octobre)
   const month = run({ from: '2026-10-01', to: '2026-10-31', mode: 'month' }, [txs[1]]);
   assert.deepEqual([month.months, month.limit, month.state], [1, 500, 'over']);
-});
-
-test('recurringSummary compte le salaire attendu, sauf s’il est déjà suivi comme revenu récurrent', () => {
-  const tx = (date, amount) => ({ date, amount });
-  const salaryTxs = [tx('2026-08-28', 2400), tx('2026-09-28', 2500), tx('2026-10-28', 2600)];
-  const rent = { id: 1, label: 'Loyer', direction: 'expense', cadence: 'monthly', amount: 800, status: 'confirmed', nextDueDate: '2026-12-01' };
-  const next = predictNextSalaryDate({ salaryTxs, today: '2026-11-15' });
-  assert.equal(next.amount, 2500);
-  const res = recurringSummary([rent], '2026-11-15', { nextSalary: next });
-  assert.equal(res.next30Net, 1700);
-  assert.equal(res.salary.amount, 2500);
-  const series = { id: 2, label: 'Salaire', direction: 'income', cadence: 'monthly', amount: 2550, status: 'confirmed', nextDueDate: '2026-11-27' };
-  const tracked = predictNextSalaryDate({ salarySeries: [series], salaryTxs, today: '2026-11-15' });
-  assert.equal(tracked.amount, null);
-  assert.equal(recurringSummary([rent, series], '2026-11-15', { nextSalary: tracked }).next30Net, 1750);
 });

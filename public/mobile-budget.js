@@ -612,10 +612,10 @@ function abosHtml() {
       }).join('')}</div>`).join('')
     : `<h2>${esc(tr('Confirmed (0)', 'Confirmés (0)'))}</h2><div class="card flush"><p class="empty" style="padding:14px">${esc(tr('No confirmed recurring bills.', 'Aucun abonnement confirmé.'))}</p></div>`;
 
-  const hasIncome = (r.monthlyIncome || 0) > 0 || r.salary?.amount > 0;
+  const hasIncome = (r.monthlyIncome || 0) > 0;
   const upcomingTotal = (r.upcoming || []).reduce((s, u) => s + (u.direction === 'income' ? 0 : Number(u.amount) || 0), 0);
   const secondKpi = hasIncome
-    ? `<div class="k"><div class="l">${esc(tr('Net 30d', 'Net 30 j'))}</div><div class="v ${cls(r.next30Net)}">${signedEuro(r.next30Net, 0)}</div><div class="s">${plural(r.upcoming.length, tr('bill', 'échéance'), tr('bills', 'échéances'))}${r.salary?.amount ? esc(tr(' and salary', ' et salaire')) : ''}</div></div>`
+    ? `<div class="k"><div class="l">${esc(tr('Net 30d', 'Net 30 j'))}</div><div class="v ${cls(r.next30Net)}">${signedEuro(r.next30Net, 0)}</div><div class="s">${plural(r.upcoming.length, tr('bill', 'échéance'), tr('bills', 'échéances'))}</div></div>`
     : `<div class="k"><div class="l">${esc(tr('Upcoming (30d)', 'À venir (30 j)'))}</div><div class="v">${euro(upcomingTotal, 0)}</div><div class="s">${plural(r.upcoming.length, tr('bill', 'échéance'), tr('bills', 'échéances'))}</div></div>`;
 
   const us = r.untilSalary;

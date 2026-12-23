@@ -27,7 +27,7 @@ const signedEuro = (v) => `${signOf(v)}${euro(Math.abs(v))}`;
 const pct = (v, d = 1) => (Number.isFinite(v) ? `${nf(v, d)}%` : '—');
 const signedPct = (v, d = 1) => `${signOf(v, d)}${pct(Math.abs(v), d)}`;
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const compact = (v) => (masked ? `${HIDDEN} €` : Math.abs(v) >= 1e6 ? `${(v / 1e6).toLocaleString(locale(), { maximumFractionDigits: 2 })} M€` : `${Math.round(v / 1000).toLocaleString(locale())} k€`);
+const compact = (v) => (masked ? `${HIDDEN} €` : Math.abs(v) >= 1e6 ? `${(v / 1e6).toLocaleString(locale(), { maximumFractionDigits: 2 }).replace('-', '−')} M€` : `${nf(v / 1000)} k€`);
 const numOrNull = (v) => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
 const isoDay = () => parisDate();
 const fmtMonth = (ym) => (isMonth(ym) ? new Date(`${ym}-01T00:00:00Z`).toLocaleDateString(locale(), { month: 'short', year: 'numeric', timeZone: 'UTC' }) : monthLabel(ym));
