@@ -839,15 +839,15 @@ test('liquidités en attente de règlement : gardées, comptées dans le total, 
   const store = await openStore(':memory:');
   store.write('alice', 'positions', [
     { envelope: 'CTO', label: 'ETF', assetClass: 'Actions', quantity: 10, price: 100 },
-    { envelope: 'CTO', label: 'Vente Momentum en attente de règlement', assetClass: 'Liquidités', scope: 'invest', value: 10158.07, pending: true },
+    { envelope: 'CTO', label: 'Vente ETF en attente de règlement', assetClass: 'Liquidités', scope: 'invest', value: 5000.25, pending: true },
     { envelope: 'CTO', label: 'Pas des liquidités', assetClass: 'Actions', quantity: 1, price: 1, pending: true },
   ]);
   const { positions } = store.read('alice');
   assert.deepEqual(positions.map((p) => p.pending), [false, true, false]);
-  assert.equal(pendingCash(positions).total, 10158.07);
-  assert.equal(totals(positions).invested, 1000 + 10158.07 + 1);
+  assert.equal(pendingCash(positions).total, 5000.25);
+  assert.equal(totals(positions).invested, 1000 + 5000.25 + 1);
   assert.ok(!adviceFor({ positions, history: [], todos: [], targets: [], today: '2026-11' }).some((a) => a.title === 'Liquidités à investir'));
-  assert.equal(store.recordPoint('alice', '2026-11-10').total, 11159.07);
+  assert.equal(store.recordPoint('alice', '2026-11-10').total, 6001.25);
   store.close();
 });
 

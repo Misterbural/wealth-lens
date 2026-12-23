@@ -1184,14 +1184,14 @@ test('Budget › Abonnements : dates sans troncature (375 px), regroupement chro
 
   // Crée des abonnements couvrant En retard, 7 prochains jours (dont 2 même date) et mois suivant.
   await postJson('/api/patrimoine/alice/budget/transactions', {
-    op: 'create', date: todayIso, amount: -74, merchantLabel: 'Engie Gaz Elec', categoryId: energie.id, manualAccountId: cc.id,
+    op: 'create', date: todayIso, amount: -60, merchantLabel: 'Engie Gaz Elec', categoryId: energie.id, manualAccountId: cc.id,
   });
   await postJson('/api/patrimoine/alice/budget/recurring', {
     op: 'create', label: 'Zwift Ret', amount: 19.99, cadence: 'monthly', direction: 'expense',
     lastDate: addDaysIso(todayIso, -42), nextDueDate: addDaysIso(todayIso, -12), categoryId: energie.id, status: 'confirmed',
   });
   await postJson('/api/patrimoine/alice/budget/recurring', {
-    op: 'create', label: 'Engie Gaz Elec', amount: 74, cadence: 'monthly', direction: 'expense',
+    op: 'create', label: 'Engie Gaz Elec', amount: 60, cadence: 'monthly', direction: 'expense',
     lastDate: addDaysIso(todayIso, -28), nextDueDate: addDaysIso(todayIso, 2), categoryId: energie.id, status: 'confirmed',
   });
   // Choisit une date dans les 7 prochains jours libre de tout autre récurrent (ex. salaire le 1er du mois).

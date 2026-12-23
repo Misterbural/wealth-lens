@@ -144,7 +144,7 @@ WEALTH_LENS_SESSION_DAYS=30
   - Failed login attempts on `POST /api/auth/login` are rate-limited per IP (HTTP `429` with exponential backoff after 5 failures) plus a global anti-botnet circuit breaker (a browser that already signed in keeps its own quota, so strangers' failures cannot lock you out of it) and anti-spoof proxy IP extraction (`WEALTH_LENS_TRUST_PROXY`).
   - Optional zero-dependency **2FA (TOTP, RFC 6238)** with inline SVG QR enrollment, 8 single-use recovery codes, and emergency CLI reset (`node src/cli.js reset-2fa`) can be activated in **Settings → Security & Password**.
   - Sessions are stored hashed (SHA-256) in SQLite and issued as `HttpOnly; SameSite=Lax` cookies (`Secure` automatically over HTTPS) with 30-day sliding renewal when *"Keep me signed in"* is checked.
-  - Changing the password signs out every other session and, unless you untick the box, disconnects AI clients and mobile widgets. Turning on 2FA asks for the current password.
+  - Changing the password signs out every other session and, unless you untick the box, disconnects AI clients and mobile widgets. Signed-out devices stop receiving notifications and erase their offline copy the next time they reach the server. Turning on 2FA asks for the current password.
   - Pages carry a strict `Content-Security-Policy` (scripts from your server only). Over HTTPS, `Strict-Transport-Security` makes browsers refuse plain HTTP on your domain for 180 days.
   - Manage or revoke individual devices (or sign out all other devices) from **Settings → Security & Password** on both Desktop and Mobile.
   - Machine endpoints keep working independently: `/api/widget` uses `X-Widget-Key`, and `/mcp` uses OAuth 2.1 or scoped `wlm_...` Bearer keys.

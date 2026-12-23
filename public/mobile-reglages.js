@@ -10,6 +10,7 @@ import {
   onSheetRender, openSheet, pct, plural, refreshSheet, save, seg, setLang, sheetOpen, state, t, toast, tr,
 } from '/mobile-core.js';
 import { labelDevice, labelMcpScope, labelSector } from '/i18n-client.js';
+import { forgetLocalCopy } from '/local-copy.js';
 import { drawLensDonuts, lensDonutsHtml, updateLensCompanyCard } from '/lens-donut.js';
 import { projectionSheet } from '/mobile-avenir.js';
 import { openTrackingSheet } from '/mobile-tracking.js';
@@ -325,13 +326,49 @@ export async function registerWorker() {
   } catch {}
 }
 
+/** Patrimoines suivis par les notifications de cet appareil (clé partagée avec le site). */
+function rememberPush(people) {
+  try {
+    if (people?.length) localStorage.setItem('patrimoine-push-people', JSON.stringify(people));
+    else localStorage.removeItem('patrimoine-push-people');
+  } catch {}
+}
+
+/**
+ * État de l'abonnement, rattaché au passage à la session en cours. Le serveur l'oublie quand la
+ * session est fermée (mot de passe changé, appareil déconnecté) : une fois reconnecté, on le renvoie.
+ */
+async function pushStatus(sub) {
+  const st = await api('/api/push/status', { endpoint: sub.endpoint });
+  if (st.subscribed) {
+    rememberPush(st.people);
+    return st;
+  }
+  let people = null;
+  try {
+    people = JSON.parse(localStorage.getItem('patrimoine-push-people') || 'null');
+  } catch {}
+  if (!Array.isArray(people) || !people.length) return st;
+  return api('/api/push/subscribe', { subscription: sub.toJSON(), people, label: 'Wealth Lens Mobile' });
+}
+
+/** À l'ouverture de l'appli : garde l'abonnement de l'appareil à jour, sans rien afficher. */
+export async function keepPush() {
+  if (!pushSupported()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/');
+    const sub = reg && (await reg.pushManager.getSubscription());
+    if (sub) await pushStatus(sub);
+  } catch {}
+}
+
 async function loadPush() {
   local.pushLoaded = true;
   if (!pushSupported()) return;
   try {
     const reg = await navigator.serviceWorker.getRegistration('/');
     const sub = reg && (await reg.pushManager.getSubscription());
-    if (sub) local.push = { ...local.push, ...(await api('/api/push/status', { endpoint: sub.endpoint })), endpoint: sub.endpoint };
+    if (sub) local.push = { ...local.push, ...(await pushStatus(sub)), endpoint: sub.endpoint };
   } catch (e) {
     local.push.error = e.message;
   }
@@ -364,6 +401,7 @@ async function subscribe() {
   }
   const people = [...new Set([...(local.push.people || []), DEFAULT_PERSON, PERSON].filter(Boolean))];
   local.push = { ...local.push, ...(await api('/api/push/subscribe', { subscription: sub.toJSON(), people, label: 'Wealth Lens Mobile' })), endpoint: sub.endpoint };
+  rememberPush(local.push.people);
 }
 
 async function unsubscribe() {
@@ -373,6 +411,7 @@ async function unsubscribe() {
     await api('/api/push/unsubscribe', { endpoint: sub.endpoint });
     await sub.unsubscribe();
   }
+  rememberPush(null);
   local.push = { ...local.push, subscribed: false, people: [], endpoint: null };
 }
 
@@ -671,15 +710,7 @@ async function authRun(fn) {
 }
 
 async function signOutMobile() {
-  try {
-    clearPeopleCache();
-    for (const k of Object.keys(localStorage)) {
-      if (k.startsWith('patrimoine-app-data-')) localStorage.removeItem(k);
-    }
-  } catch {}
-  try {
-    navigator.serviceWorker?.controller?.postMessage({ type: 'logout' });
-  } catch {}
+  forgetLocalCopy();
   try {
     await api('/api/auth/logout', {});
   } catch {}
@@ -2071,6 +2102,7 @@ document.addEventListener('change', (e) => {
       if (!sub) throw new Error(tr('Notifications disabled on this device.', 'Notifications désactivées sur ce téléphone.'));
       const people = (local.push.people || []).filter((x) => x !== PERSON).concat(on ? [PERSON] : []);
       local.push = { ...local.push, ...(await api('/api/push/subscribe', { subscription: sub.toJSON(), people, label: 'Wealth Lens Mobile' })), endpoint: sub.endpoint };
+      rememberPush(local.push.people);
     });
   }
   if (el.matches('[data-alert-setting]')) {

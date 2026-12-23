@@ -392,3 +392,39 @@ test('OAuth 2.1 refresh-token replay triggers family revocation and RFC 7009 /oa
     await close();
   }
 });
+
+test('Dynamic registration: size limits, and a flood never evicts a client the owner authorized', async () => {
+  const { openStore } = await import('../src/patrimoine-store.js');
+  const { openOAuthMcp } = await import('../src/oauth-mcp.js');
+  const store = await openStore(':memory:');
+  let clock = Date.parse('2026-12-01T12:00:00Z');
+  const oauth = openOAuthMcp(store, { now: () => clock });
+  const redirectUri = 'https://claude.ai/api/mcp/auth_callback';
+  assert.throws(() => oauth.registerClient({ redirect_uris: [`https://claude.ai/${'x'.repeat(2000)}`] }), /redirect_uris/);
+
+  store.createPerson({ name: 'Alex' });
+  const { client_id: clientId } = oauth.registerClient({ client_name: 'Claude', redirect_uris: [redirectUri] });
+  const { client_id: unused } = oauth.registerClient({ client_name: 'Never authorized', redirect_uris: [redirectUri] });
+  const { verifier, challenge } = makePkce();
+  const params = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirectUri, code_challenge: challenge, code_challenge_method: 'S256' });
+  params.set('csrf', extractCsrf(await oauth.renderConsentPage(params)));
+  params.set('decision', 'approve');
+  const code = new URL(await oauth.handleConsentDecision(params)).searchParams.get('code');
+  const flood = () => {
+    for (let i = 0; i < 250; i++) {
+      clock += 1000;
+      oauth.registerClient({ redirect_uris: ['https://flood.example/cb'] }, `ip-${i}`);
+    }
+  };
+  // Code issued but not exchanged yet, then tokens issued: the client survives both.
+  const count = () => store.db.prepare('SELECT COUNT(*) AS n FROM oauth_clients').get().n;
+  flood();
+  clock -= 250 * 1000;
+  const tokens = oauth.exchangeToken({}, { grant_type: 'authorization_code', client_id: clientId, redirect_uri: redirectUri, code, code_verifier: verifier });
+  clock += 3600_000;
+  flood();
+  assert.match(oauth.exchangeToken({}, { grant_type: 'refresh_token', client_id: clientId, refresh_token: tokens.refresh_token }).access_token, /^wlo_/);
+  assert.throws(() => oauth.exchangeToken({}, { grant_type: 'refresh_token', client_id: unused, refresh_token: 'x' }), /Unknown OAuth client_id/);
+  assert.equal(count(), 201);
+  store.close();
+});
