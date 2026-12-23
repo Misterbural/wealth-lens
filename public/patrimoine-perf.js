@@ -2,7 +2,7 @@
 // « Fiscalité » (impôt estimé en cas de vente, enveloppe par enveloppe) de la
 // page /patrimoine. Les calculs sont dans src/patrimoine-ledger.js.
 import {
-  ACCOUNT_KINDS, accountList, benchAu, benchDans, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, CRYPTO_BENCHMARK, isBondKey, isCryptoKey, orderGroups, isScpiKey, isEquityKey, buyPriceAt, priceChanges, costBasis, FEE_KINDS, FEE_PERIODS, frDate, groupKeys, ledger, perfMovements, priceIndex, ledgerFor, marketPrice, MOVEMENT_TYPES, PERIODS, performance, positionKey, saleTax, saleTaxSummary, sessionPerformance, startingMovements,
+  ACCOUNT_KINDS, accountList, benchAu, benchDans, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, CRYPTO_BENCHMARK, isBondKey, isCryptoKey, orderGroups, isScpiKey, isEquityKey, buyPriceAt, priceChanges, costBasis, FEE_KINDS, FEE_PERIODS, frDate, gainStart, groupKeys, ledger, perfMovements, priceIndex, ledgerFor, marketPrice, MOVEMENT_TYPES, PERIODS, performance, positionKey, saleTaxes, saleTaxSummary, sessionPerformance, startingMovements,
 } from '/patrimoine-ledger.js';
 import { ASSET_CLASSES, isValueClass, isLongTerm, parisDate, positionValue, totals } from '/patrimoine-model.js';
 import { envelopeLogo, INSTITUTION_LIST, logoHtml } from '/brand-logos.js';
@@ -84,19 +84,25 @@ export function setupPerf(ctx) {
 
   async function loadPrices() {
     const person = state.person;
+    // Performance et Fiscalité (valeur des enveloppes aux dates de retrait) dépendent de ces cours.
+    const rerender = () => {
+      if (state.tab === 'performance') renderPerformance();
+      // Pas pendant une saisie (type ou date d'ouverture d'une enveloppe) : elle serait perdue.
+      else if (state.tab === 'fiscalite' && !document.activeElement?.matches('input, select, textarea')) renderFiscalite();
+    };
     if (local.pricesFor === person && local.prices) return;
     setPrices([]);
     local.pricesFor = person;
     const base = `/api/patrimoine/${encodeURIComponent(person)}`;
     try {
       setPrices((await api(`${base}/prices`)).prices || []);
-      if (state.tab === 'performance') renderPerformance();
+      rerender();
       // Complète l'historique (Yahoo, une fois par jour) puis recalcule.
       if (movements().length) {
         const r = await api(`${base}/price-history`, {});
         if (r.added && state.person === person) {
           setPrices((await api(`${base}/prices`)).prices || []);
-          if (state.tab === 'performance') renderPerformance();
+          rerender();
         }
       }
     } catch {
@@ -150,7 +156,7 @@ export function setupPerf(ctx) {
     const title = tr(
       `Same amounts on the same dates ${inBench(label)}: gain ${signedEuro(b.gain)}, ${r.endValue > 0.005 ? `value ${euro(b.endValue)}` : `remaining ${euro(b.endValue)}`}, index ${perfPct(b.twr)} over the period`,
       `Mêmes montants aux mêmes dates ${benchDans(label)} : plus-value ${signedEuro(b.gain)}, ${r.endValue > 0.005 ? `valeur ${euro(b.endValue)}` : `reste ${euro(b.endValue)}`}, indice ${perfPct(b.twr)} sur la période`,
-    );
+    ) + (b.asOf ? tr(` (index stopped at each line’s last price date, ${frDate(b.asOf)} for the oldest)`, ` (indice arrêté à la date du dernier cours de chaque ligne, ${frDate(b.asOf)} pour la plus ancienne)`) : '');
     const bIrr = r.irrShort ? `<td class="num muted" title="${esc(SHORT_HOLD())}">n/s</td>` : `<td class="num ${cls(b.irr)}">${perfPct(b.irr)}</td>`;
     return `<td class="num ${cls(b.diff)}" title="${esc(title)}">${signedEuro(b.diff)}</td>${bIrr}`;
   }
@@ -702,15 +708,11 @@ export function setupPerf(ctx) {
 
   function renderFiscalite() {
     if (!data()) return;
+    if (local.pricesFor !== state.person) loadPrices();
     const d = data();
     const list = accountList({ positions: d.positions, movements: movements(), accounts: accounts() });
     const allowance = Number(d.settings?.rente?.avAllowance) || 4600;
-    const results = list.map((a) => saleTax({
-      account: a,
-      positions: d.positions.filter((p) => (p.envelope || 'Sans enveloppe') === a.name),
-      movements: movements(),
-      avAllowance: allowance,
-    }));
+    const results = saleTaxes({ accounts: list, positions: d.positions, movements: movements(), prices: local.index || [], avAllowance: allowance });
     const totalValue = totals(d.positions).total;
     const s = saleTaxSummary(results, totalValue);
     const envSub = tr(`${s.knownCount} of ${s.totalCount} account${s.totalCount > 1 ? 's' : ''}`, `${s.knownCount} enveloppe${s.knownCount > 1 ? 's' : ''} sur ${s.totalCount}`);
@@ -952,12 +954,7 @@ export function setupPerf(ctx) {
     periodReturn(list, period) {
       if (!local.prices?.length) return null;
       const todayIso = parisDate();
-      const shiftDays = (d) => {
-        const dt = new Date(`${todayIso}T12:00:00Z`);
-        dt.setUTCDate(dt.getUTCDate() - d);
-        return dt.toISOString().slice(0, 10);
-      };
-      const from = { '1w': shiftDays(7), '1m': shiftDays(30), ytd: `${todayIso.slice(0, 4)}-01-01`, '1y': shiftDays(365), '3y': shiftDays(1095) }[period];
+      const from = gainStart(period, todayIso);
       if (!from && period !== '1d') return null;
       const of = (keys) => {
         const args = { keys, positions: data().positions, movements: perfMs(), prices: local.index, cache: local.cache, asOf: todayIso };

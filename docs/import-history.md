@@ -19,6 +19,8 @@ Wealth Lens stores historical wealth in **two SQLite tables** per profile (see [
    - Closed automatically at the end of each month from the last known dated point of that month.
    - Powers the **Monthly Snapshots** table, monthly delta chips, and the theoretical/projection curve (`buildCurve()`).
 
+- A point recorded at the close with a late quote (funds published one or more days later) is corrected when that quote arrives, for 31 days, along with the monthly snapshot taken from it. A point you entered or imported is never changed.
+
 ### How [`realSeries(history, points)`](../src/patrimoine-model.js) Combines Both
 
 - Every monthly snapshot in `history` is anchored at the **last calendar day of its month** (e.g. `2025-03` → `2025-03-31`).

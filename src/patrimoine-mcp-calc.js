@@ -9,12 +9,12 @@ import path from 'node:path';
 
 import {
   addMonths, buildCurve, contributionBySupport, currentMonth, defaultMonteCarlo, equityLines, gainShareAt, isLongTerm, isMonth, monteCarlo,
-  monthIndex, monthlyLogReturns, positionValue, RENTE_DEFAULTS, renteVerdict, simulateRente, status, targetEquityLines, TAX_RULES,
+  monthIndex, monthlyLogReturns, nextContribution, positionValue, RENTE_DEFAULTS, renteVerdict, simulateRente, status, targetEquityLines, TAX_RULES,
   taxGroup, toTodayEuros, totals, weightedReturn, withdrawalTax, yearlyReview,
 } from './patrimoine-model.js';
 import {
   ACCOUNT_KINDS, accountList, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, contributionCeilings, contributionsByEnvelope, CRYPTO_BENCHMARK, groupKeys,
-  isBondKey, isCryptoKey, isEquityKey, keyAssetClass, ledger, orderGroups, performance, perfMovements, PERIODS, positionKey, priceIndex, saleTax,
+  isBondKey, isCryptoKey, isEquityKey, keyAssetClass, ledger, orderGroups, performance, perfMovements, PERIODS, positionKey, priceIndex, saleTaxes,
 } from './patrimoine-ledger.js';
 import { readMsciMonthly } from './backtest-data.js';
 import { PROJECT_ROOT } from './sources.js';
@@ -119,6 +119,7 @@ function perfRow(r) {
         twrPct: r2(r.bench.twr),
         triAnnuelPct: r2(r.bench.irr),
         ecartEuros: r0(r.bench.diff),
+        ...(r.bench.asOf && { arreteAu: r.bench.asOf, pourquoi: 'Indice arrêté à la date du dernier cours de chaque ligne (date de la plus ancienne), pour comparer les mêmes jours.' }),
       },
     }),
     ...(r.warnings?.length && { avertissements: r.warnings }),
@@ -189,15 +190,8 @@ export function performanceTool(data, prices, args) {
 
 // ------------------------------------------------------------------ versement
 
-const monthlyNow = (settings) => {
-  const list = settings?.projection?.contributions || [];
-  const today = currentMonth();
-  const hit = list.find((c) => !isMonth(c.until) || monthIndex(c.until) >= monthIndex(today)) || list.at(-1);
-  return numOr(hit?.monthly, 0);
-};
-
 export function contributionTool(data, args) {
-  const amount = numOr(args.montant, monthlyNow(data.settings));
+  const amount = numOr(args.montant, nextContribution(data.settings));
   if (!(amount > 0)) throw new ToolError('Montant à préciser : aucun apport mensuel n’est prévu dans les réglages.');
   const saved = data.settings?.contribution || {};
   const envelope = args.enveloppe ?? saved.envelope ?? '';
@@ -368,6 +362,8 @@ export function renteTool(data, args) {
     },
     besoinBrutAnnuel: r0(sim.grossYearly),
     capitalNecessaire: r0(sim.needed),
+    capitalSelonLeTauxDeRetrait: Number.isFinite(sim.neededByRate) ? r0(sim.neededByRate) : null,
+    capitalQuiTientJusquALAgeDeFin: r0(sim.lastingCapital),
     capitalNecessaireEnEurosDeLEpoque: r0(sim.neededNominal),
     reserveDeSecurite: r0(sim.reserve),
     objectifAtteint: sim.reached ? { mois: sim.reached.month, age: sim.reached.age === null || sim.reached.age === undefined ? null : r2(sim.reached.age) } : null,
@@ -419,14 +415,15 @@ export async function exposureTool(data, args, compute) {
 
 // ------------------------------------------------------------------ fiscalité
 
-export function taxTool(data) {
+export function taxTool(data, prices = []) {
   const { positions, movements } = data;
   const list = accountList({ positions, movements, accounts: data.accounts });
   const allowance = numOr(data.settings?.rente?.avAllowance, 4600);
   const contrib = contributionsByEnvelope(movements);
   const ceilings = contributionCeilings({ positions, movements, accounts: data.accounts });
-  const rows = list.map((a) => {
-    const t = saleTax({ account: a, positions: positions.filter((p) => (p.envelope || 'Sans enveloppe') === a.name), movements, avAllowance: allowance });
+  const taxes = saleTaxes({ accounts: list, positions, movements, prices, avAllowance: allowance });
+  const rows = list.map((a, i) => {
+    const t = taxes[i];
     const c = contrib[a.name];
     const cap = ceilings[a.name];
     return {

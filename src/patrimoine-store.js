@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { normalizeAssetClass, normalizeMovementType, SUPPORTED_LANGS } from './i18n.js';
-import { ASSET_CLASSES, RENTE_DEFAULTS, applyTargetChanges, currentMonth, parisDate, EURO_FUND_RE, isMonth, normalizeScope, pendingPlan, positionValue, totals } from './patrimoine-model.js';
+import { ASSET_CLASSES, RENTE_DEFAULTS, applyTargetChanges, currentMonth, parisDate, EURO_FUND_RE, isLongTerm, isMonth, normalizeScope, pendingPlan, positionValue, totals } from './patrimoine-model.js';
 import { TODO_KINDS, TODO_REPEATS } from './patrimoine-todos.js';
 import { ACCOUNT_KINDS, FEE_PERIODS, managementFees, MOVEMENT_TYPES, positionKey, PRICE_CHANGE_SOURCE } from './patrimoine-ledger.js';
 
@@ -105,6 +105,8 @@ CREATE TABLE IF NOT EXISTS target_plan (
   date TEXT, age REAL, note TEXT, changes TEXT NOT NULL, applied_at TEXT);
 CREATE TABLE IF NOT EXISTS points (
   person TEXT NOT NULL, date TEXT NOT NULL, total REAL NOT NULL, invested REAL, source TEXT, PRIMARY KEY (person, date));
+CREATE TABLE IF NOT EXISTS point_late_prices (
+  person TEXT NOT NULL, date TEXT NOT NULL, total REAL NOT NULL, lines TEXT NOT NULL, PRIMARY KEY (person, date));
 CREATE TABLE IF NOT EXISTS todos (
   id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0,
   text TEXT NOT NULL, amount REAL, due TEXT, done INTEGER NOT NULL DEFAULT 0, done_at TEXT, created_at TEXT);
@@ -293,6 +295,11 @@ function cleanTargetChange(e) {
   const appliedAt = str(e.appliedAt, 10);
   return { date: date || null, age: date ? null : age, note: str(e.note, 500), changes, appliedAt: appliedAt && DATE_RE.test(appliedAt) ? appliedAt : null };
 }
+/** Au-delà, un point dont une ligne attend encore son cours n'est plus corrigé. */
+const LATE_PRICE_DAYS = 31;
+const LATE_PRICE_MAX_RATIO = 1.4;
+/** Note d'un relevé mensuel tiré du point de cette date. */
+const autoNote = (date) => `Relevé automatique du ${date.split('-').reverse().join('/')}`;
 function cleanPoint(p) {
   if (!DATE_RE.test(p.date || '')) throw new Error(`Invalid date: "${p.date}" (YYYY-MM-DD expected).`);
   const total = optNum(p.total);
@@ -691,7 +698,7 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
     deletePerson(id) {
       const existing = person(id);
       tx(() => {
-        for (const tbl of ['positions', 'history', 'targets', 'target_plan', 'points', 'todos', 'notes', 'movements', 'accounts', 'prices', 'day_quotes', 'goals']) {
+        for (const tbl of ['positions', 'history', 'targets', 'target_plan', 'points', 'point_late_prices', 'todos', 'notes', 'movements', 'accounts', 'prices', 'day_quotes', 'goals']) {
           db.prepare(`DELETE FROM ${tbl} WHERE person = ?`).run(id);
         }
         const existingTables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name));
@@ -897,12 +904,69 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
       person(id);
       db.prepare('UPDATE persons SET prices_at = ? WHERE id = ?').run(iso, id);
     },
-    /** Point daté (valeur du jour) : alimente la courbe entre deux relevés mensuels. */
+    /**
+     * Point daté (valeur du jour) : alimente la courbe entre deux relevés mensuels. Un point
+     * automatique garde à part les lignes dont le cours est plus ancien que lui (fonds publiés avec
+     * un ou plusieurs jours de retard), pour correctLatePoints.
+     */
     recordPoint(id, date, source = 'auto') {
-      const t = totals(read(id).positions);
+      const { positions } = read(id);
+      const t = totals(positions);
       const p = cleanPoint({ date, total: Math.round(t.total * 100) / 100, invested: Math.round(t.invested * 100) / 100, source });
       db.prepare('INSERT OR REPLACE INTO points (person, date, total, invested, source) VALUES (?, ?, ?, ?, ?)').run(id, p.date, p.total, p.invested, p.source);
+      const late = source !== 'auto' ? [] : positions
+        .filter((x) => x.assetClass !== 'Crypto' && Number(x.quantity) > 0 && Number(x.price) > 0 && x.priceDate && x.priceDate < date)
+        .map((x) => ({ key: positionKey(x), quantity: x.quantity, price: x.price, date: x.priceDate, longTerm: isLongTerm(x) }));
+      if (late.length) db.prepare('INSERT OR REPLACE INTO point_late_prices (person, date, total, lines) VALUES (?, ?, ?, ?)').run(id, p.date, p.total, JSON.stringify(late));
+      else db.prepare('DELETE FROM point_late_prices WHERE person = ? AND date = ?').run(id, p.date);
       return p;
+    },
+    /**
+     * Corrige les points automatiques récents quand le cours d'un jour déjà enregistré arrive après
+     * coup : seule la différence de cours des lignes en retard est ajoutée, les quantités restent
+     * celles du jour. Le relevé mensuel tiré de ce point suit. Un point modifié ou remplacé entre-temps
+     * (saisie, import) n'est plus touché. Renvoie les dates corrigées.
+     */
+    correctLatePoints(id, today = parisDate()) {
+      person(id);
+      const oldest = new Date(Date.parse(`${today}T00:00:00Z`) - LATE_PRICE_DAYS * 86_400_000).toISOString().slice(0, 10);
+      const forget = db.prepare('DELETE FROM point_late_prices WHERE person = ? AND date = ?');
+      const priceAt = db.prepare('SELECT date, price FROM prices WHERE person = ? AND key = ? AND date > ? AND date <= ? ORDER BY date DESC LIMIT 1');
+      const cents = (v) => Math.round(v * 100) / 100;
+      const corrected = [];
+      tx(() => {
+        db.prepare('DELETE FROM point_late_prices WHERE person = ? AND date < ?').run(id, oldest);
+        for (const row of db.prepare('SELECT date, total, lines FROM point_late_prices WHERE person = ? ORDER BY date').all(id)) {
+          const point = db.prepare('SELECT total, invested, source FROM points WHERE person = ? AND date = ?').get(id, row.date);
+          if (!point || point.source !== 'auto' || Math.abs(point.total - row.total) > 0.005) {
+            forget.run(id, row.date);
+            continue;
+          }
+          let { total, invested } = point;
+          let changed = false;
+          const lines = JSON.parse(row.lines).map((l) => {
+            const found = priceAt.get(id, l.key, l.date, row.date);
+            // Écart énorme : division du titre ou erreur de la source, pas une variation de cours.
+            if (!found || !(Math.max(found.price / l.price, l.price / found.price) <= LATE_PRICE_MAX_RATIO)) return l;
+            const diff = l.quantity * (found.price - l.price);
+            total += diff;
+            if (l.longTerm && invested !== null) invested += diff;
+            changed = true;
+            return { ...l, price: found.price, date: found.date };
+          });
+          if (!changed) continue;
+          total = cents(total);
+          invested = invested === null ? null : cents(invested);
+          db.prepare('UPDATE points SET total = ?, invested = ? WHERE person = ? AND date = ?').run(total, invested, id, row.date);
+          db.prepare('UPDATE history SET total = ?, invested = ? WHERE person = ? AND month = ? AND note = ? AND abs(total - ?) < 0.005')
+            .run(total, invested, id, row.date.slice(0, 7), autoNote(row.date), point.total);
+          const waiting = lines.filter((l) => l.date < row.date);
+          if (waiting.length) db.prepare('UPDATE point_late_prices SET total = ?, lines = ? WHERE person = ? AND date = ?').run(total, JSON.stringify(waiting), id, row.date);
+          else forget.run(id, row.date);
+          if (cents(total - point.total)) corrected.push(row.date);
+        }
+      });
+      return corrected;
     },
     /**
      * Relevé mensuel tiré du dernier point du mois. Sans « replace », seulement
@@ -913,7 +977,7 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
       if (!replace && data.history.some((h) => h.month === month)) return false;
       const last = data.points.filter((p) => p.date.startsWith(`${month}-`)).at(-1);
       if (!last) return false;
-      const history = [...data.history.filter((h) => h.month !== month), { month, total: last.total, invested: last.invested, detail: null, note: `Relevé automatique du ${last.date.split('-').reverse().join('/')}` }];
+      const history = [...data.history.filter((h) => h.month !== month), { month, total: last.total, invested: last.invested, detail: null, note: autoNote(last.date) }];
       history.sort((a, b) => a.month.localeCompare(b.month));
       this.write(id, 'history', history);
       return true;

@@ -3113,3 +3113,26 @@ test('site & appli : cible dans le temps (programmer un changement à un âge, �
     await mobile.context.close();
   }
 });
+
+test('Fiscalité ouverte directement (site & appli) : les cours enregistrés sont chargés, comme dans l’onglet Performance', async () => {
+  const { context, page, errors } = await openApp();
+  const isPrices = (r) => /\/api\/patrimoine\/[^/]+\/prices$/.test(new URL(r.url()).pathname) && r.ok();
+  try {
+    let loaded = page.waitForResponse(isPrices, { timeout: 10000 });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${base}/patrimoine`);
+    await page.waitForSelector('#hero-total', { state: 'visible' });
+    await page.evaluate(() => document.querySelector('#subtabs [data-tab="fiscalite"]').click());
+    await loaded;
+    loaded = page.waitForResponse(isPrices, { timeout: 10000 });
+    await page.setViewportSize(PHONE);
+    await page.goto(`${base}/app`);
+    await goTo(page, 'portefeuille');
+    await page.click('[data-pf-sub="tax"]');
+    await loaded;
+    await page.waitForSelector('#main .tax-zero', { state: 'visible', timeout: 10000 });
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});

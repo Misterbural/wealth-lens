@@ -3,7 +3,7 @@
 // PRU des positions de départ, suppression). Quantités et PRU découlent du journal.
 import { ASSET_CLASSES, EURO_FUND_RE, isValueClass, isClosedLine, isLongTerm, looksLikeCurrentAccount, linkToGoal, normalizeScope, positionValue, SCOPES, sortPocketsByClass, totals } from '/patrimoine-model.js';
 import { groupLogo, lineLogo, logoHtml } from '/brand-logos.js';
-import { buyPriceAt, contributionCeilings, costBasis, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, performance, perfMovements, positionKey, sessionPerformance, sessionStart, startingMovements } from '/patrimoine-ledger.js';
+import { buyPriceAt, contributionCeilings, costBasis, gainStart, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, performance, perfMovements, positionKey, sessionPerformance, sessionStart, startingMovements } from '/patrimoine-ledger.js';
 import { drawChart as drawPerfChart, invalidatePrices, loadedPrices, loadPrices, perfHtml, taxHtml } from '/mobile-perf.js';
 import {
   $, api, base, chev, cls, confirmTap, DAY, dayText, esc, euro, hooks, labelClass, labelScope, num, openSheet, pct, plural, pref, qty, refreshSheet, save, seg, setPref,
@@ -43,18 +43,10 @@ const PF_PERIODS = [
   ['5y', tr('5 years', '5 ans'), tr('5Y', '5A')],
   ['all', tr('Since inception', 'Depuis le début'), tr('All', 'Tout')],
 ];
-const isoDay = (d) => d.toISOString().slice(0, 10);
 function periodFrom(period) {
   const now = today();
-  const d = new Date(`${now}T00:00:00Z`);
-  if (period === 'ytd') return `${now.slice(0, 4)}-01-01`;
   // 1 jour : la dernière séance, pas la veille du calendrier (0 € dès minuit et le week-end).
-  if (period === '1d') return sessionStart(state.data.positions, now);
-  if (period === '7d') return isoDay(new Date(d.getTime() - 7 * DAY));
-  const months = { '1m': 1, '3m': 3, '6m': 6, '1y': 12, '3y': 36, '5y': 60 }[period];
-  if (!months) return null;
-  d.setUTCMonth(d.getUTCMonth() - months);
-  return isoDay(d);
+  return period === '1d' ? sessionStart(state.data.positions, now) : gainStart(period, now);
 }
 const ISIN_RE = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
 function manualPrice(p) {

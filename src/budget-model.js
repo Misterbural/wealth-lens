@@ -615,7 +615,7 @@ export function buildCashflowGraph({ transactions = [], categories = [], account
   }
   const restSum = round2(rest.reduce((s, g) => s + g.total, 0));
   if (restSum > 0.005) {
-    sinks.push({ key: 'exp:other-rollup', kind: 'expense', label: 'Autres dépenses', color: '#94a3b8', value: restSum });
+    sinks.push({ key: 'exp:other-rollup', kind: 'expense', label: 'Autres catégories', color: '#94a3b8', value: restSum });
   }
 
   // 5. Équilibrage strict du hub (conservation sum(sources) === sum(sinks)).
@@ -779,15 +779,30 @@ export function cadenceLabel(cadence, lang) {
   return cadenceLabels(lang)[cadence] || cadence || '';
 }
 
-/** Ajoute une échéance selon la cadence. */
-export function nextCadenceDate(isoDate, cadence) {
+/**
+ * Ajoute une échéance selon la cadence. dayOfMonth : jour habituel, pour qu'un prélèvement du 31
+ * passe au 28 février puis revienne au 31 mars.
+ */
+export function nextCadenceDate(isoDate, cadence, dayOfMonth = null) {
   const p = parseDate(isoDate);
   if (!p) return isoDate;
   if (cadence === 'weekly') return addDays(isoDate, 7);
   const monthsMap = { monthly: 1, bimonthly: 2, quarterly: 3, semiannual: 6, annual: 12 };
   const addM = monthsMap[cadence] || 1;
   const target = addMonthsYM(p.y, p.m, addM);
-  return fmtDate(target.y, target.m, clampDay(target.y, target.m, p.d));
+  return fmtDate(target.y, target.m, clampDay(target.y, target.m, dayOfMonth || p.d));
+}
+
+/**
+ * Jour du mois habituel d'une série, d'après ses dates connues (la dernière en dernier) : celui de la
+ * dernière date, sauf si elle tombe un dernier jour de mois (28 février, 30 avril…) : le jour le plus
+ * tardif des dates récentes est alors le vrai (29, 30 ou 31).
+ */
+export function billingDay(dates) {
+  const list = (dates || []).map(parseDate).filter(Boolean).slice(-4);
+  const last = list.at(-1);
+  if (!last) return null;
+  return last.d === daysInMonth(last.y, last.m) ? Math.max(...list.map((p) => p.d)) : last.d;
 }
 
 /** Statut calculé à la lecture : scheduled, due_soon (≤ 7 j), late, stale (≥ 2 échéances manquées). */
@@ -854,15 +869,17 @@ export function estimateSalaryDate(yearMonth, payDay) {
 export function predictNextSalaryDate({ salarySeries = [], salaryTxs = [], today = parisDate() } = {}) {
   // Principal crédit de chaque mois (un acompte en milieu de mois ne déplace pas le jour de paie).
   const txs = (salaryTxs || []).filter((t) => t?.date && parseDate(t.date) && t.date <= today && Number(t.amount) > 0);
-  const top = Math.max(0, ...txs.map((t) => Number(t.amount)));
   const byMonth = new Map();
   for (const t of txs) {
-    if (Number(t.amount) < top * 0.5) continue;
     const k = t.date.slice(0, 7);
     const cur = byMonth.get(k);
     if (!cur || Number(t.amount) > Number(cur.amount) || (Number(t.amount) === Number(cur.amount) && t.date > cur.date)) byMonth.set(k, t);
   }
-  const mains = [...byMonth.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+  // Salaire habituel : médiane de ces crédits. Une prime (mois à deux ou trois fois le salaire) ne
+  // fait pas passer les mois normaux pour des acomptes ; un mois sous la moitié en est un.
+  const sizes = [...byMonth.values()].map((t) => Number(t.amount)).sort((a, b) => a - b);
+  const usual = sizes.length ? (sizes[(sizes.length - 1) >> 1] + sizes[sizes.length >> 1]) / 2 : 0;
+  const mains = [...byMonth.values()].filter((t) => Number(t.amount) >= usual * 0.5).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
   const history = mains.map((t) => t.date).sort();
 
   const fromSeries = (salarySeries || [])
@@ -913,7 +930,18 @@ export function recurringSummary(list = [], today = parisDate(), { nextSalary = 
 
       // Projette les échéances tombant dans [today, today + 30 j] uniquement pour les séries à jour
       // (une série en retard ne doit pas être avancée silencieusement comme si le prélèvement avait repris).
-      if (runtimeStatus !== 'late') {
+      // Seule l'échéance manquée elle-même reste due : un prélèvement décalé d'un ou deux jours
+      // (week-end, jour férié) n'est pas encore payé, comme au calendrier. Un mois au plus : un
+      // abonnement annuel résilié ne doit pas rester à payer pendant un an.
+      if (runtimeStatus === 'late' && today < nextCadenceDate(s.nextDueDate, s.cadence) && daysBetween(s.nextDueDate, today) <= 31) {
+        upcoming.push({ id: s.id, label: s.label, date: s.nextDueDate, amount: s.amount, direction: s.direction, categoryId: s.categoryId, late: true });
+        next30Net += s.direction === 'income' ? s.amount : -s.amount;
+        if (salaryDate && s.direction === 'expense') {
+          untilSalaryExpense += s.amount;
+          untilSalaryCount++;
+        }
+      } else if (runtimeStatus !== 'late') {
+        const dom = billingDay([s.lastDate, s.nextDueDate]);
         let due = s.nextDueDate;
         let guard = 0;
         const horizon = salaryDate && salaryDate > horizon30 ? salaryDate : horizon30;
@@ -927,7 +955,7 @@ export function recurringSummary(list = [], today = parisDate(), { nextSalary = 
             untilSalaryExpense += s.amount;
             untilSalaryCount++;
           }
-          due = nextCadenceDate(due, s.cadence);
+          due = nextCadenceDate(due, s.cadence, dom);
           guard++;
         }
       }
@@ -1036,10 +1064,11 @@ export function subscriptionCalendar({ items = [], salary = null, yearMonth = nu
     }
     // À venir : depuis la prochaine échéance.
     if (s.nextDueDate && parseDate(s.nextDueDate)) {
+      const dom = billingDay([s.lastDate, s.nextDueDate]);
       let d = s.nextDueDate;
       for (let guard = 0; d <= last && guard < 120; guard++) {
         if (!(s.lastDate && d <= s.lastDate)) add(d, d < today ? 'late' : 'due');
-        d = nextCadenceDate(d, s.cadence);
+        d = nextCadenceDate(d, s.cadence, dom);
       }
     }
     for (const [date, state] of occ) {
@@ -1363,7 +1392,9 @@ export function groupUpcomingByDate(upcoming = [], today = parisDate(), lang) {
 
 /**
  * Estime les dépenses essentielles mensuelles sur les 6 derniers cycles complets
- * (exclut impérativement le cycle en cours ; minimum 2 cycles non vides requis).
+ * (exclut impérativement le cycle en cours ; minimum 2 cycles avec des dépenses requis).
+ * Un cycle sans aucune dépense, ou commencé avant le début de l'historique bancaire, n'est pas un mois
+ * de vie complet : le compter ferait baisser la moyenne et gonflerait le matelas de sécurité.
  */
 export function estimateEssentialExpenses({ transactions = [], categories = [], accounts = [], cycleStartDay = 1, today = parisDate() }) {
   const ranges = completedCycleRanges(today, cycleStartDay, 6);
@@ -1376,9 +1407,15 @@ export function estimateEssentialExpenses({ transactions = [], categories = [], 
   let totalEssential = 0;
   let totalCheckingDebits = 0;
 
-  for (const r of ranges) {
-    const inCycle = (transactions || []).filter((t) => !t.excluded && t.status === 'BOOK' && t.date >= r.from && t.date <= r.to);
-    if (!inCycle.length) continue;
+  const isSpending = (t) => Number(t.amount) < 0 && byCat.get(t.categoryId)?.kind !== 'transfer';
+  const valid = (transactions || []).filter((t) => !t.excluded && t.status === 'BOOK');
+  const first = valid.reduce((d, t) => (!d || t.date < d ? t.date : d), null);
+  const spent = ranges
+    .map((r) => ({ r, inCycle: valid.filter((t) => t.date >= r.from && t.date <= r.to) }))
+    .filter(({ inCycle }) => inCycle.some(isSpending));
+  // Premier cycle de l'historique, entamé depuis plus de 5 jours : écarté s'il en reste assez.
+  const whole = spent.filter(({ r }) => first <= addDays(r.from, 5));
+  for (const { inCycle } of whole.length >= 2 ? whole : spent) {
     activeCycles++;
     for (const t of inCycle) {
       const amt = Number(t.amount);

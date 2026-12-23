@@ -5,7 +5,7 @@
 //   /api/widget) : elle ne renvoie que des pourcentages, jamais de montant, et refuse
 //   toute requête sans clé valable. Cours rafraîchis comme à l'ouverture de l'appli
 //   (au plus toutes les 10 minutes en bourse).
-// - Récapitulatif de la séance : notification push après la clôture (17 h 35), si
+// - Récapitulatif de la séance : notification push après la clôture (17 h 55), si
 //   l'option est cochée (Réglages › Notifications, réglage alerts.closeSummary).
 //
 // Variation = dernier cours / cours de référence donné par la source avec ce cours (table
@@ -15,7 +15,7 @@
 // fonds Indépendance AM), SCPI, liquidités, prix manuels.
 
 import crypto from 'node:crypto';
-import { positionKey } from './patrimoine-ledger.js';
+import { movementFlow, positionKey } from './patrimoine-ledger.js';
 import { positionValue } from './patrimoine-model.js';
 
 const SCHEMA = `
@@ -59,10 +59,34 @@ const groupName = (p) => (p.assetClass === 'Crypto' ? p.label : p.pocket || p.la
  * euros (gain, par ligne et au total), la valeur des lignes suivies (value) et le cours actuel en
  * euros (price, par ligne ; null si la poche regroupe plusieurs supports), et pour l'en-tête la date
  * et l'heure des cours de bourse (market : { date, at }) et des cours crypto (crypto : { at }).
+ * movements (journal) : les parts achetées ou vendues pendant la séance gagnent depuis leur prix
+ * d'achat (ou jusqu'à leur prix de vente), pas depuis la clôture de la veille, comme la période 1J.
+ * Le pourcentage d'une ligne reste celui de son cours. Cryptos : 24 h glissantes, sans ce détail.
  */
-export function dayMoves(positions, quotes, today = new Date().toISOString().slice(0, 10), { amounts = false } = {}) {
+export function dayMoves(positions, quotes, today = new Date().toISOString().slice(0, 10), { amounts = false, movements = [] } = {}) {
   const byKey = new Map((quotes || []).map((q) => [q.key, q]));
   const groups = new Map();
+  const cryptoLine = (p) => p.assetClass === 'Crypto';
+  // Dernière séance connue : une ligne dont le dernier cours est plus ancien garde sa variation
+  // (avec sa date) mais n'entre pas dans le total du jour, sinon on y compterait une autre séance.
+  const usable = (p) => {
+    const q = intraday(p) ? byKey.get(positionKey(p)) : null;
+    return q && q.price > 0 && q.prev > 0 && days(q.date, today) <= STALE_DAYS && positionValue(p) > 0 ? q : null;
+  };
+  const session = (positions || []).reduce((d, p) => {
+    const q = cryptoLine(p) ? null : usable(p);
+    return q && q.date > d ? q.date : d;
+  }, '');
+  // Gain réel d'une ligne et montant sur lequel il porte (valeur de la veille + achats du jour).
+  const lineGain = (p, q, value) => {
+    const key = positionKey(p);
+    const trades = cryptoLine(p) ? [] : (movements || []).filter((m) => m.date === q.date && m.label && ['achat', 'vente'].includes(m.type) && positionKey(m) === key);
+    const bought = trades.reduce((s, m) => s + (m.type === 'achat' ? 1 : -1) * (Number(m.quantity) || 0), 0);
+    const start = Math.max(0, Number(p.quantity) - bought) * (value / Number(p.quantity)) * (q.prev / q.price);
+    const flows = trades.map(movementFlow);
+    return { base: start + flows.reduce((s, f) => s + Math.max(0, f), 0), gain: value - start - flows.reduce((s, f) => s + f, 0) };
+  };
+  const day = { start: 0, gain: 0 };
   for (const p of positions || []) {
     if (!intraday(p)) continue;
     const q = byKey.get(positionKey(p));
@@ -70,7 +94,7 @@ export function dayMoves(positions, quotes, today = new Date().toISOString().sli
     const value = positionValue(p);
     if (!(value > 0)) continue;
     const name = groupName(p);
-    if (!groups.has(name)) groups.set(name, { name, crypto: p.assetClass === 'Crypto', value: 0, start: 0, gain: 0, date: q.date, at: q.at || null, ids: new Set(), price: null });
+    if (!groups.has(name)) groups.set(name, { name, crypto: p.assetClass === 'Crypto', value: 0, start: 0, move: 0, gain: 0, date: q.date, at: q.at || null, ids: new Set(), price: null });
     const g = groups.get(name);
     // Cours affiché : seulement si la poche ne contient qu'un support (même ETF dans plusieurs
     // enveloppes compris) ; une poche de plusieurs supports n'a pas de cours unique.
@@ -79,14 +103,18 @@ export function dayMoves(positions, quotes, today = new Date().toISOString().sli
     g.value += value;
     // Valeur de la veille (mêmes parts au cours de référence) : base du pourcentage.
     g.start += value * (q.prev / q.price);
-    // Gain en euros : valeur d'aujourd'hui moins la même quantité au cours de référence.
-    g.gain += value * (1 - q.prev / q.price);
+    g.move += value * (1 - q.prev / q.price);
+    const real = lineGain(p, q, value);
+    g.gain += real.gain;
+    if (cryptoLine(p) || q.date === session) {
+      day.start += real.base;
+      day.gain += real.gain;
+    }
     if (q.date > g.date) g.date = q.date;
     if (q.at && (!g.at || q.at > g.at)) g.at = q.at;
   }
   const list = [...groups.values()].sort((a, b) => b.value - a.value);
   const all = list.reduce((s, g) => s + g.value, 0);
-  const start = list.reduce((s, g) => s + g.start, 0);
   const round = (v) => Math.round(v * 10000) / 100;
   // Horodatages de l'en-tête (appli) : la bourse a des séances (date du dernier cours, heure de la
   // dernière mise à jour ce jour-là), les cryptos cotent en continu (heure du dernier cours).
@@ -97,10 +125,10 @@ export function dayMoves(positions, quotes, today = new Date().toISOString().sli
   // Pourcentage = gain du jour / valeur de la veille (et non pondéré par la valeur d'aujourd'hui).
   return {
     date: list.reduce((d, g) => (g.date > d ? g.date : d), ''),
-    total: start > 0 ? round(list.reduce((s, g) => s + g.gain, 0) / start) : null,
-    lines: list.map((g) => ({ name: g.name, change: round(g.gain / g.start), crypto: g.crypto, date: g.date, ...(amounts && { gain: Math.round(g.gain * 100) / 100, value: Math.round(g.value * 100) / 100, price: g.ids.size === 1 ? g.price : null }) })),
+    total: day.start > 0 ? round(day.gain / day.start) : null,
+    lines: list.map((g) => ({ name: g.name, change: round(g.move / g.start), crypto: g.crypto, date: g.date, ...(amounts && { gain: Math.round(g.gain * 100) / 100, value: Math.round(g.value * 100) / 100, price: g.ids.size === 1 ? g.price : null }) })),
     ...(amounts && {
-      gain: Math.round(list.reduce((s, g) => s + g.gain, 0) * 100) / 100,
+      gain: Math.round(day.gain * 100) / 100,
       value: Math.round(all * 100) / 100,
       market: markets.length ? { date: marketDate, at: latest(markets.filter((g) => g.date === marketDate)) } : null,
       crypto: cryptos.length ? { at: latest(cryptos) } : null,
@@ -147,7 +175,7 @@ export function closePayload(moves, date, other = null) {
   const q = other ? `?p=${encodeURIComponent(other.id)}` : '';
   return {
     title: `${other ? `${other.name} · ` : ''}Séance du ${dayFr(date)} : ${signed(moves.total)}`,
-    body: moves.lines.map((l) => `${l.name} ${signed(l.change)}`).join(' · '),
+    body: moves.lines.filter((l) => l.crypto || !l.date || l.date === date).map((l) => `${l.name} ${signed(l.change)}`).join(' · '),
     url: `/patrimoine${q}#performance`,
     appUrl: `/app${q}#performance`,
     tag: other ? `patrimoine-seance-${other.id}` : 'patrimoine-seance',
@@ -168,7 +196,7 @@ export function openToday(store, { refresh = async () => {}, push = null, now = 
 
   function moves(id, options) {
     const data = store.read(id);
-    return { ...dayMoves(data.positions, store.dayQuotes(id), now().toISOString().slice(0, 10), options), pricesAt: data.pricesAt || null };
+    return { ...dayMoves(data.positions, store.dayQuotes(id), now().toISOString().slice(0, 10), { ...options, movements: data.movements }), pricesAt: data.pricesAt || null };
   }
 
   return {
@@ -231,7 +259,7 @@ export function openToday(store, { refresh = async () => {}, push = null, now = 
       const data = store.read(id);
       if (!data.settings?.alerts?.closeSummary || !push) return false;
       if (db.prepare('SELECT 1 FROM close_summaries WHERE person = ? AND date = ?').get(id, date)) return false;
-      const m = dayMoves(data.positions, store.dayQuotes(id), date);
+      const m = dayMoves(data.positions, store.dayQuotes(id), date, { movements: data.movements });
       // Rien de coté ce jour-là (jour férié) : pas de notification.
       if (m.total === null || !m.lines.some((l) => !l.crypto && l.date === date)) return false;
       db.prepare('INSERT INTO close_summaries (person, date, sent_at) VALUES (?, ?, ?)').run(id, date, now().toISOString());

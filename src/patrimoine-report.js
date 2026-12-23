@@ -11,7 +11,7 @@ import nodemailer from 'nodemailer';
 
 import { goalsOverview } from './patrimoine-goals.js';
 import { BENCHMARKS, benchmarkKey, isEquityKey, ledger, monthEnd, performance, perfMovements, positionKey, priceIndex } from './patrimoine-ledger.js';
-import { addMonths, allocation, buildCurve, contributionFor, contributionPlan, currentMonth, isMonth, status, totals } from './patrimoine-model.js';
+import { addMonths, allocation, buildCurve, contributionBySupport, currentMonth, isMonth, nextContribution, status, totals } from './patrimoine-model.js';
 import { parisNow } from './patrimoine-sync.js';
 
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -97,17 +97,16 @@ export function monthlyReport({ data, month, prices = [], alerts = [], budget = 
   };
   const allocationOut = { classes: allocRows('class'), pockets: allocRows('pocket') };
 
-  // Apport du mois suivant : palier d'apport mensuel (hors primes annuelles), réparti selon les réglages.
+  // Apport du mois suivant : même montant et même répartition que dans l'appli.
   const next = addMonths(month, 1);
-  const extra = num(settings.projection?.extraYearly) ?? 0;
-  const monthly = Math.max(0, contributionFor(settings, next) - extra / 12);
-  const plan = monthly > 0 ? contributionPlan(positions, targets, { amount: monthly, level: 'pocket', ...(settings.contribution || {}) }) : [];
+  const monthly = nextContribution(settings, next);
+  const plan = monthly > 0 ? contributionBySupport(positions, targets, { ...(settings.contribution || {}), amount: monthly }) : [];
 
   // Trajectoire : relevé du mois contre la courbe attendue, projection à l'objectif.
   let trajectory = null;
   const proj = settings.projection || {};
   if (cur) {
-    const curve = buildCurve(settings, targets, history.filter((h) => h.month <= month));
+    const curve = buildCurve(settings, targets, history.filter((h) => h.month <= month), undefined, data.targetPlan);
     const row = curve.rows.find((r) => r.month === month);
     const st = status(curve, proj.goalMonth);
     if (row && row.real !== null) {
@@ -261,7 +260,7 @@ function allocationSection(r) {
   const c = r.contribution;
   if (c.amount > 0 && c.plan.length) {
     html += `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:16px;background:${C.soft};border-radius:10px"><tr><td style="padding:14px 16px;font-family:${FONT};font-size:14px;color:${C.ink}">
-      <div style="font-size:13px;color:${C.muted}">Apport ${esc(ofMonth(c.month))} : ${eur(c.amount)}${c.mode === 'single' ? ' sur la poche la plus en retard' : ' réparti selon les retards'}${c.envelope ? ` (${esc(c.envelope)})` : ''}</div>
+      <div style="font-size:13px;color:${C.muted}">Apport ${esc(ofMonth(c.month))} : ${eur(c.amount)}${c.mode === 'single' ? ' sur la ligne la plus en retard' : ' réparti selon les retards'}${c.envelope ? ` (${esc(c.envelope)})` : ''}</div>
       ${c.plan.map((p) => `<div style="margin-top:6px"><strong>${eur(p.amount)}</strong> → ${esc(p.name)}${p.lines.length ? `<span style="color:${C.muted}"> · ${esc(p.lines.slice(0, 2).join(', '))}</span>` : ''}</div>`).join('')}
     </td></tr></table>`;
   }

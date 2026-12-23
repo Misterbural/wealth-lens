@@ -92,6 +92,8 @@ test('MCP : lecture d’un patrimoine, sans mélanger les personnes ni rien écr
   const a = (await call(port, 'get_target_allocation', { personne: 'alice' })).structuredContent;
   assert.equal(a.reglesNonRespectees.length, 1);
   assert.equal(a.reglesNonRespectees[0].nom, 'Levier');
+  // Écart = actuel − cible, comme sur les pages Répartition.
+  for (const l of Object.values(a.niveaux).flatMap((n) => n.lignes).filter((x) => x.ciblePct !== null)) assert.ok(Math.abs(l.ecartPoints - (l.pct - l.ciblePct)) < 0.02, l.nom);
 
   const m = (await call(port, 'get_movements', { personne: 'alice', type: 'achat' })).structuredContent;
   assert.equal(m.nombre, 1);

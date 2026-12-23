@@ -676,7 +676,7 @@ test('mise à jour automatique : cours et point chaque jour de bourse, relevé d
   assert.deepEqual(await runSchedule(store, { now: new Date('2026-11-04T19:00:00Z'), fetchQuotes, days: [1, 4] }), ['alice: cours (1)']);
   // Lundi avant la clôture : rien. Lundi après : cours puis point, une seule fois.
   assert.deepEqual(await runSchedule(store, { now: new Date('2026-11-09T15:00:00Z'), fetchQuotes }), []);
-  const done = await runSchedule(store, { now: new Date('2026-11-09T16:40:00Z'), fetchQuotes });
+  const done = await runSchedule(store, { now: new Date('2026-11-09T16:56:00Z'), fetchQuotes });
   assert.deepEqual(done, ['alice: cours (1)', 'alice: point 2026-11-09']); // Bob n'a pas de positions
   assert.deepEqual(await runSchedule(store, { now: new Date('2026-11-09T20:00:00Z'), fetchQuotes }), []);
   // Cours injoignables le jeudi : point repoussé, puis enregistré quand même à 19 h.
@@ -698,15 +698,18 @@ test('mise à jour automatique : cours et point chaque jour de bourse, relevé d
 test('cache des cours : 10 minutes en bourse, jusqu’à la réouverture sinon', () => {
   const at = (iso) => new Date(iso);
   assert.equal(marketOpen(at('2026-11-04T10:00:00Z')), true); // mercredi 11 h
-  assert.equal(marketOpen(at('2026-11-04T16:40:00Z')), false); // 17 h 40
+  assert.equal(marketOpen(at('2026-11-04T16:40:00Z')), true); // 17 h 40 : clôture pas encore publiée (différé)
+  assert.equal(marketOpen(at('2026-11-04T16:56:00Z')), false); // 17 h 56
   assert.equal(marketOpen(at('2026-11-07T10:00:00Z')), false); // samedi
-  assert.equal(lastClose(at('2026-11-04T10:00:00Z')), '2026-11-03 17:35');
-  assert.equal(lastClose(at('2026-11-09T07:00:00Z')), '2026-11-06 17:35'); // lundi matin → vendredi
+  assert.equal(lastClose(at('2026-11-04T10:00:00Z')), '2026-11-03 17:55');
+  assert.equal(lastClose(at('2026-11-09T07:00:00Z')), '2026-11-06 17:55'); // lundi matin → vendredi
   assert.equal(pricesStale(null), true);
   assert.equal(pricesStale('2026-11-04T09:55:00Z', at('2026-11-04T10:00:00Z')), false);
   assert.equal(pricesStale('2026-11-04T09:45:00Z', at('2026-11-04T10:00:00Z')), true);
   // Week-end : cours pris après la clôture de vendredi encore valables lundi à 8 h.
-  assert.equal(pricesStale('2026-11-06T16:40:00Z', at('2026-11-09T07:00:00Z')), false);
+  assert.equal(pricesStale('2026-11-06T16:56:00Z', at('2026-11-09T07:00:00Z')), false);
+  // Cours pris à 17 h 40 : différés, ce n'est pas encore la clôture.
+  assert.equal(pricesStale('2026-11-06T16:40:00Z', at('2026-11-06T17:00:00Z')), true);
   assert.equal(pricesStale('2026-11-06T16:00:00Z', at('2026-11-09T07:00:00Z')), true);
 });
 
