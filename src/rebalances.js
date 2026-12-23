@@ -301,10 +301,20 @@ export function alignNamesByIsin(before, after) {
 const significant = (snapshot) => (snapshot?.constituents || []).filter(([, w]) => Number(w) >= NEGLIGIBLE_PCT);
 
 /**
- * Sépare les sociétés en entrées, sorties et maintenues. Avec `pairRenames`, une
- * sortie et une entrée de poids quasi identique sont une même société sous un autre
- * libellé ou identifiant (changement de nom, nouvelle ligne d'ISIN) : elles sont
- * appariées et ne comptent pas comme mouvements. rows : [{ company, beforePct, afterPct }].
+ * Nom d'usage et raison sociale d'une même société : premier mot (« LVMH » / « LVMH Moet Hennessy
+ * Louis Vuitton ») ou initiales (« BMW » / « Bayerische Motoren Werke »).
+ */
+function isShortName(a, b) {
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (short.length !== 1 || long.length < 3 || short[0].length < 3) return false;
+  return short[0] === long[0] || short[0] === long.map((w) => w[0]).join('');
+}
+
+/**
+ * Sépare les sociétés en entrées, sorties et maintenues. Une sortie et une entrée de noms
+ * voisins et de poids comparables sont une même société sous un autre libellé. Avec
+ * `pairRenames` (hors revue), un poids quasi identique suffit (changement de nom, nouvelle
+ * ligne d'ISIN). Elles sont appariées et ne comptent pas comme mouvements. rows : [{ company, beforePct, afterPct }].
  */
 export function splitMoves(rows, { pairRenames = false, minMovePct = 0, isFlicker = null } = {}) {
   let entries = rows.filter((r) => r.afterPct > 0 && !(r.beforePct > 0)).sort((x, y) => y.afterPct - x.afterPct);
@@ -324,9 +334,9 @@ export function splitMoves(rows, { pairRenames = false, minMovePct = 0, isFlicke
     entries = entries.filter((r) => !isFlicker(r, 'entry'));
     exits = exits.filter((r) => !isFlicker(r, 'exit'));
   }
-  if (pairRenames && entries.length && exits.length) {
+  if (entries.length && exits.length) {
     const used = new Set();
-    for (const out of exits) {
+    for (const out of pairRenames ? exits : []) {
       let best = null;
       for (const inn of entries) {
         if (used.has(inn)) continue;
@@ -340,7 +350,8 @@ export function splitMoves(rows, { pairRenames = false, minMovePct = 0, isFlicke
     }
     // Libellé réécrit (« Shopify Subordinate Voting » → « Shopify », « Arm Holdings American
     // Depositary » → « Arm Holdings PLC ADR », « Take-Two Interactive Software » → « … Softwre ») :
-    // noms voisins (mots identiques, abrégés ou en moins) et poids comparables.
+    // noms voisins (mots identiques, abrégés ou en moins, sigle) et poids comparables. Vaut aussi
+    // pendant une revue : une société ne sort pas de l'indice pour y entrer le même jour.
     for (const out of exits) {
       if (renamed.some((p) => p.from === out)) continue;
       const outTokens = nameTokens(out.company);
@@ -349,7 +360,8 @@ export function splitMoves(rows, { pairRenames = false, minMovePct = 0, isFlicke
         if (used.has(inn)) continue;
         const ratio = Math.max(inn.afterPct, out.beforePct) / Math.max(Math.min(inn.afterPct, out.beforePct), 1e-9);
         if (ratio > RENAME_NAME_MAX_RATIO) continue;
-        const score = looseTokensMatch(outTokens, nameTokens(inn.company));
+        const innTokens = nameTokens(inn.company);
+        const score = looseTokensMatch(outTokens, innTokens) || (isShortName(outTokens, innTokens) ? 1 : 0);
         if (score && (!best || score > best.score || (score === best.score && ratio < best.ratio))) best = { inn, score, ratio };
       }
       if (best) {
