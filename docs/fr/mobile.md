@@ -30,10 +30,6 @@ Aucun fork, aucun SDK Android, aucune compilation :
 
 > [!NOTE]
 > **Signature des releases et mises à jour (pour mainteneurs / forks) :** Lorsque les secrets `ANDROID_KEYSTORE_BASE64` et `ANDROID_KEYSTORE_PASSWORD` sont configurés sur le dépôt, `.github/workflows/release.yml` signe automatiquement `wealth-lens-android.apk` avec cette clé persistante afin que les utilisateurs puissent mettre à jour l’application sans désinstaller. Sans ces secrets, Gradle signe avec une clé de secours pour que l’APK reste directement installable (les mises à jour nécessiteront simplement de réinstaller).
->
-> **Les releases officielles** de ce dépôt sont signées à partir de la v1.4.1 avec le certificat ci-dessous. Une application installée depuis une version antérieure doit être désinstallée une fois. Pour vérifier un téléchargement : `apksigner verify --print-certs wealth-lens-android.apk`.
->
-> `SHA-256 BB:11:8F:C0:67:E8:CF:18:9A:BD:0E:52:56:FE:04:6F:F0:5F:FB:B2:87:08:0B:59:CA:F5:F2:3B:F1:FB:C0:0B`
 
 ### Option B — Compiler sur mesure avec GitHub Actions (domaine fixe / App Links optionnels)
 

@@ -30,10 +30,6 @@ No fork, no Android SDK, no compilation required:
 
 > [!NOTE]
 > **Release signing & updates (for maintainers / forks):** When the repository defines `ANDROID_KEYSTORE_BASE64` + `ANDROID_KEYSTORE_PASSWORD` secrets, `.github/workflows/release.yml` automatically signs `wealth-lens-android.apk` with that persistent release key so users can upgrade seamlessly in place. Without those secrets, Gradle falls back to a debug key so the APK stays directly installable (though upgrading across builds requires reinstalling).
->
-> **Official releases** of this repository are signed from v1.4.1 with the certificate below. An app installed from an earlier release must be uninstalled once. To check a download: `apksigner verify --print-certs wealth-lens-android.apk`.
->
-> `SHA-256 BB:11:8F:C0:67:E8:CF:18:9A:BD:0E:52:56:FE:04:6F:F0:5F:FB:B2:87:08:0B:59:CA:F5:F2:3B:F1:FB:C0:0B`
 
 ### Option B — Custom Build with GitHub Actions (Optional Fixed Host / App Links)
 

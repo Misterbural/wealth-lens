@@ -5,6 +5,7 @@ import test from 'node:test';
 import { chromium } from 'playwright';
 
 import { createAppServer } from '../../src/server.js';
+import { waitUntil } from './wait.js';
 
 const PASSWORD = 'strong-master-password';
 
@@ -38,7 +39,7 @@ test('session fermée à distance : copie hors ligne effacée à la prochaine ou
     await page.waitForFunction(() => navigator.serviceWorker.controller);
     await page.reload();
     await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('patrimoine-app-data-')));
-    await page.waitForFunction(async () => (await (await caches.open('wealth-lens-app-api-v1')).keys()).length > 0);
+    await waitUntil(page, async () => (await (await caches.open('wealth-lens-app-api-v1')).keys()).length > 0);
 
     // Hors ligne avec une session ouverte : la copie s'affiche toujours.
     await context.setOffline(true);
@@ -52,7 +53,7 @@ test('session fermée à distance : copie hors ligne effacée à la prochaine ou
     await page.goto(`${base}/app`);
     await page.waitForURL(/\/login/);
     await page.waitForFunction(() => document.readyState === 'complete');
-    await page.waitForFunction(async () => !(await caches.has('wealth-lens-app-api-v1')) || !(await (await caches.open('wealth-lens-app-api-v1')).keys()).length);
+    await waitUntil(page, async () => !(await caches.has('wealth-lens-app-api-v1')) || !(await (await caches.open('wealth-lens-app-api-v1')).keys()).length);
     assert.deepEqual(await copies(), { storage: [], api: 0 });
 
     // En mode avion, plus aucun montant.
