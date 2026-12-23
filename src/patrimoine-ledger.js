@@ -59,6 +59,7 @@ export function mergeRefreshedPrices(data, fresh) {
     if (!p.quoteSymbol && f.quoteSymbol) p.quoteSymbol = f.quoteSymbol;
   }
   if (fresh?.pricesAt) data.pricesAt = fresh.pricesAt;
+  if (fresh?.indexQuotes) data.indexQuotes = fresh.indexQuotes;
   const strip = (list) => JSON.stringify((list || []).map(({ id: _id, price: _p, priceDate: _d, ...rest }) => Object.keys(rest).sort().map((k) => [k, rest[k] ?? null])));
   if (data.revisions && fresh?.revisions?.positions && strip(data.positions) === strip(fresh.positions)) data.revisions.positions = fresh.revisions.positions;
   return data;
@@ -381,6 +382,22 @@ export function priceIndex(prices) {
     out.get(x.key).push(x.source === PRICE_CHANGE_SOURCE ? { date: x.date, price: x.price, source: x.source, buy: x.buy ?? null } : { date: x.date, price: x.price });
   }
   return out;
+}
+
+/**
+ * Reporte dans des cours déjà groupés (priceIndex) le dernier cours connu des indices de
+ * comparaison, reçu avec les positions (data.indexQuotes) : l'indice avance pendant la séance en
+ * même temps que les lignes, sans relire tout l'historique. Un cours plus ancien que le dernier
+ * enregistré, ou un indice sans historique, est laissé de côté.
+ */
+export function mergeIndexQuotes(index, quotes) {
+  for (const q of quotes || []) {
+    const points = index.get(q.key);
+    const last = points?.at(-1);
+    if (!last || !(q.price > 0) || q.date < last.date || (q.date === last.date && q.price === last.price)) continue;
+    index.set(q.key, [...(q.date === last.date ? points.slice(0, -1) : points), { date: q.date, price: q.price }]);
+  }
+  return index;
 }
 
 /**

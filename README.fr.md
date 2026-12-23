@@ -19,7 +19,7 @@ Wealth Lens regroupe en un seul endroit l’ensemble de votre patrimoine (PEA, C
 ## Présentation des fonctionnalités
 
 ### 1. Synthèse du patrimoine & courbe attendue
-Suivez l’évolution de votre patrimoine total **face à la courbe théorique attendue** (rendement pondéré par votre allocation cible et versements prévus) : écart en euros et en %, bilan année par année et projection jusqu’à votre objectif. La synthèse affiche aussi la variation du jour en direct (pastille **Aujourd’hui** et son tiroir détaillé), votre exposition réelle aux marchés (ETF à levier journalier inclus), un krach simulé en un clic (`-10 %` à `-50 %`) et les alertes de dérive d’allocation.
+Suivez l’évolution de votre patrimoine total **face à la courbe théorique attendue** (rendement pondéré par votre allocation cible et versements prévus) : écart en euros et en %, bilan année par année et projection jusqu’à votre objectif. La synthèse affiche aussi la variation du jour en direct (pastille **Aujourd’hui** et son tiroir détaillé), votre **matelas de sécurité** (une jauge des mois de dépenses couverts par les comptes cochés « épargne de précaution », d’après la moyenne de votre budget), votre exposition réelle aux marchés (ETF à levier journalier inclus), un krach simulé en un clic (`-10 %` à `-50 %`) et les alertes de dérive d’allocation.
 
 <table>
   <tr>

@@ -198,6 +198,7 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 
 /* Paramètres */
 .param-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 16px; }
+.param-grid .profile-sub { grid-column: 1 / -1; margin: 6px 0 0; }
 .param-grid.one { grid-template-columns: minmax(0, 1fr); margin: 0 0 18px; }
 .param-grid.one input, .param-grid.one select { width: 100%; min-width: 0; }
 .step-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 6px 0 10px; }
@@ -584,6 +585,18 @@ label.fund-chip { flex-direction: row; margin: 0; }
 .k .l { font-size: 0.8rem; font-weight: 550; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .k .v { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.015em; margin-top: 3px; font-variant-numeric: tabular-nums; }
 .k .s { font-size: 0.76rem; color: var(--text-3); margin-top: 2px; }
+
+/* Matelas de sécurité : jauge (barre remplie, repère à la cible). */
+button.sn-card { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.sn-card > span { display: block; }
+.sn-card .go { float: right; font-size: 1.25em; line-height: 1; }
+.sn-card .sn-top { display: flex; align-items: baseline; gap: 6px; }
+.sn-card .sn-top .v, .sn-card .sn-top .s { margin-top: 3px; }
+.sn-bar { position: relative; height: 8px; border-radius: 4px; background: var(--surface-2); margin: 9px 0 8px; }
+.sn-bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--ok); }
+.sn-bar.mid .fill { background: var(--warn-border); }
+.sn-bar.low .fill { background: var(--error-border); }
+.sn-bar .tgt { position: absolute; top: -3px; bottom: -3px; width: 2.5px; margin-left: -1px; border-radius: 2px; background: var(--text); }
 
 .note-alerts { display: grid; gap: 8px; }
 .note-alerts:empty { display: none; }
@@ -1701,3 +1714,13 @@ button.subcal-row { cursor: pointer; }
 .td-use-btn { display: block; width: 100%; margin-top: 10px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
 .td-use-btn:hover { border-color: var(--accent); }
 .td-panel .td-used { display: block; margin-top: 10px; }
+/* Comptes de l'épargne de précaution (cases à cocher). */
+.sn-accounts { max-width: 460px; }
+.param-grid div.profile-sub { margin: 0 0 6px; }
+.param-grid div.profile-sub p { margin: 0; }
+.sn-acc { display: flex; flex-direction: row; align-items: center; gap: 12px; min-height: 44px; padding: 4px 0; border-top: 1px solid var(--border); cursor: pointer; }
+.sn-acc:first-child { border-top: 0; }
+.sn-acc input[type="checkbox"] { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--ok); }
+.sn-acc .n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sn-acc .n small { display: block; }
+.sn-acc .a { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }

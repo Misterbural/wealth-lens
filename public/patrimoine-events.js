@@ -288,6 +288,10 @@ export function bindEvents() {
     if (el.closest('#tabs')) return showGroup(el.dataset.group);
     if (el.closest('#subtabs')) return showTab(el.dataset.tab);
     if (el.dataset.goto) return showTab(el.dataset.goto);
+    if (el.hasAttribute('data-safety-open')) {
+      showTab('reglages');
+      return $('#profile-safety')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
     if (el.dataset.tdMeasure) {
       const i = Number(el.dataset.tdPos);
       const p = state.data.positions[i];

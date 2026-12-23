@@ -170,7 +170,7 @@ export function readCache() {
 export function writeCache() {
   if (!PERSON || !state.live || !state.data || pending.size) return;
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ at: new Date(state.loadedAt).toISOString(), data: state.data, alerts: state.alerts, today: state.today || null }));
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ at: new Date(state.loadedAt).toISOString(), data: state.data, alerts: state.alerts, today: state.today || null, safety: state.safety || null }));
   } catch {}
 }
 

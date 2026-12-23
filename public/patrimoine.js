@@ -19,7 +19,7 @@ import { adoptServerLang, applyStaticI18n, getLang, t, tr } from '/i18n-client.j
 import {
   $, $$, TODAY, api, esc, euro, flushSaves, maskText, masked, pct, pending, save, sendWithPair, setMaskedValue, setSaveState, signedEuro, signedPct, state,
 } from '/patrimoine-core.js';
-import { loadToday, renderKpis, renderPersonSwitch, renderProfilesCard, renderSynthese, renderWidgetCard } from '/patrimoine-overview.js';
+import { loadSafety, loadToday, renderKpis, renderPersonSwitch, renderProfilesCard, renderSynthese, renderWidgetCard } from '/patrimoine-overview.js';
 import { autoRefreshPrices, loadPriceChanges, renderPositions } from '/patrimoine-positions.js';
 import { renderAllocation } from '/patrimoine-allocation.js';
 import { initTargetPlan } from '/patrimoine-target-plan.js';
@@ -76,6 +76,8 @@ const budgetUi = initBudget({
 
 const indicatorsUi = initIndicators({
   settings: () => state.data?.settings,
+  positions: () => state.data?.positions || [],
+  savePositions: () => save('positions', 0),
   saveSettings: () => save('settings', 0),
   euro: (v, d) => euro(v, d),
   esc,
@@ -226,6 +228,8 @@ function showTab(tab) {
   if (!state.data) return;
   tab = TAB_ALIASES[tab] || tab;
   if (!RENDER[tab]) tab = 'synthese';
+  // Retour à la Synthèse : budget ou réglages ont pu changer entre-temps.
+  if (tab === 'synthese' && state.tab !== tab) loadSafety();
   if (tab !== 'reglages' && indicesUi.activeKey()) {
     indicesUi.closeIndex({ push: null });
   }
@@ -266,6 +270,7 @@ async function loadPerson(id) {
   state.mc = null;
   state.evoZoom = null;
   state.today = null;
+  state.safety = null;
   state.widget = null;
   state.widgetKey = null;
   state.widgetMsg = '';
@@ -286,6 +291,7 @@ async function loadPerson(id) {
   showTab(state.tab);
   renderKpis();
   loadToday();
+  loadSafety();
   alertsUi.load();
   budgetUi.preloadBadge();
   autoRefreshPrices();
@@ -294,6 +300,8 @@ async function loadPerson(id) {
 // ------------------------------------------------------------------ événements
 
 bindEvents();
+// Réglages ou positions enregistrés : la jauge du matelas de sécurité suit.
+document.addEventListener('wl:saved', (e) => ['settings', 'positions', 'journal'].includes(e.detail.collection) && loadSafety());
 initTargetPlan();
 
 async function importFile(file, { fromOnboarding = false } = {}) {

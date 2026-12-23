@@ -9,6 +9,7 @@ import {
   deriveProfile,
   INSEE_SAVINGS_RATE_PCT,
   resolvePyramidTargets,
+  safetyNetAverage,
 } from '../src/patrimoine-indicators.js';
 import { DEFAULT_SETTINGS, openStore } from '../src/patrimoine-store.js';
 
@@ -127,4 +128,56 @@ test('patrimoine-store : nouveaux réglages par défaut conservés et patchables
   } finally {
     store.close();
   }
+});
+
+test('matelas de sécurité : dépenses comparées selon le choix (toutes, essentielles, montant fixe)', () => {
+  const positions = [{ envelope: 'BoursoBank', label: 'Livret A', assetClass: 'Liquidités', scope: 'securite', value: 12000 }];
+  const run = (profile) => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    Object.assign(settings.profile, { safetyNetMonths: 5 }, profile);
+    return computeIndicators({
+      positions, settings, today: '2026-11-21',
+      spendingEstimate: { monthly: 2400, source: 'budget', monthsCount: 6 },
+      essentialEstimate: { monthly: 1500, source: 'categories_essential', monthsCount: 6 },
+    }).safetyNet;
+  };
+  const pick = (sn) => [sn.basis, sn.monthlyEssential, sn.coverageMonths, sn.essentialSource];
+  assert.deepEqual(pick(run({})), ['all', 2400, 5, 'budget']);
+  assert.deepEqual(pick(run({ safetyNetBasis: 'essential' })), ['essential', 1500, 8, 'categories_essential']);
+  // Montant saisi avant l'arrivée du choix : il continue de s'appliquer.
+  assert.deepEqual(pick(run({ monthlyEssentialOverride: 2000 })), ['manual', 2000, 6, 'manual']);
+  // Un choix explicite l'emporte sur un montant resté dans le profil.
+  assert.deepEqual(pick(run({ safetyNetBasis: 'all', monthlyEssentialOverride: 2000 })), ['all', 2400, 5, 'budget']);
+  assert.deepEqual(pick(run({ safetyNetBasis: 'manual' })), ['manual', null, null, 'none']);
+  assert.equal(safetyNetAverage({}), 6);
+  assert.equal(safetyNetAverage({ safetyNetAverage: 12 }), 12);
+  assert.equal(safetyNetAverage({ safetyNetAverage: 5 }), 6);
+});
+
+test('épargne de précaution : la case du compte décide, sans jamais perdre un euro du total', () => {
+  const cash = (label, scope, value, precaution = null, extra = {}) => ({ envelope: 'Banque', label, assetClass: 'Liquidités', scope, value, precaution, ...extra });
+  const net = (positions) => {
+    const c = classifyPyramid(positions);
+    assert.equal(c.dailyCash + c.projectCash + c.otherSavings + c.safetyNet + c.realEstate + c.markets + c.crypto + c.alternative, c.total);
+    assert.equal(c.allocatable, c.total - c.dailyCash - c.projectCash - c.otherSavings - c.safetyNet);
+    return c;
+  };
+  // Cases jamais touchées : l'épargne du portefeuille Sécurité, pas le compte courant ni le projet.
+  const auto = [cash('Livret A', 'securite', 12000), cash('LDDS', 'securite', 5000), cash('Compte courant', 'securite', 2000), cash('Livret voyage', 'projet', 3000)];
+  assert.equal(net(auto).safetyNet, 17000);
+  // LDDS décoché : seul le Livret A compte, le LDDS reste de l'épargne.
+  const only = net(auto.map((p) => (p.label === 'LDDS' ? { ...p, precaution: false } : p)));
+  assert.deepEqual([only.safetyNet, only.otherSavings], [12000, 5000]);
+  // Tout compte hors long terme peut être coché, fonds euros compris.
+  const more = net([cash('Compte courant', 'securite', 2000, true), cash('Livret voyage', 'projet', 3000, true), cash('Fonds euros', 'securite', 4000, true, { assetClass: 'Fonds euros' })]);
+  assert.equal(more.safetyNet, 9000);
+  // Jamais le portefeuille long terme (il est comparé à la cible).
+  assert.equal(net([cash('Espèces PEA', 'invest', 1500, true)]).safetyNet, 0);
+});
+
+test('épargne de précaution : la case est enregistrée (cochée, décochée, jamais touchée)', async () => {
+  const store = await openStore(':memory:');
+  const line = (label, precaution) => ({ label, assetClass: 'Liquidités', scope: 'securite', value: 1, precaution });
+  store.write('alice', 'positions', [line('A', true), line('B', false), line('C'), { label: 'ETF', assetClass: 'Actions', value: 1, precaution: true }]);
+  assert.deepEqual(store.read('alice').positions.map((p) => p.precaution), [true, false, null, null]);
 });

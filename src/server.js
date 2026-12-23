@@ -97,6 +97,7 @@ const STATIC = {
   '/patrimoine-rebalances.js': ['public/patrimoine-rebalances.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-indices.js': ['public/patrimoine-indices.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-history-import.js': ['public/patrimoine-history-import.js', 'text/javascript; charset=utf-8'],
+  '/safety-net-ui.js': ['public/safety-net-ui.js', 'text/javascript; charset=utf-8'],
   '/budget-sankey.js': ['public/budget-sankey.js', 'text/javascript; charset=utf-8'],
   '/confirm-dialog.js': ['public/confirm-dialog.js', 'text/javascript; charset=utf-8'],
   '/sw.js': ['public/sw.js', 'text/javascript; charset=utf-8'],
@@ -479,6 +480,7 @@ async function apiPatrimoine(req, url, getStore, options) {
       goals: data.goals,
       budgetSummary: ctx.budgetSummary,
       essentialEstimate: ctx.essentialEstimate,
+      spendingEstimate: ctx.spendingEstimate,
     });
   }
   if (id && action === 'prices' && req.method === 'GET') return { prices: store.prices(decodeURIComponent(id)) };

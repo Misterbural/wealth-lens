@@ -9,7 +9,9 @@ import {
   monthEnd, monthIndex, pendingCash, positionValue, realSeries, rebasedCurve, ruleAlerts, status, thinSeries, totals,
 } from '/patrimoine-model.js';
 import { classLogo, logoHtml, pocketLogo } from '/brand-logos.js';
+import { refreshSafetySheet, safetySheet } from '/mobile-indicators.js';
 import { mergeRefreshedPrices } from '/patrimoine-ledger.js';
+import { safetyCardHtml } from '/safety-net-ui.js';
 import { activeTodos, toggleTodo } from '/patrimoine-todos.js';
 import {
   $, $$, adaptAlertText, api, base, bindChartTouch, chartDefaults, clearPeopleCache, closeSheet, compact, confirmTap, css, curve,
@@ -169,7 +171,7 @@ async function load() {
   if (!state.data) {
     const c = readCache();
     if (c) {
-      Object.assign(state, { data: c.data, alerts: c.alerts || [], today: c.today || null, cachedAt: c.at, live: false });
+      Object.assign(state, { data: c.data, alerts: c.alerts || [], today: c.today || null, safety: c.safety || null, cachedAt: c.at, live: false });
       render();
     }
   }
@@ -190,6 +192,7 @@ async function load() {
   writeCache();
   loadAlerts();
   loadToday();
+  loadSafety();
   refreshPrices(true);
   prefetchLens();
 }
@@ -215,6 +218,26 @@ async function loadAlerts() {
   if (state.tab === 'synthese') renderAlertsBox();
   if (state.tab === 'conseils') render();
 }
+
+/** Matelas de sécurité : jauge de la Synthèse, chiffres du serveur (positions et budget). */
+const safetyBoxHtml = () => (state.safety ? safetyCardHtml(state.safety, { euro: (v) => euro(v, 0), attrs: 'data-open="safety"' }) : '');
+let safetySeq = 0;
+async function loadSafety() {
+  if (!PERSON) return;
+  const seq = ++safetySeq;
+  try {
+    const { safetyNet } = await api(`${base()}/indicators`);
+    if (seq !== safetySeq) return; // réponse dépassée
+    state.safety = safetyNet;
+    writeCache();
+  } catch (e) {
+    if (seq !== safetySeq) return;
+    if (!e.network) state.safety = null;
+  }
+  for (const box of document.querySelectorAll('[data-sn-box]')) box.innerHTML = safetyBoxHtml();
+  refreshSafetySheet();
+}
+hooks.loadSafety = loadSafety;
 
 async function loadToday() {
   if (!PERSON) return;
@@ -300,7 +323,11 @@ const router = createRouteController({
   isSheetOpen: sheetOpen,
   closeSheet,
   getTab: () => state.tab,
-  setTab: (tab) => { state.tab = tab; },
+  setTab: (tab) => {
+    // Retour à la Synthèse : le budget a pu changer entre-temps (opérations triées, synchro).
+    if (tab === 'synthese' && state.tab !== tab && state.live) loadSafety();
+    state.tab = tab;
+  },
   getSub: (tab) => {
     if (tab === 'allocation') return view.allocKind;
     if (tab === 'portefeuille') return portefeuille.getSub();
@@ -383,6 +410,7 @@ function renderSynthese() {
       <div class="k"><div class="l">${esc(tr('Gap vs expected', 'Écart à la courbe'))}</div><div class="v ${st ? (st.gap >= 0 ? 'pos' : 'neg') : ''}">${st ? signedEuro(st.gap) : '—'}</div><div class="s">${st ? `${signedPct(st.gapPct)} ${esc(tr('vs curve', 'de la courbe'))} · ${monthName(st.lastMonth)}` : esc(tr('Configure projection', 'Projection à renseigner'))}</div></div>
       <div class="k"><div class="l">${esc(tr('Projection', 'Projection'))} · ${esc(goalLbl)}</div><div class="v">${st?.goalProjection ? compact(st.goalProjection) : '—'}</div><div class="s">${st ? `${esc(tr('Expected curve', 'Courbe attendue'))} ${compact(st.goalTheoretical)}` : ''}</div></div>
     </div>
+    <div class="sn-box" data-sn-box>${safetyBoxHtml()}</div>
     <div class="alerts" id="alerts-box"></div>
     <div id="exposure-box">${exposureHtml()}</div>
     <h2>${esc(tr('Breakdown', 'Répartition'))} <button type="button" class="link" data-tab="allocation">Allocation ›</button></h2>
@@ -954,6 +982,10 @@ document.addEventListener('click', (e) => {
   if (el.dataset.row !== undefined) return openSheet(rowSheet(view.allocKind, el.dataset.row));
   if (el.dataset.open === 'contrib') return openSheet(contribSheet());
   if (el.dataset.open === 'exposure') return openSheet(exposureSheet());
+  if (el.dataset.open === 'safety') {
+    loadSafety();
+    return openSheet(safetySheet);
+  }
   if (el.hasAttribute('data-alloc-backtest')) {
     avenir.openBacktest();
     return router.goRoute('avenir', 'backtest');

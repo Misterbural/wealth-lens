@@ -49,6 +49,7 @@ const state = {
   person: null,
   data: null,
   today: null,
+  safety: null,
   widget: null,
   widgetKey: null,
   widgetMsg: '',
@@ -142,6 +143,7 @@ function save(collection, delay = 500) {
     try {
       await sendWithPair(person, collection);
       if (!pending.size) setSaveState(t('saved'), 'ok');
+      document.dispatchEvent(new CustomEvent('wl:saved', { detail: { collection } }));
     } catch (e) {
       if (e.status === 409) return reloadAfterConflict(e);
       setSaveState(`${t('saveFailed')}: ${e.message}`, 'err');
