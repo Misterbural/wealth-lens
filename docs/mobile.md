@@ -114,7 +114,7 @@ The simplest and most reliable way to use Wealth Lens on iPhone/iPad is installi
 - `ios/project.yml` — [XcodeGen](https://github.com/yonaskolb/XcodeGen) specification generating `WealthLens.xcodeproj` with two targets: `WealthLens` (universal SwiftUI server setup screen + `WKWebView` using persistent `WKWebsiteDataStore.default()`) and `WealthLensWidget` (`WidgetKit` small & medium Today widget).
 - First-launch server URL setup (`ServerSetupView`) + `wealth-lens://server` runtime server switcher, storing the server URL in the shared App Group `UserDefaults` so both the app and WidgetKit Today widget share it.
 - Deep link handler for `wealth-lens-widget://link?k=...&s=...` storing the widget key + server URL (after confirmation if the server changes) into the shared App Group and reloading `WidgetCenter.shared.reloadAllTimelines()`.
-- `.github/workflows/ios.yml` — GitHub Actions workflow on `macos-latest` that runs `xcodegen generate` and produces a universal **unsigned `.ipa`** (`wealth-lens-ios-experimental-unsigned.ipa`), also attached automatically to `v*` GitHub Releases.
+- `.github/workflows/ios.yml` — GitHub Actions workflow on `macos-latest` that runs `xcodegen generate` and produces a universal **unsigned `.ipa`** (`wealth-lens-ios-experimental-unsigned.ipa`), also attached automatically to `v*` GitHub Releases (added once built: a release never waits for the macOS runner, so the file can appear a little later).
 
 ### Sideloading the Universal Unsigned `.ipa` (AltStore / SideStore / Sideloadly)
 
