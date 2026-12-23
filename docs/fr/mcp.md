@@ -137,7 +137,7 @@ Chaque outil accepte un argument facultatif `personne` (identifiant du profil ; 
 - `get_daily_change` — Variation de la séance en cours (ou de la dernière séance) des lignes cotées, ligne par ligne et au total
 - `get_goals` — Objectifs d’épargne avec positions rattachées, avancement, rendement nécessaire, projection et verdict
 - `get_alerts_and_tasks` — Alertes des 30 derniers jours (fourchettes de la cible, baisses, synchro bancaire, changements de prix d’abonnement et nouveaux prélèvements récurrents, tâches à échéance sous 7 jours), tâches à faire (ponctuelles ou annuelles) et notes enregistrées
-- `get_wealth_indicators` — Pyramide du patrimoine, matelas de sécurité (mois couverts), profil fiscal, taux d’épargne, score /100 et observations
+- `get_wealth_indicators` — Pyramide du patrimoine, matelas de sécurité (mois de dépenses couverts ; base : tout le budget, catégories essentielles ou montant fixe ; épargne : les comptes cochés « épargne de précaution »), profil fiscal, taux d’épargne, score /100 et observations
 - `get_bank_status` — État des connexions bancaires DSP2 (Enable Banking), expiration du consentement, comptes synchronisés et dernières lectures
 
 **Budget**

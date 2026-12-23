@@ -5,6 +5,8 @@
 //   (17 h 55, heure de Paris : séance finie à 17 h 35, cours de la source différés de 15 à 20 minutes) ;
 // - cours de bourse seuls pendant la séance, toutes les 10 minutes par défaut
 //   (WEALTH_LENS_MARKET_REFRESH_MINUTES) ;
+// - avec eux, cours du jour des indices de comparaison (Performance), pour que l'écart à l'indice
+//   compare les mêmes jours pendant la séance ;
 // - cours des cryptos seules, 7 j/7, toutes les 10 minutes par défaut
 //   (WEALTH_LENS_CRYPTO_REFRESH_MINUTES) ;
 // - juste après la mise à jour de clôture : point daté de la valeur du
@@ -16,7 +18,7 @@
 // Aucune action n'est demandée : le planificateur tourne dans le serveur.
 
 import { recordIndexEvent } from './index-source-status.js';
-import { ALL_BENCHMARKS, benchmarkKey, ledger, positionKey } from './patrimoine-ledger.js';
+import { ALL_BENCHMARKS, benchmarkKey, BENCHMARKS, BOND_BENCHMARKS, CRYPTO_BENCHMARK, ledger, positionKey } from './patrimoine-ledger.js';
 import { r2ConfigFromEnv, uploadBackup } from './r2-backup.js';
 import { fetchHistory as defaultFetchHistory, fetchQuotes as defaultFetchQuotes, historySymbolForIsin } from './quotes.js';
 import { rebalanceSlotKey, resolveRebalanceCadence } from './rebalances.js';
@@ -182,6 +184,29 @@ export async function refreshCryptoPrices(store, { minutes = CRYPTO_REFRESH_MINU
 }
 
 /**
+ * Cours du jour des indices auxquels les lignes mises à jour sont comparées. Sans eux, l'indice
+ * resterait à la clôture de la veille pendant que les lignes suivent la séance, et l'écart
+ * compterait la variation du jour. Seulement les indices qui ont déjà un historique (backfillPrices).
+ * Renvoie [{ key, date, price, source }] ; une source qui ne répond pas ne bloque rien.
+ */
+async function fetchIndexQuotes(data, targets, fetchQuotes) {
+  const held = new Set(targets.map(({ p }) => (isCrypto(p) ? 'Crypto' : p.assetClass)));
+  const known = new Set((data.indexQuotes || []).map((q) => q.key));
+  const wanted = [
+    ...(held.has('Actions') ? Object.entries(BENCHMARKS) : []),
+    ...(held.has('Obligations') ? Object.values(BOND_BENCHMARKS).map((b) => [b.id, b]) : []),
+    ...(held.has('Crypto') ? [[CRYPTO_BENCHMARK.id, CRYPTO_BENCHMARK]] : []),
+  ].map(([id, b]) => ({ key: benchmarkKey(id), label: b.label, quoteSymbol: b.symbol })).filter((b) => known.has(b.key));
+  if (!wanted.length) return [];
+  try {
+    const quotes = await fetchQuotes(wanted.map(({ label, quoteSymbol }) => ({ label, quoteSymbol, assetClass: 'Indice' })));
+    return quotes.filter((q) => wanted[q.index] && !q.error && q.price > 0 && q.date).map((q) => ({ key: wanted[q.index].key, date: q.date, price: round(q.price, 4), source: 'indice' }));
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Met à jour les cours d'une personne. Avec ifStale, ne fait rien si le cache est encore valable.
  * Renvoie { updated, failed: [{ label, error }], skipped, data }.
  */
@@ -197,7 +222,7 @@ export async function refreshPrices(store, id, { fetchQuotes = defaultFetchQuote
   // les mêmes lignes (clé « id:crypto » ou « id:market »), pour qu'une mise à jour complète plus lente,
   // partie avant, ne soit pas écartée.
   const raceKey = only ? `${id}:${only}` : id;
-  const quotes = await fetchQuotes(targets.map(({ p }) => p));
+  const [quotes, indexRows] = await Promise.all([fetchQuotes(targets.map(({ p }) => p)), fetchIndexQuotes(data, targets, fetchQuotes)]);
   // Les cours arrivent après quelques secondes : entre-temps, la page a pu enregistrer des positions
   // (quantité recalculée après un achat, nouvelle ligne…). On repart donc des positions du moment
   // et on n'y change que les cours, ligne par ligne (clé enveloppe + ISIN ou nom), sans écraser le reste.
@@ -252,6 +277,7 @@ export async function refreshPrices(store, id, { fetchQuotes = defaultFetchQuote
     if (only !== 'crypto') store.setPricesAt(id, at.toISOString());
     // Cours du jour gardés pour le calcul de la performance (TWR) des lignes.
     store.recordPrices(id, now.toISOString().slice(0, 10));
+    if (indexRows.length) store.addPrices(id, indexRows);
     store.correctLatePoints?.(id, parisNow(now).date);
     if (day.length && store.setDayQuotes) store.setDayQuotes(id, day, at.toISOString());
   }

@@ -1,7 +1,7 @@
 // Onglet Portefeuille de l'appli mobile : positions (par enveloppe, classe, poche ou
 // objectif, détail et réglages de chaque ligne) et journal des mouvements (ajout,
 // PRU des positions de départ, suppression). Quantités et PRU découlent du journal.
-import { ASSET_CLASSES, EURO_FUND_RE, isValueClass, isClosedLine, isLongTerm, looksLikeCurrentAccount, linkToGoal, normalizeScope, positionValue, SCOPES, sortPocketsByClass, totals } from '/patrimoine-model.js';
+import { ASSET_CLASSES, canBePrecaution, EURO_FUND_RE, isValueClass, isClosedLine, isLongTerm, isPrecaution, looksLikeCurrentAccount, linkToGoal, normalizeScope, positionValue, SCOPES, sortPocketsByClass, totals } from '/patrimoine-model.js';
 import { groupLogo, lineLogo, logoHtml } from '/brand-logos.js';
 import { buyPriceAt, contributionCeilings, costBasis, gainStart, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, performance, perfMovements, positionKey, sessionPerformance, sessionStart, startingMovements } from '/patrimoine-ledger.js';
 import { drawChart as drawPerfChart, invalidatePrices, loadedPrices, loadPrices, perfHtml, taxHtml } from '/mobile-perf.js';
@@ -302,6 +302,7 @@ function positionSheet() {
     ${input('pocket', tr('Pocket', 'Poche'), p.pocket, 'list="pf-pockets"')}<datalist id="pf-pockets">${pockets.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
     <div class="field">${tr('Portfolio', 'Portefeuille')}${seg('data-pf-scope', Object.keys(SCOPES).map((k) => [k, labelScope(k)]), normalizeScope(p))}</div>
     ${looksLikeCurrentAccount(p) || p.asSavings ? `<div class="field">${tr('Counted as savings (not as a checking account)', 'Compté comme épargne (et non compte courant)')}${seg('data-pf-savings', [['0', tr('No', 'Non')], ['1', tr('Yes', 'Oui')]], p.asSavings ? '1' : '0')}</div>` : ''}
+    ${canBePrecaution(p) ? `<label class="field check"><input id="pf-precaution" name="pf-precaution" type="checkbox" data-sn-acc="${local.pos}" ${isPrecaution(p) ? 'checked' : ''}> ${tr('Emergency savings (counted in the safety net)', 'Épargne de précaution (comptée dans le matelas de sécurité)')}</label>` : ''}
     ${isCash(p) && !bank ? `<div class="field">${tr('Pending settlement (sale not paid yet)', 'En attente de règlement (vente pas encore versée)')}${seg('data-pf-pending', [['0', tr('No', 'Non')], ['1', tr('Yes', 'Oui')]], p.pending ? '1' : '0')}</div>` : ''}
     ${goals.length ? `<label class="field">${tr('Goal', 'Objectif')}<select id="pf-field-goal" name="pf-field-goal" data-pf-field="goal"><option value="">—</option>${goals.map((x) => `<option value="${esc(x.key)}" ${x.key === p.goal ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
     ${p.assetClass === 'Actions' ? `<label class="field">${tr('Replicated index (look-through)', 'Indice répliqué (analyse)')}<select id="pf-field-indexKey" name="pf-field-indexKey" data-pf-field="indexKey"><option value="">—</option>${catalog.filter((c) => !c.hidden || c.key === p.indexKey).map((c) => `<option value="${esc(c.key)}" ${c.key === p.indexKey ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}${p.indexKey && !catalog.some((c) => c.key === p.indexKey) ? `<option selected value="${esc(p.indexKey)}">${esc(p.indexKey)}</option>` : ''}</select></label>` : ''}

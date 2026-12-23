@@ -1391,13 +1391,40 @@ export function groupUpcomingByDate(upcoming = [], today = parisDate(), lang) {
 // ------------------------------------------------------------------ estimation dépenses essentielles
 
 /**
- * Estime les dépenses essentielles mensuelles sur les 6 derniers cycles complets
- * (exclut impérativement le cycle en cours ; minimum 2 cycles avec des dépenses requis).
+ * Opérations des derniers cycles complets qui comptent comme un mois de vie (jamais le cycle en cours).
  * Un cycle sans aucune dépense, ou commencé avant le début de l'historique bancaire, n'est pas un mois
  * de vie complet : le compter ferait baisser la moyenne et gonflerait le matelas de sécurité.
  */
-export function estimateEssentialExpenses({ transactions = [], categories = [], accounts = [], cycleStartDay = 1, today = parisDate() }) {
-  const ranges = completedCycleRanges(today, cycleStartDay, 6);
+function livedCycles({ transactions, byCat, cycleStartDay, today, months }) {
+  const isSpending = (t) => Number(t.amount) < 0 && byCat.get(t.categoryId)?.kind !== 'transfer';
+  const valid = (transactions || []).filter((t) => !t.excluded && t.status === 'BOOK');
+  const first = valid.reduce((d, t) => (!d || t.date < d ? t.date : d), null);
+  const spent = completedCycleRanges(today, cycleStartDay, months)
+    .map((r) => ({ r, inCycle: valid.filter((t) => t.date >= r.from && t.date <= r.to) }))
+    .filter(({ inCycle }) => inCycle.some(isSpending));
+  // Premier cycle de l'historique, entamé depuis plus de 5 jours : écarté s'il en reste assez.
+  const whole = spent.filter(({ r }) => first <= addDays(r.from, 5));
+  return whole.length >= 2 ? whole : spent;
+}
+
+/**
+ * Dépense mensuelle moyenne, toutes catégories (celle de la page Budget : remboursements d'une
+ * catégorie déduits ; virements internes, épargne et investissement exclus) sur les derniers cycles
+ * complets. Au moins 2 cycles.
+ */
+export function estimateMonthlySpending({ transactions = [], categories = [], cycleStartDay = 1, today = parisDate(), months = 6 }) {
+  const byCat = new Map((categories || []).map((c) => [c.id, c]));
+  const cycles = livedCycles({ transactions, byCat, cycleStartDay, today, months });
+  if (cycles.length < 2) return { monthly: null, source: 'none', monthsCount: cycles.length };
+  const total = cycles.reduce((s, { inCycle }) => s + spendingByCategory({ transactions: inCycle, categories }).totalExpense, 0);
+  return total > 0 ? { monthly: round2(total / cycles.length), source: 'budget', monthsCount: cycles.length } : { monthly: null, source: 'none', monthsCount: cycles.length };
+}
+
+/**
+ * Estime les dépenses essentielles mensuelles sur les derniers cycles complets (6 par défaut),
+ * au moins 2 : voir livedCycles.
+ */
+export function estimateEssentialExpenses({ transactions = [], categories = [], accounts = [], cycleStartDay = 1, today = parisDate(), months = 6 }) {
   const byCat = new Map((categories || []).map((c) => [c.id, c]));
   const byAcc = new Map((accounts || []).map((a) => [a.accountKey, a]));
 
@@ -1407,15 +1434,7 @@ export function estimateEssentialExpenses({ transactions = [], categories = [], 
   let totalEssential = 0;
   let totalCheckingDebits = 0;
 
-  const isSpending = (t) => Number(t.amount) < 0 && byCat.get(t.categoryId)?.kind !== 'transfer';
-  const valid = (transactions || []).filter((t) => !t.excluded && t.status === 'BOOK');
-  const first = valid.reduce((d, t) => (!d || t.date < d ? t.date : d), null);
-  const spent = ranges
-    .map((r) => ({ r, inCycle: valid.filter((t) => t.date >= r.from && t.date <= r.to) }))
-    .filter(({ inCycle }) => inCycle.some(isSpending));
-  // Premier cycle de l'historique, entamé depuis plus de 5 jours : écarté s'il en reste assez.
-  const whole = spent.filter(({ r }) => first <= addDays(r.from, 5));
-  for (const { inCycle } of whole.length >= 2 ? whole : spent) {
+  for (const { inCycle } of livedCycles({ transactions, byCat, cycleStartDay, today, months })) {
     activeCycles++;
     for (const t of inCycle) {
       const amt = Number(t.amount);

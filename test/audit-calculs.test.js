@@ -9,7 +9,7 @@ import {
 import { openBudgetEngine } from '../src/budget-engine.js';
 import { openBudgetStore } from '../src/budget-store.js';
 import { goalAllocationAdvice } from '../src/patrimoine-goals.js';
-import { gainStart, performance, positionKey, remainingContributions, saleTax, saleTaxes, saleTaxSummary, sessionPerformance } from '../src/patrimoine-ledger.js';
+import { benchmarkKey, gainStart, mergeIndexQuotes, mergeRefreshedPrices, performance, positionKey, priceIndex, remainingContributions, saleTax, saleTaxes, saleTaxSummary, sessionPerformance } from '../src/patrimoine-ledger.js';
 import { contributionTool } from '../src/patrimoine-mcp-calc.js';
 import { adviceFor, contributionBySupport, nextContribution, RENTE_DEFAULTS, renteVerdict, simulateRente } from '../src/patrimoine-model.js';
 import { monthlyReport } from '../src/patrimoine-report.js';
@@ -264,6 +264,39 @@ test('courbe quotidienne : point saisi ou modifié, écart énorme et cours trop
   store.addPrices('moi', [{ key, date: '2026-12-01', price: 43 }]);
   assert.deepEqual(store.correctLatePoints('moi', '2027-02-01'), []); // plus de 31 jours après
   assert.equal(total('2026-12-01'), 4200);
+  store.close();
+});
+
+test('indice : son cours suit la séance avec celui des lignes, sans le retard de la veille', async () => {
+  const store = await openStore(':memory:', { people: [{ id: 'moi', name: 'Moi' }] });
+  const etf = { envelope: 'PEA', label: 'ETF Monde', isin: 'FR0000000001', assetClass: 'Actions', scope: 'invest', quantity: 100, price: 100, quoteSymbol: 'ETF.PA', priceDate: '2026-12-01' };
+  store.write('moi', 'positions', [etf]);
+  store.write('moi', 'movements', [{ date: '2026-12-01', type: 'achat', envelope: 'PEA', label: 'ETF Monde', isin: 'FR0000000001', quantity: 100, price: 100 }]);
+  const asked = [];
+  const fetchQuotes = async (list) => list.map((p, index) => {
+    asked.push(p.quoteSymbol);
+    return p.quoteSymbol === 'SXR8.DE' ? { index, error: 'Pas de réponse' } : { index, price: p.quoteSymbol === 'ETF.PA' ? 102 : 51, date: '2026-12-03' };
+  });
+  const now = new Date('2026-12-03T10:00:00Z');
+  // Aucun historique d'indice encore téléchargé : rien n'est demandé pour lui.
+  await refreshPrices(store, 'moi', { now, fetchQuotes });
+  assert.deepEqual(asked, ['ETF.PA']);
+  const world = benchmarkKey('msci-world');
+  store.addPrices('moi', ['msci-world', 'sp500'].flatMap((id) => [['2026-12-01', 50], ['2026-12-02', 50]].map(([date, price]) => ({ key: benchmarkKey(id), date, price, source: 'indice' }))));
+  const before = priceIndex(store.prices('moi'));
+  const r = await refreshPrices(store, 'moi', { now, fetchQuotes });
+  assert.deepEqual(asked.slice(1).sort(), ['ETF.PA', 'EUNL.DE', 'SXR8.DE']); // ni obligations ni Bitcoin
+  assert.deepEqual(r.data.indexQuotes, [{ key: world, date: '2026-12-03', price: 51 }, { key: benchmarkKey('sp500'), date: '2026-12-02', price: 50 }]);
+  const diff = (index) => performance({ keys: [positionKey(etf)], positions: r.data.positions, movements: r.data.movements, prices: index, end: '2026-12-03', asOf: '2026-12-03', benchmark: index.get(world) }).bench.diff;
+  // L'ETF copie l'indice : +2 % des deux côtés, donc aucun écart.
+  assert.ok(Math.abs(diff(priceIndex(store.prices('moi')))) < 1e-6);
+  // Page déjà ouverte : ses cours en mémoire reçoivent le dernier cours de l'indice avec les positions.
+  assert.ok(Math.abs(diff(before) - 200) < 1e-6);
+  const page = mergeRefreshedPrices({ positions: [], indexQuotes: [] }, r.data);
+  assert.ok(Math.abs(diff(mergeIndexQuotes(before, page.indexQuotes))) < 1e-6);
+  assert.equal(before.get(world).length, 3);
+  mergeIndexQuotes(before, [{ key: world, date: '2026-12-02', price: 40 }, { key: 'indice|inconnu', date: '2026-12-03', price: 1 }]);
+  assert.deepEqual([before.get(world).at(-1).price, before.has('indice|inconnu')], [51, false]);
   store.close();
 });
 

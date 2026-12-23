@@ -19,7 +19,7 @@
 // Un patrimoine à la fois : chaque outil prend la personne en paramètre, jamais de vue combinée
 // (chaque personne est un foyer distinct).
 
-import { ALLOC_KINDS, allocation, buildCurve, currentMonth, equityExposure, isLongTerm, kindBase, normalizeScope, pendingCash, planEntryDate, positionValue, realSeries, repartitionLabel, ruleAlerts, SCOPES, status, totals } from './patrimoine-model.js';
+import { ALLOC_KINDS, allocation, buildCurve, currentMonth, equityExposure, isLongTerm, isPrecaution, kindBase, normalizeScope, pendingCash, planEntryDate, positionValue, realSeries, repartitionLabel, ruleAlerts, SCOPES, status, totals } from './patrimoine-model.js';
 import { goalsOverview } from './patrimoine-goals.js';
 import { ledger, MOVEMENT_TYPES, positionKey } from './patrimoine-ledger.js';
 import { computeIndicators } from './patrimoine-indicators.js';
@@ -325,6 +325,7 @@ function positionsTool(data, args) {
         ...(Number(p.leverage) > 1 && { levier: Number(p.leverage) }),
         ...(p.goal && { objectif: p.goal }),
         ...(p.pending && { enAttenteDeReglement: true }),
+        ...(isPrecaution(p) && { epargneDePrecaution: true }),
         ...(p.comment && { commentaire: p.comment }),
         ...(held && {
           pru: r2(l.pru),
@@ -782,7 +783,7 @@ export function createMcpHandler({
       return { personne: data.person, range: ov.range, envelopes: ov.envelopes };
     }
     if (name === 'get_wealth_indicators') {
-      const ctx = getBudget ? (await getBudget()).engine.indicatorsContext(id) : { budgetSummary: null, essentialEstimate: null };
+      const ctx = getBudget ? (await getBudget()).engine.indicatorsContext(id) : { budgetSummary: null, essentialEstimate: null, spendingEstimate: null };
       return {
         personne: data.person,
         ...computeIndicators({
@@ -792,6 +793,7 @@ export function createMcpHandler({
           goals: data.goals,
           budgetSummary: ctx.budgetSummary,
           essentialEstimate: ctx.essentialEstimate,
+          spendingEstimate: ctx.spendingEstimate,
         }),
       };
     }

@@ -1,6 +1,6 @@
 // Wealth Lens desktop UI — Positions table (columns, filters, groups), position and allocation drawers, SCPI unit prices, quote refresh.
 import {
-  ASSET_CLASSES, SCOPES, allocation, isClosedLine, isLongTerm, isValueClass, looksLikeCurrentAccount, normalizeScope, parisDate, positionValue, sortPocketsByClass, totals,
+  ASSET_CLASSES, SCOPES, allocation, canBePrecaution, isClosedLine, isLongTerm, isPrecaution, isValueClass, looksLikeCurrentAccount, normalizeScope, parisDate, positionValue, sortPocketsByClass, totals,
 } from '/patrimoine-model.js';
 import { contributionCeilings, mergeRefreshedPrices, positionKey } from '/patrimoine-ledger.js';
 import { groupLogo, lineLogo, logoHtml } from '/brand-logos.js';
@@ -631,6 +631,7 @@ function renderPosDrawer() {
     ${isScpiLine(p) ? priceChangesHtml(p) : ''}
     ${isCash(p) ? pendingBlock(p, i) : ''}
     ${savingsBlock(p, i)}
+    ${precautionBlock(p, i)}
     <h3>${esc(tr('Position details', 'Ligne'))}</h3>
     <div class="dfields">${DRAWER_MAIN.map(field).join('')}</div>
     <details class="d-tech"${posView.details ? ' open' : ''}><summary>${esc(tr('Technical settings', 'Réglages techniques'))}</summary>
@@ -758,6 +759,12 @@ document.addEventListener('input', (e) => {
 function savingsBlock(p, i) {
   if (!looksLikeCurrentAccount(p) && !p.asSavings) return '';
   return `<label class="d-check"><input type="checkbox" data-pos="${i}" data-field="asSavings" ${p.asSavings ? 'checked' : ''}> ${tr('Counted as savings', 'Compté comme épargne')} <small class="muted">${tr('(not as a checking account in the breakdown)', '(et non comme compte courant dans la répartition)')}</small></label>`;
+}
+
+/** Case « épargne de précaution » : le compte entre dans le matelas de sécurité. */
+function precautionBlock(p, i) {
+  if (!canBePrecaution(p)) return '';
+  return `<label class="d-check"><input type="checkbox" data-pos="${i}" data-field="precaution" ${isPrecaution(p) ? 'checked' : ''}> ${tr('Emergency savings', 'Épargne de précaution')} <small class="muted">${tr('(counted in the safety net)', '(comptée dans le matelas de sécurité)')}</small></label>`;
 }
 
 function pendingBlock(p, i) {
