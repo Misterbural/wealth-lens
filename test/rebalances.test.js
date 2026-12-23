@@ -851,3 +851,19 @@ test('revue : une société dont seul le libellé change n’est ni entrée ni s
   assert.deepEqual([real.entries, real.exits], [1, 1]);
   assert.equal(isSignificant(real, 'entries'), true);
 });
+
+test('suivi : nombre de sociétés identique à celui de Données des indices (deux types d’actions = une société)', async () => {
+  const store = await openStore(':memory:', { people: [{ id: 'moi', name: 'Moi' }] });
+  try {
+    const holdings = [['NVIDIA', 40], ['APPLE', 25], ['ALPHABET A', 20], ['ALPHABET C', 15]].map(([name, weight]) => ({ name, weight, country: 'United States', sector: 'Technology' }));
+    const reb = openRebalances(store, { fetchRawFn: async () => holdings });
+    await reb.checkAll({ onlyKey: 'msci_world', now: at('2026-12-07') });
+    const count = () => reb.listWatches().indices.find((w) => w.key === 'msci_world').latest?.count;
+    assert.equal(count(), 4); // sans composition enregistrée : lignes du fonds
+    store.db.exec('CREATE TABLE IF NOT EXISTS index_composition_cache (index_key TEXT PRIMARY KEY, payload TEXT NOT NULL)');
+    store.db.prepare('INSERT INTO index_composition_cache (index_key, payload) VALUES (?, ?)').run('msci_world', JSON.stringify({ count: 3 }));
+    assert.equal(count(), 3);
+  } finally {
+    store.close();
+  }
+});

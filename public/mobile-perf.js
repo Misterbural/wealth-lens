@@ -61,6 +61,12 @@ export function invalidatePrices() {
 
 export const loadedPrices = () => (local.prices ? local.index : null);
 
+/** Les écrans qui dépendent des cours enregistrés ; Avenir (impôt de la rente) seulement hors saisie. */
+function refreshScreen() {
+  if (['performance', 'portefeuille'].includes(state.tab)) hooks.render();
+  else if (state.tab === 'avenir' && !document.activeElement?.matches('input, select, textarea')) hooks.render();
+}
+
 export async function loadPrices() {
   if (local.prices || local.loading) return;
   local.loading = true;
@@ -70,12 +76,12 @@ export async function loadPrices() {
   };
   try {
     set((await api(`${base()}/prices`)).prices || []);
-    if (['performance', 'portefeuille'].includes(state.tab)) hooks.render();
+    refreshScreen();
     if (movements().length) {
       const r = await api(`${base()}/price-history`, {});
       if (r.added) {
         set((await api(`${base()}/prices`)).prices || []);
-        if (['performance', 'portefeuille'].includes(state.tab)) hooks.render();
+        refreshScreen();
       }
     }
   } catch {

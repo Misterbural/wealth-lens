@@ -4,14 +4,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  billingDay, buildCashflowGraph, estimateEssentialExpenses, nextCadenceDate, predictNextSalaryDate, recurringSummary, subscriptionCalendar,
+  billingDay, buildCashflowGraph, debitDate, estimateEssentialExpenses, nextBusinessDay, nextCadenceDate, predictNextSalaryDate, recurringRuntimeStatus, recurringSummary, subscriptionCalendar,
 } from '../src/budget-model.js';
 import { openBudgetEngine } from '../src/budget-engine.js';
 import { openBudgetStore } from '../src/budget-store.js';
 import { goalAllocationAdvice } from '../src/patrimoine-goals.js';
-import { benchmarkKey, gainStart, mergeIndexQuotes, mergeRefreshedPrices, performance, positionKey, priceIndex, remainingContributions, saleTax, saleTaxes, saleTaxSummary, sessionPerformance } from '../src/patrimoine-ledger.js';
+import { benchmarkKey, contributionCeilings, gainStart, mergeIndexQuotes, mergeRefreshedPrices, peaFullMonth, performance, positionKey, priceIndex, remainingContributions, renteProfile, saleTax, saleTaxes, saleTaxSummary, sessionPerformance } from '../src/patrimoine-ledger.js';
 import { contributionTool } from '../src/patrimoine-mcp-calc.js';
-import { adviceFor, contributionBySupport, nextContribution, RENTE_DEFAULTS, renteVerdict, simulateRente } from '../src/patrimoine-model.js';
+import { adviceFor, contributionBySupport, monteCarlo, nextContribution, pocketLeverages, RENTE_DEFAULTS, renteVerdict, simulateRente, targetLeverage } from '../src/patrimoine-model.js';
 import { monthlyReport } from '../src/patrimoine-report.js';
 import { DEFAULT_SETTINGS, openStore } from '../src/patrimoine-store.js';
 import { backfillPrices, refreshPrices, runSchedule } from '../src/patrimoine-sync.js';
@@ -347,7 +347,7 @@ test('échéance du 31 : revient au 31 après un mois court', () => {
   assert.equal(billingDay(['2026-12-31', '2027-01-28']), 28); // pas une fin de mois : la date a changé
   const items = [{ id: 1, label: 'Loyer', direction: 'expense', cadence: 'monthly', amount: 10, status: 'confirmed', runtimeStatus: 'scheduled', lastDate: '2027-01-31', nextDueDate: '2027-02-28', occurrences: 3 }];
   const march = subscriptionCalendar({ items, yearMonth: '2027-03', today: '2027-02-01' });
-  assert.deepEqual(march.cells?.filter((c) => c.items.length).map((c) => c.date) ?? march.weeks.flat().filter((c) => c.items.length).map((c) => c.date), ['2027-03-31']);
+  assert.deepEqual(march.cells?.filter((c) => c.items.length).map((c) => c.date) ?? march.weeks.flat().filter((c) => c.items.length).map((c) => c.date), ['2027-03-01', '2027-03-31']); // 28 février 2027 : dimanche, débité le lundi 1er mars
 });
 
 test('flux d’argent : le regroupement ne porte pas le nom de la catégorie « Autres dépenses »', () => {
@@ -403,4 +403,73 @@ test('calculs internes du budget : plus de limite à 2 000 opérations', async (
   assert.equal(b.budgetStore.listTransactions('moi', { limit: 5000 }).items.length, 2000); // API : toujours bornée
   assert.equal(b.budgetStore.listTransactions('moi', { all: true }).items.length, 2100);
   b.store.close();
+});
+
+// ------------------------------------------------------------------ audit fonctionnel (1.4.0)
+
+test('échéance un jour férié ou un week-end : débit attendu le jour ouvré suivant, en retard seulement après', () => {
+  assert.equal(nextBusinessDay('2026-12-25'), '2026-12-28'); // Noël, un vendredi
+  assert.equal(nextBusinessDay('2026-12-26'), '2026-12-28');
+  assert.equal(nextBusinessDay('2026-12-24'), '2026-12-24');
+  const sub = { id: 1, label: 'Énergie', direction: 'expense', cadence: 'monthly', amount: 60, status: 'confirmed', lastDate: '2026-11-25', nextDueDate: '2026-12-25', occurrences: 4 };
+  assert.equal(recurringRuntimeStatus(sub, '2026-12-28'), 'due_soon');
+  assert.equal(recurringRuntimeStatus(sub, '2026-12-29'), 'late');
+  assert.equal(debitDate({ ...sub, runtimeStatus: 'due_soon' }), '2026-12-28');
+  assert.equal(debitDate({ ...sub, runtimeStatus: 'late' }), '2026-12-25');
+  assert.equal(debitDate({ ...sub, direction: 'income' }), '2026-12-25');
+  assert.deepEqual(recurringSummary([sub], '2026-12-26').upcoming.map((u) => [u.date, Boolean(u.late)]), [['2026-12-28', false], ['2027-01-25', false]]);
+});
+
+test('Monte-Carlo historique : le levier de la cible amplifie les mois rejoués, sans changer le rendement attendu', () => {
+  const positions = [
+    { envelope: 'CTO', label: 'Monde', assetClass: 'Actions', pocket: 'Monde', quantity: 1, price: 6000 },
+    { envelope: 'CTO', label: 'Monde levier', assetClass: 'Actions', pocket: 'Dynamique', leverage: 2, quantity: 1, price: 4000 },
+  ];
+  const targets = [
+    { kind: 'class', name: 'Actions', pct: 100 },
+    { kind: 'pocket', name: 'Monde', pct: 60 }, { kind: 'pocket', name: 'Dynamique', pct: 20 }, { kind: 'pocket', name: 'USA x2', pct: 20 },
+  ];
+  const leverages = pocketLeverages(positions, targets);
+  // Lignes détenues, sinon le nom de la poche.
+  assert.deepEqual(leverages.pockets, { Monde: 1, Dynamique: 2, 'USA x2': 2 });
+  near(leverages.current, 1.4, 1e-9);
+  near(targetLeverage(targets, leverages), 1.4, 1e-9);
+  near(targetLeverage([targets[0]], leverages), 1.4, 1e-9);
+  assert.equal(targetLeverage(targets, null), 1);
+
+  const settings = { ...DEFAULT_SETTINGS, returns: { Actions: 7 }, projection: { contributions: [{ until: null, monthly: 0 }], extraYearly: 0 } };
+  const equityHistory = Array.from({ length: 240 }, (_, i) => 0.005 + 0.04 * Math.sin(i * 1.7) + 0.02 * Math.cos(i * 0.31));
+  const base = { settings, targets, startMonth: '2026-11', startCapital: 100000, endMonth: '2036-11', paths: 2000, equityHistory };
+  const plain = monteCarlo(base);
+  const geared = monteCarlo({ ...base, leverages });
+  near(geared.volatility / plain.volatility, 1.4, 0.08);
+  near(geared.final.p50 / plain.final.p50, 1, 0.08);
+  assert.ok(geared.final.p10 < plain.final.p10 && geared.final.p90 > plain.final.p90);
+  // Levier 1 partout : mêmes tirages qu'avant.
+  assert.deepEqual(monteCarlo({ ...base, leverages: { pockets: { Monde: 1, Dynamique: 1, 'USA x2': 1 }, current: 1 } }).final, plain.final);
+});
+
+test('plafond du PEA : mois où il est plein, puis apports en assurance-vie pour l’impôt de la rente', () => {
+  const settings = { ...DEFAULT_SETTINGS, projection: { contributions: [{ until: null, monthly: 1000 }], extraYearly: 0 } };
+  const accounts = [{ name: 'PEA', kind: 'PEA', opened: '2020-01-01' }];
+  const movements = [{ id: 1, date: '2020-01-02', type: 'versement', envelope: 'PEA', amount: 145000 }];
+  const positions = [{ envelope: 'PEA', label: 'Monde', isin: 'FR0000000001', assetClass: 'Actions', scope: 'invest', quantity: 2000, price: 100, priceDate: '2026-12-01' }];
+  const ceilings = contributionCeilings({ positions, movements, accounts });
+  assert.equal(peaFullMonth(ceilings, settings, '2026-12'), '2027-05'); // 5 000 € restants, cinq versements
+  assert.equal(peaFullMonth({}, settings, '2026-12'), null);
+  assert.equal(peaFullMonth(ceilings, { ...settings, projection: { contributions: [] } }, '2026-12'), null);
+
+  const months = Array.from({ length: 13 }, (_, i) => (i === 0 ? '2026-12' : `2027-${String(i).padStart(2, '0')}`));
+  const curve = { annualReturn: 0, rows: months.map((month, i) => ({ month, contribution: i ? 1000 : 0, theoretical: 200000 + i * 1000, projection: 200000 + i * 1000 })) };
+  const p = renteProfile({ positions, movements, accounts, settings, curve, goal: '2027-12', today: '2026-12' });
+  assert.equal(p.known, true);
+  near(p.gainShare, 1 - (145000 + 12000) / 212000, 1e-9); // versements réels + à venir, pas la courbe prévue
+  assert.equal(p.peaFull, '2027-05');
+  const mix = Object.fromEntries(p.mix.map((x) => [x.group, x.value]));
+  near(mix.PEA, 205000);
+  near(mix.AV, 7000);
+
+  // Sans PEA : répartition actuelle, aucun plafond.
+  const cto = renteProfile({ positions: positions.map((x) => ({ ...x, envelope: 'CTO' })), movements: movements.map((x) => ({ ...x, envelope: 'CTO' })), accounts: [{ name: 'CTO', kind: 'CTO' }], settings, curve, goal: '2027-12', today: '2026-12' });
+  assert.deepEqual([cto.peaFull, cto.peaFirst, cto.mix.map((x) => x.group)], [null, false, ['CTO']]);
 });

@@ -922,8 +922,8 @@ export function adviceFor({ positions, targets, history, todos, settings, today 
             level: 'info',
             title: ui('Prochain apport actions', 'Next equity contribution'),
             text: ui(
-              `${c.envelope ? `Ligne du ${c.envelope} la plus en retard` : 'Poche la plus en retard'} : ${first.name}${first.lines.length ? ` (${first.lines.join(', ')})` : ''}${row && row.gap > 0 ? `, ${fmt(row.gap)} sous la cible` : ''}. ${c.mode === 'single' ? `Le prochain versement${monthly ? ` de ${fmt(monthly)}` : ''} va entièrement sur cette ligne.` : 'Le prochain versement va d’abord sur cette ligne.'}`,
-              `${c.envelope ? `Most underweight ${c.envelope} line` : 'Most underweight sleeve'}: ${first.name}${first.lines.length ? ` (${first.lines.join(', ')})` : ''}${row && row.gap > 0 ? `, ${fmt(row.gap)} below target` : ''}. ${c.mode === 'single' ? `The next contribution${monthly ? ` of ${fmt(monthly)}` : ''} goes entirely to this line.` : 'The next contribution goes to this line first.'}`),
+              `${c.envelope ? `Ligne du ${c.envelope} la plus en retard` : 'Poche la plus en retard'} : ${first.name}${first.lines.length ? ` (${first.lines.join(', ')})` : ''}${row && row.gap > 0 ? `, ${fmt(row.gap)} sous la cible` : ''}. ${c.mode === 'single' ? `Le prochain versement${monthly ? ` de ${fmt(monthly)}` : ''} va entièrement sur cette ${c.envelope ? 'ligne' : `poche${first.lines.length > 1 ? ', sur l’un de ces supports' : ''}`}.` : 'Le prochain versement va d’abord sur cette ligne.'}`,
+              `${c.envelope ? `Most underweight ${c.envelope} line` : 'Most underweight sleeve'}: ${first.name}${first.lines.length ? ` (${first.lines.join(', ')})` : ''}${row && row.gap > 0 ? `, ${fmt(row.gap)} below target` : ''}. ${c.mode === 'single' ? `The next contribution${monthly ? ` of ${fmt(monthly)}` : ''} goes entirely to this ${c.envelope ? 'line' : `sleeve${first.lines.length > 1 ? ', in one of these holdings' : ''}`}.` : 'The next contribution goes to this line first.'}`),
           });
         }
       } else {
@@ -1121,6 +1121,38 @@ export function defaultMonteCarlo(targets) {
   };
 }
 
+const LEVERAGED_NAME = /x\s?2|levier|lever/i;
+
+/**
+ * Levier de chaque poche actions, pour le Monte-Carlo : celui réglé sur la cible, sinon celui des
+ * lignes de la poche (pondéré par leur valeur), sinon 2 si son nom annonce un levier (« USA x2 »).
+ * current : levier moyen des actions détenues, utilisé sans cible par poche.
+ * Renvoie { pockets: { [poche]: levier }, current }.
+ */
+export function pocketLeverages(positions, targets) {
+  const equities = (positions || []).filter((p) => p.assetClass === 'Actions' && positionValue(p) > 0);
+  const average = (list) => {
+    const value = list.reduce((s, p) => s + positionValue(p), 0);
+    return value > 0 ? list.reduce((s, p) => s + positionValue(p) * (num(p.leverage) || 1), 0) / value : null;
+  };
+  const pockets = {};
+  for (const t of (targets || []).filter((x) => x.kind === 'pocket')) {
+    const explicit = num(t.leverage);
+    pockets[t.name] = explicit > 0 ? explicit : average(equities.filter((p) => (p.pocket || 'Autre') === t.name)) ?? (LEVERAGED_NAME.test(t.name) ? 2 : 1);
+  }
+  return { pockets, current: average(equities) ?? 1 };
+}
+
+/** Levier moyen de la part actions d'une cible (1 = sans levier), d'après pocketLeverages(). */
+export function targetLeverage(targets, leverages) {
+  if (!leverages) return 1;
+  const pockets = (targets || []).filter((t) => t.kind === 'pocket' && num(t.pct) > 0);
+  const sum = pockets.reduce((s, t) => s + num(t.pct), 0);
+  if (!sum) return num(leverages.current) || 1;
+  const of = (name) => num(leverages.pockets?.[name]) || (LEVERAGED_NAME.test(name) ? 2 : 1);
+  return pockets.reduce((s, t) => s + num(t.pct) * of(t.name), 0) / sum;
+}
+
 /**
  * Simulation de Monte-Carlo de l'évolution du patrimoine avec les apports prévus.
  * Portefeuille rééquilibré chaque mois sur la cible par classe d'actifs.
@@ -1131,6 +1163,8 @@ export function defaultMonteCarlo(targets) {
  *   bonnes ou de mauvaises années et liens d'un mois sur l'autre sont conservés.
  *   Par défaut (recenter), la série est recentrée sur le rendement attendu des
  *   actions (sa forme et sa volatilité restent celles de l'historique).
+ *   leverages (pocketLeverages) : une cible avec du levier (« USA x2 ») amplifie chaque mois
+ *   rejoué par le levier moyen de la cible en vigueur ce mois-là, à rendement attendu inchangé.
  * Les rendements attendus sont des rendements annuels composés, comme la courbe :
  * la trajectoire médiane suit à peu près la courbe sans aléa.
  * - Méthode « normale » : rendements log-normaux indépendants.
@@ -1148,7 +1182,7 @@ export function defaultMonteCarlo(targets) {
  *           inflation (thresholdGrowth, %/an), unit: 'courants' }.
  */
 export function monteCarlo({
-  settings, targets, startMonth, startCapital, endMonth, paths, seed = 42, threshold = null, thresholdGrowth = 0, equityHistory = null, plan = null,
+  settings, targets, startMonth, startCapital, endMonth, paths, seed = 42, threshold = null, thresholdGrowth = 0, equityHistory = null, plan = null, leverages = null,
 }) {
   const mc = settings?.monteCarlo || {};
   const returns = settings?.projection?.returns || {};
@@ -1165,10 +1199,15 @@ export function monteCarlo({
     const block = Math.max(1, Math.min(hist.length, Math.round(num(mc.blockMonths) || 12)));
     const meanLog = hist.reduce((a, b) => a + b, 0) / hist.length;
     const sd = Math.sqrt(hist.reduce((a, b) => a + (b - meanLog) ** 2, 0) / (hist.length - 1)) || 1;
-    const shift = mc.recenter === false ? 0 : Math.log(1 + num(returns.Actions) / 100) / 12 - meanLog;
-    eq = { block, shifted: hist.map((h) => h + shift), z: hist.map((h) => (h - meanLog) / sd), histAnnual: (Math.exp(meanLog * 12) - 1) * 100 };
+    eq = { block, z: hist.map((h) => (h - meanLog) / sd), histAnnual: (Math.exp(meanLog * 12) - 1) * 100 };
   }
-  const expEq = eq ? Float64Array.from(eq.shifted, Math.exp) : null;
+  // Croissance mensuelle des actions pour un levier donné, recentrée sur le rendement attendu.
+  const equityGrowth = (leverage) => {
+    const logs = leverage === 1 ? hist : hist.map((h) => Math.log(Math.max(0.01, 1 + leverage * (Math.exp(h) - 1))));
+    const meanLog = logs.reduce((a, b) => a + b, 0) / logs.length;
+    const shift = mc.recenter === false ? 0 : Math.log(1 + num(returns.Actions) / 100) / 12 - meanLog;
+    return Float64Array.from(logs, (h) => Math.exp(h + shift));
+  };
 
   // Paramètres d'une cible : poids par classe (sans cible : tout en actions), dérive et volatilité.
   // Pour les autres classes : c.mu + a·z_actions + b·aléa (a = σ·corr, b = σ·√(1 − corr²)).
@@ -1182,7 +1221,10 @@ export function monteCarlo({
     });
     const act = classParams.find((c) => c.name === 'Actions');
     const portVol = portfolioVolatility(settings, tg);
+    const leverage = eq ? targetLeverage(tg, leverages) : 1;
     return {
+      leverage,
+      growth: eq ? equityGrowth(leverage) : null,
       annualReturn: weightedReturn(settings, tg),
       portVol,
       sigmaP: portVol / 100 / Math.sqrt(12),
@@ -1194,7 +1236,7 @@ export function monteCarlo({
   };
   // Croissance d'un mois historique idx, avec les aléas zs des autres classes (scale = exp(adj)).
   const growthAt = (sp, idx, zs, sign, scale) => {
-    let g = sp.actW * expEq[idx];
+    let g = sp.actW * sp.growth[idx];
     const z = eq.z[idx];
     for (let j = 0; j < sp.others.length; j++) {
       const o = sp.others[j];
@@ -1214,19 +1256,19 @@ export function monteCarlo({
     const { normal } = randomSource(0x5eed);
     const zs = new Float64Array(sp.others.length);
     let total = 0;
-    for (let idx = 0; idx < eq.shifted.length; idx++) {
+    for (let idx = 0; idx < hist.length; idx++) {
       for (let m = 0; m < draws; m++) {
         for (let j = 0; j < zs.length; j++) zs[j] = normal();
         total += Math.log(growthAt(sp, idx, zs, 1, 1)) + Math.log(growthAt(sp, idx, zs, -1, 1));
       }
     }
-    sp.adj = sp.target - total / (2 * draws * eq.shifted.length);
+    sp.adj = sp.target - total / (2 * draws * hist.length);
     return sp;
   };
-  // Cible programmée (classes d'actifs) : un jeu de paramètres par période, du mois du changement.
+  // Cible programmée (classes d'actifs, et poches à levier) : un jeu de paramètres par période, du mois du changement.
   const segments = [{ from: 1, ...calibrate(paramsFor(targets)) }];
   for (const e of pendingPlan(plan, settings)) {
-    if (!e.when || !e.changes.some((c) => c.kind === 'class')) continue;
+    if (!e.when || !e.changes.some((c) => c.kind === 'class' || (eq && leverages && c.kind === 'pocket'))) continue;
     const from = Math.max(1, monthsBetween(startMonth, e.when.slice(0, 7)));
     if (from > months) continue;
     const sp = calibrate(paramsFor(targetsAt(targets, plan, settings, e.when)));
@@ -1253,7 +1295,7 @@ export function monteCarlo({
     const { normal, uniform } = randomSource(seed);
     const scales = segments.map((sp) => Math.exp(sp.adj));
     const zs = new Float64Array(maxOthers);
-    const len = eq ? eq.shifted.length : 0;
+    const len = eq ? hist.length : 0;
     let sumG = 0;
     let sumG2 = 0;
     for (let k = 0; k < count; k++) {
@@ -1314,6 +1356,7 @@ export function monteCarlo({
     method,
     blockMonths: eq?.block ?? null,
     historicalReturn: eq?.histAnnual ?? null,
+    equityLeverage: segments[0].leverage,
     annualReturn,
     volatility,
     paths: n,

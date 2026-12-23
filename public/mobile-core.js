@@ -119,6 +119,8 @@ export const nf = (v, d = 0) => (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toLocaleS
 /** Signe d'une valeur arrondie à d décimales : aucun pour une valeur affichée 0. */
 const signOf = (v, d = 0) => (Math.abs(v) < 0.5 * 10 ** -d ? '' : v > 0 ? '+' : '−');
 export const euro = (v, d = 0) => (!Number.isFinite(v) ? '—' : ui.masked ? `${HIDDEN} €` : `${nf(v, d)} €`);
+/** Prix d'une part : 2 à 4 décimales (4,9685 €), pour que quantité × prix retombe sur le montant. */
+export const unitPrice = (v) => euro(v, Math.max(2, Math.min(4, String(Number(Number(v).toFixed(4))).split('.')[1]?.length || 0)));
 export const signedEuro = (v, d = 0) => (!Number.isFinite(v) ? '—' : `${signOf(v, d)}${euro(Math.abs(v), d)}`);
 export const pct = (v, d = 1) => (Number.isFinite(v) ? `${nf(v, d)}%` : '—');
 export const signedPct = (v, d = 1) => (!Number.isFinite(v) ? '—' : `${signOf(v, d)}${pct(Math.abs(v), d)}`);

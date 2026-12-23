@@ -563,8 +563,8 @@ export function createMcpHandler({
     if (name === 'get_alerts_and_tasks') return suivi(data, (await getAlerts()).list(id));
     if (name === 'get_performance') return performanceTool(data, store.prices(id), args);
     if (name === 'plan_contribution') return contributionTool(data, args);
-    if (name === 'get_projection') return projectionTool(data, args);
-    if (name === 'simulate_withdrawal') return renteTool(data, args);
+    if (name === 'get_projection') return projectionTool(data, args, store.prices(id));
+    if (name === 'simulate_withdrawal') return renteTool(data, args, store.prices(id));
     if (name === 'get_effective_exposure') return exposureTool(data, args, compute);
     if (name === 'estimate_account_taxes') return taxTool(data, store.prices(id));
 

@@ -1,8 +1,9 @@
 /* global Chart */
 // Wealth Lens desktop UI — Projection, Monte Carlo simulation and retirement income (rente) with withdrawal tax.
 import {
-  ASSET_CLASSES, TAX_RULES, defaultMonteCarlo, gainShareAt, isLongTerm, monthIndex, monthLabel, monthlyLogReturns, positionValue, renteVerdict, simulateRente, status, taxGroup, toTodayEuros, totals, weightedReturn, withdrawalTax, yearlyReview,
+  ASSET_CLASSES, TAX_RULES, defaultMonteCarlo, monthIndex, monthLabel, monthlyLogReturns, pocketLeverages, renteVerdict, simulateRente, status, toTodayEuros, totals, weightedReturn, withdrawalTax, yearlyReview,
 } from '/patrimoine-model.js';
+import { renteProfile } from '/patrimoine-ledger.js';
 import { runMonteCarlo } from '/mc-run.js';
 import { labelClass, locale, tr } from '/i18n-client.js';
 import { $, $$, TODAY, compact, css, curve, esc, euro, goalMonth, numOrNull, pct, signedEuro, signedPct, state } from '/patrimoine-core.js';
@@ -123,7 +124,7 @@ function renderMonteCarloParams() {
   $('#mc-params').open = theory || $('#mc-params').open;
   $('#mc-params-help').textContent = theory
     ? tr('Annual volatility of each class (standard deviation of returns, in %) and correlation with equities, editable here. Each class’s return comes from the curve parameters below. These settings are not saved: next time, the page starts again from the values computed for your target.', 'Volatilité annuelle de chaque classe (écart type des rendements, en %) et corrélation avec les actions, modifiables ici. Le rendement de chaque classe est celui des paramètres de la courbe, plus bas. Ces réglages ne sont pas enregistrés : à la prochaine ouverture, la page repart des valeurs calculées pour votre cible.')
-    : tr('Equities follow the actual history, with its own volatility. Other classes (REITs, crypto…) keep the volatilities below. These settings are not saved.', 'Les actions suivent l’historique réel, avec sa propre volatilité. Les autres classes (SCPI, crypto…) gardent les volatilités ci-dessous. Ces réglages ne sont pas enregistrés.');
+    : tr('Equities follow the actual history, with its own volatility, amplified by your target’s leverage if any. Other classes (REITs, crypto…) keep the volatilities below. These settings are not saved.', 'Les actions suivent l’historique réel, avec sa propre volatilité, amplifiée par le levier de votre cible s’il y en a un. Les autres classes (SCPI, crypto…) gardent les volatilités ci-dessous. Ces réglages ne sont pas enregistrés.');
   const used = new Set(state.data.targets.filter((t) => t.kind === 'class' && Number(t.pct) > 0).map((t) => t.name));
   const shown = MC_CLASSES.filter((c) => (used.has(c) || c === 'Actions') && !(c === 'Actions' && !theory));
   $('#mc-grid').innerHTML = `${shown
@@ -168,7 +169,7 @@ function renderMonteCarlo() {
   }, 150);
   runMonteCarlo({
     settings: { ...d.settings, monteCarlo: mc }, targets: d.targets, plan: d.targetPlan, startMonth: TODAY, startCapital: start, endMonth: goal,
-    seed: state.mcSeed, threshold: needs.needed, thresholdGrowth: needs.inflation, equityHistory: equityHistory?.returns,
+    seed: state.mcSeed, threshold: needs.needed, thresholdGrowth: needs.inflation, equityHistory: equityHistory?.returns, leverages: pocketLeverages(d.positions, d.targets),
   }).then((raw) => {
     clearTimeout(busy);
     if (raw && token === mcRun) paintMonteCarlo(raw, { d, goal, needs, mc, equityHistory });
@@ -186,8 +187,8 @@ function paintMonteCarlo(raw, { d, goal, needs, mc, equityHistory }) {
   const range = equityHistory ? `${monthLabel(equityHistory.start)} ${tr('to', 'à')} ${monthLabel(equityHistory.end)}` : '';
   $('#mc-explain').textContent = r.method === 'historique'
     ? tr(
-      `Equities replay the actual market history in euros, dividends reinvested (${range}, ${equityHistory.returns.length} months${equityHistory.long ? ': S&P 500 converted to euros until end 2000, as no public monthly MSCI World exists before, then MSCI World' : ': MSCI World'}): each path chains blocks of ${r.blockMonths} consecutive months drawn at random. Crashes (${equityHistory.long ? '1973-1974, 1987, ' : ''}2001-2002, 2008, 2020, 2022), rebounds, and month-to-month links are therefore kept. The series is re-centred on your expected equity return (${pct(Number(d.settings.projection.returns?.Actions) || 0, 1)} per year instead of ${pct(r.historicalReturn, 1)} over the period) without changing its shape: the median path roughly follows the no-randomness curve. REITs/SCPI and crypto follow a log-normal law (volatility and correlation below), without history. Monthly and annual contributions included. The dark band holds half of the paths, the light band 80%.`,
-      `Les actions rejouent l'histoire réelle des marchés en euros, dividendes réinvestis (${range}, ${equityHistory.returns.length} mois${equityHistory.long ? ' : S&P 500 converti en euros jusqu’à fin 2000, faute de MSCI World mensuel public avant, puis MSCI World' : ' : MSCI World'}) : chaque trajectoire enchaîne des blocs de ${r.blockMonths} mois consécutifs tirés au hasard. Les krachs (${equityHistory.long ? '1973-1974, 1987, ' : ''}2001-2002, 2008, 2020, 2022), les rebonds et les liens d'un mois sur l'autre sont donc conservés. La série est recentrée sur votre rendement attendu des actions (${pct(Number(d.settings.projection.returns?.Actions) || 0, 1)} par an au lieu de ${pct(r.historicalReturn, 1)} sur la période), sans changer sa forme : la trajectoire médiane suit donc à peu près la courbe sans aléa. Les SCPI et la crypto suivent une loi log-normale (volatilité et corrélation ci-dessous), sans historique. Apports mensuels et annuels inclus. La zone foncée contient la moitié des trajectoires, la zone claire 80 %.`,
+      `Equities replay the actual market history in euros, dividends reinvested (${range}, ${equityHistory.returns.length} months${equityHistory.long ? ': S&P 500 converted to euros until end 2000, as no public monthly MSCI World exists before, then MSCI World' : ': MSCI World'}): each path chains blocks of ${r.blockMonths} consecutive months drawn at random. Crashes (${equityHistory.long ? '1973-1974, 1987, ' : ''}2001-2002, 2008, 2020, 2022), rebounds, and month-to-month links are therefore kept. The series is re-centred on your expected equity return (${pct(Number(d.settings.projection.returns?.Actions) || 0, 1)} per year instead of ${pct(r.historicalReturn, 1)} over the period) without changing its shape: the median path roughly follows the no-randomness curve.${r.equityLeverage > 1.005 ? ` Replayed months are amplified by your target’s leverage (${pct(r.equityLeverage * 100, 0)} equity exposure), with the same expected return.` : ''} REITs/SCPI and crypto follow a log-normal law (volatility and correlation below), without history. Monthly and annual contributions included. The dark band holds half of the paths, the light band 80%.`,
+      `Les actions rejouent l'histoire réelle des marchés en euros, dividendes réinvestis (${range}, ${equityHistory.returns.length} mois${equityHistory.long ? ' : S&P 500 converti en euros jusqu’à fin 2000, faute de MSCI World mensuel public avant, puis MSCI World' : ' : MSCI World'}) : chaque trajectoire enchaîne des blocs de ${r.blockMonths} mois consécutifs tirés au hasard. Les krachs (${equityHistory.long ? '1973-1974, 1987, ' : ''}2001-2002, 2008, 2020, 2022), les rebonds et les liens d'un mois sur l'autre sont donc conservés. La série est recentrée sur votre rendement attendu des actions (${pct(Number(d.settings.projection.returns?.Actions) || 0, 1)} par an au lieu de ${pct(r.historicalReturn, 1)} sur la période), sans changer sa forme : la trajectoire médiane suit donc à peu près la courbe sans aléa.${r.equityLeverage > 1.005 ? ` Les mois rejoués sont amplifiés par le levier de votre cible (${pct(r.equityLeverage * 100, 0)} d’exposition actions), à rendement attendu inchangé.` : ''} Les SCPI et la crypto suivent une loi log-normale (volatilité et corrélation ci-dessous), sans historique. Apports mensuels et annuels inclus. La zone foncée contient la moitié des trajectoires, la zone claire 80 %.`,
     )
     : tr(
       `Your assumptions: each class’s return (curve parameters) and a volatility matched to your allocation (equities ${pct(Number(mc.volatility.Actions) || 0, 1)} with Nasdaq and leverage, versus about 15% for MSCI World alone), adjustable in “Simulation assumptions”. Log-normal monthly returns, independent from one month to the next: this method underestimates extreme crashes and long downturns. Monthly and annual contributions included. The dark band holds half of the paths, the light band 80%.`,
@@ -196,8 +197,8 @@ function paintMonteCarlo(raw, { d, goal, needs, mc, equityHistory }) {
   const goalLbl = d.settings.projection.goalLabel || monthLabel(goal);
   $('#mc-sub').textContent = `· ${r.paths.toLocaleString(locale())} ${tr('paths, volatility', 'trajectoires, volatilité')} ${pct(r.volatility, 1)}${r.method === 'historique' ? ` (${tr('historical', 'historique')})` : ''} · ${today ? tr('today’s euros', 'euros d’aujourd’hui') : tr('nominal euros', 'euros courants')}`;
   $('#mc-explain').textContent += today
-    ? tr(` Amounts in today’s euros: each amount is divided by cumulative inflation (${pct(raw.inflation, 1)} per year, retirement setting), including the total contributed and the capital needed.`, ` Montants en euros d’aujourd’hui : chaque montant est divisé par l’inflation cumulée (${pct(raw.inflation, 1)} par an, réglage de la rente), y compris le total versé et le capital nécessaire.`)
-    : tr(` Amounts in nominal euros (those of the time, inflation not deducted), like the curve and the total contributed: the capital needed for retirement is therefore indexed on inflation (${pct(raw.inflation, 1)} per year).`, ` Montants en euros courants (ceux de l’époque, inflation non déduite), comme la courbe et le total versé : le capital nécessaire pour la rente est donc indexé sur l’inflation (${pct(raw.inflation, 1)} par an).`);
+    ? tr(` Amounts in today’s euros: each amount is divided by cumulative inflation (${pct(raw.inflation, 1)} per year, retirement setting), including start + contributions and the capital needed.`, ` Montants en euros d’aujourd’hui : chaque montant est divisé par l’inflation cumulée (${pct(raw.inflation, 1)} par an, réglage de la rente), y compris « départ + apports » et le capital nécessaire.`)
+    : tr(` Amounts in nominal euros (those of the time, inflation not deducted), like the curve: the capital needed for retirement is therefore indexed on inflation (${pct(raw.inflation, 1)} per year).`, ` Montants en euros courants (ceux de l’époque, inflation non déduite), comme la courbe : le capital nécessaire pour la rente est donc indexé sur l’inflation (${pct(raw.inflation, 1)} par an).`);
   for (const el of $$('input[name="mc-unit"]')) el.checked = el.value === state.mcUnit;
   $('#mc-kpis').innerHTML = mcKpis(r, raw, needs, goalLbl, goal).map(([l, v, s]) => `<div class="kpi"><div class="label">${esc(l)}</div><div class="value">${esc(v)}</div><div class="sub">${esc(s)}</div></div>`).join('');
   const accent = css('--series-1');
@@ -216,7 +217,7 @@ function paintMonteCarlo(raw, { d, goal, needs, mc, equityHistory }) {
         { label: tr('50% of cases', '50 % des cas'), name: 'P75', data: pts('p75'), borderWidth: 0, pointRadius: 0, backgroundColor: `${accent}40`, fill: 2, ...hoverPoint(accent), swatch: `${accent}b0` },
         { label: tr('Median', 'Médiane'), name: tr('Median', 'Médiane'), short: tr('Median', 'Médiane'), data: pts('p50'), borderColor: accent, borderWidth: 2.2, pointRadius: 0, ...hoverPoint(accent) },
         { label: tr('Projection without randomness', 'Projection sans aléa'), name: tr('Projection without randomness', 'Projection sans aléa'), data: proj, borderColor: css('--series-3'), borderWidth: 1.5, borderDash: [6, 4], pointRadius: 0, ...hoverPoint(css('--series-3')) },
-        { label: tr('Total contributed', 'Total versé'), name: tr('Total contributed', 'Total versé'), short: tr('Contributed', 'Versé'), data: pts('contributed'), borderColor: css('--text-3'), borderWidth: 1.2, borderDash: [2, 3], pointRadius: 0, ...hoverPoint(css('--text-3')) },
+        { label: tr('Start + contributions', 'Départ + apports'), name: tr('Start + contributions', 'Départ + apports'), short: tr('Start + contrib.', 'Départ + apports'), data: pts('contributed'), borderColor: css('--text-3'), borderWidth: 1.2, borderDash: [2, 3], pointRadius: 0, ...hoverPoint(css('--text-3')) },
         ...(r.goal === null ? [] : [{ label: tr('Capital needed (retirement)', 'Capital nécessaire (rente)'), name: tr('Capital needed (retirement)', 'Capital nécessaire (rente)'), short: tr('Retirement', 'Rente'), data: pts('needed'), borderColor: css('--warn-border'), borderWidth: 1.4, borderDash: [8, 4], pointRadius: 0, ...hoverPoint(css('--warn-border')) }]),
       ],
     },
@@ -255,7 +256,7 @@ function mcKpis(r, raw, needs, goalLbl, goal) {
     [tr('Cautious scenario (P10)', 'Scénario prudent (P10)'), compact(r.final.p10), tr('9 paths in 10 do better', '9 trajectoires sur 10 font mieux')],
     [tr('Favourable scenario (P90)', 'Scénario favorable (P90)'), compact(r.final.p90), tr('1 path in 10 does better', '1 trajectoire sur 10 fait mieux')],
     [tr('Capital needed (retirement)', 'Capital nécessaire (rente)'), r.goal === null ? '—' : compact(r.goal), r.goal === null ? '' : today ? tr(`i.e. ${compact(raw.goal)} in ${goal.slice(0, 4)} euros`, `Soit ${compact(raw.goal)} en euros de ${goal.slice(0, 4)}`) : tr(`${compact(needs.needed)} today + inflation`, `${compact(needs.needed)} d’aujourd’hui + inflation`)],
-    [tr('Below total contributed', 'Sous le total versé'), pct(r.belowContributed * 100, 0), tr(`Paths below ${compact(r.final.contributed)} contributed`, `Trajectoires sous ${compact(r.final.contributed)} versés`)],
+    [tr('Below start + contributions', 'Sous départ + apports'), pct(r.belowContributed * 100, 0), tr(`Paths below ${compact(r.final.contributed)}: today’s net worth and future contributions`, `Trajectoires sous ${compact(r.final.contributed)} : patrimoine actuel et apports à venir`)],
   ];
 }
 
@@ -320,12 +321,13 @@ setupMcTouch();
 function renteTax() {
   const r = state.data.settings.rente;
   if (r.taxMode === 'manuel') return { mode: 'manuel', rate: Number(r.tax) || 0, lines: [] };
-  const mix = state.data.positions.filter((p) => isLongTerm(p)).map((p) => ({ group: taxGroup(p), value: positionValue(p) }));
-  const autoShare = gainShareAt(curve(), goalMonth());
+  const d = state.data;
+  const profile = renteProfile({ positions: d.positions, movements: d.movements, accounts: d.accounts, prices: state.priceIndex || [], settings: d.settings, curve: curve(), goal: goalMonth(), today: TODAY });
+  const autoShare = profile.gainShare;
   const manual = numOrNull(r.gainShare);
   const gainShare = manual === null ? autoShare : manual / 100;
-  const res = withdrawalTax({ mix, gainShare, netYearly: (Number(r.incomeMonthly) || 0) * 12, scpiTax: r.scpiTax ?? 20, avAllowance: r.avAllowance ?? 4600 });
-  return { mode: 'auto', ...res, gainShare, autoShare };
+  const res = withdrawalTax({ mix: profile.mix, gainShare, netYearly: (Number(r.incomeMonthly) || 0) * 12, scpiTax: r.scpiTax ?? 20, avAllowance: r.avAllowance ?? 4600 });
+  return { mode: 'auto', ...res, gainShare, autoShare, known: profile.known, peaFull: profile.peaFull, peaFirst: profile.peaFirst };
 }
 
 function renderTax(tax) {
@@ -339,8 +341,8 @@ function renderTax(tax) {
     .join('')}</tbody><tfoot><tr><td>Total</td><td></td><td class="num">${euro(tax.gross)}</td><td class="num">${euro(tax.tax)}</td><td class="num">${pct(tax.rate, 1)}</td></tr></tfoot>`;
   const manualShare = numOrNull(state.data.settings.rente.gainShare) !== null;
   $('#tax-note').textContent = tr(
-    `Gain share in each withdrawal: ${pct(tax.gainShare * 100, 0)}${manualShare ? ' (entered)' : ' (estimated: 1 − starting capital and contributions ÷ projected capital)'}. Withdrawals split like the current portfolio. Life insurance older than 8 years, deposits under €150,000. PEA older than 5 years.`,
-    `Part de gains dans chaque retrait : ${pct(tax.gainShare * 100, 0)}${manualShare ? ' (saisie)' : ' (estimée : 1 − capital de départ et apports ÷ capital projeté)'}. Retraits répartis comme le portefeuille actuel. Assurance-vie de plus de 8 ans, versements sous 150 000 €. PEA de plus de 5 ans.`,
+    `Gain share in each withdrawal: ${pct(tax.gainShare * 100, 0)}${manualShare ? ' (entered)' : tax.known ? ' (your actual net deposits and future contributions ÷ projected capital)' : ' (estimated: 1 − starting capital and contributions ÷ projected capital)'}. ${tax.peaFirst ? `Withdrawals split like the portfolio at retirement: future contributions go to the PEA first, then to life insurance once its ceiling is reached${tax.peaFull ? ` (around ${monthLabel(tax.peaFull)})` : ''}.` : 'Withdrawals split like the current portfolio.'} Life insurance older than 8 years, deposits under €150,000. PEA older than 5 years.`,
+    `Part de gains dans chaque retrait : ${pct(tax.gainShare * 100, 0)}${manualShare ? ' (saisie)' : tax.known ? ' (d’après vos versements réels et les apports à venir)' : ' (estimée : 1 − capital de départ et apports ÷ capital projeté)'}. ${tax.peaFirst ? `Retraits répartis comme le portefeuille à la rente : les apports à venir vont d’abord sur le PEA, puis en assurance-vie une fois son plafond atteint${tax.peaFull ? ` (vers ${monthLabel(tax.peaFull)})` : ''}.` : 'Retraits répartis comme le portefeuille actuel.'} Assurance-vie de plus de 8 ans, versements sous 150 000 €. PEA de plus de 5 ans.`,
   );
 }
 

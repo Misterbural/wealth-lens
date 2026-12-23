@@ -101,6 +101,28 @@ test('fetchQuotes : clôture de la veille (ETF) et cours d’il y a 24 h (crypto
   }
 });
 
+test('fetchQuotes : clôture de la veille convertie au taux de change de la veille', async () => {
+  const day = (d) => Date.parse(`${d}T08:00:00Z`) / 1000;
+  const chart = (currency, prev, last) => ({ chart: { result: [{
+    meta: { currency, regularMarketPrice: last, regularMarketTime: day('2026-11-06') + 3600 },
+    timestamp: [day('2026-11-05'), day('2026-11-06')],
+    indicators: { quote: [{ close: [prev, last] }] },
+  }] } });
+  const m = mockFetch([[/chart\/USD\.L/, chart('USD', 100, 101)], [/chart\/PENCE\.L/, chart('GBp', 1000, 1000)], [/chart\/USDEUR/, chart('EUR', 0.9, 0.88)], [/chart\/GBPEUR/, chart('EUR', 1.1, 1.21)]]);
+  try {
+    const [usd, gbp] = await fetchQuotes([
+      { label: 'ETF en dollars', isin: 'IE0000000001', assetClass: 'Actions', quoteSymbol: 'USD.L' },
+      { label: 'ETF en pence', isin: 'IE0000000002', assetClass: 'Actions', quoteSymbol: 'PENCE.L' },
+    ]);
+    assert.ok(Math.abs(usd.price - 88.88) < 1e-9);
+    assert.ok(Math.abs(usd.prev - 90) < 1e-9); // +1 % en dollars, mais −1,24 % en euros
+    assert.ok(Math.abs(gbp.price - 12.1) < 1e-9);
+    assert.ok(Math.abs(gbp.prev - 11) < 1e-9); // cours stable : seule la livre a bougé
+  } finally {
+    m.restore();
+  }
+});
+
 // Fonds d'épargne salariale : valeurs liquidatives Yahoo (navs : { date: valeur }) et Amundi.
 const yahooFund = (navs) => ({ chart: { result: [{
   meta: { currency: 'EUR', regularMarketPrice: Object.values(navs).at(-1), regularMarketTime: Date.parse(`${Object.keys(navs).at(-1)}T21:00:00Z`) / 1000 },

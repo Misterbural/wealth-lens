@@ -812,7 +812,8 @@ export function recurringRuntimeStatus(series, today = parisDate()) {
   if (!next) return 'scheduled';
   const staleLimit = nextCadenceDate(nextCadenceDate(next, series.cadence), series.cadence);
   if (today >= staleLimit) return 'stale';
-  if (today > next) return 'late';
+  // Une échéance un samedi, un dimanche ou un jour férié est débitée le jour ouvré suivant : pas de retard avant.
+  if (today > nextBusinessDay(next)) return 'late';
   const diff = daysBetween(today, next);
   if (diff <= 7) return 'due_soon';
   return 'scheduled';
@@ -846,6 +847,24 @@ export function previousBusinessDay(iso) {
     d = addDays(d, -1);
   }
   return iso;
+}
+
+/** Premier jour ouvré à partir de cette date : un prélèvement du 25 décembre passe le 28 (ou après le week-end). */
+export function nextBusinessDay(iso) {
+  let d = iso;
+  for (let guard = 0; guard < 10; guard++) {
+    const wd = new Date(`${d}T12:00:00Z`).getUTCDay();
+    if (wd !== 0 && wd !== 6 && !isBankHoliday(d)) return d;
+    d = addDays(d, 1);
+  }
+  return iso;
+}
+
+/** Date de débit attendue d'un abonnement : son échéance, ramenée au jour ouvré suivant tant qu'elle n'est pas dépassée. */
+export function debitDate(series) {
+  const due = series?.nextDueDate;
+  if (!parseDate(due) || series.direction === 'income' || ['late', 'stale', 'ignored'].includes(series.runtimeStatus)) return due;
+  return nextBusinessDay(due);
 }
 
 /** Date de salaire estimée d'un mois donné (AAAA-MM) pour un jour de paie habituel, ramenée au jour ouvré précédent. */
@@ -934,7 +953,7 @@ export function recurringSummary(list = [], today = parisDate(), { nextSalary = 
       // (week-end, jour férié) n'est pas encore payé, comme au calendrier. Un mois au plus : un
       // abonnement annuel résilié ne doit pas rester à payer pendant un an.
       if (runtimeStatus === 'late' && today < nextCadenceDate(s.nextDueDate, s.cadence) && daysBetween(s.nextDueDate, today) <= 31) {
-        upcoming.push({ id: s.id, label: s.label, date: s.nextDueDate, amount: s.amount, direction: s.direction, categoryId: s.categoryId, late: true });
+        upcoming.push({ id: s.id, label: s.label, date: nextBusinessDay(s.nextDueDate), amount: s.amount, direction: s.direction, categoryId: s.categoryId, late: true });
         next30Net += s.direction === 'income' ? s.amount : -s.amount;
         if (salaryDate && s.direction === 'expense') {
           untilSalaryExpense += s.amount;
@@ -946,12 +965,15 @@ export function recurringSummary(list = [], today = parisDate(), { nextSalary = 
         let guard = 0;
         const horizon = salaryDate && salaryDate > horizon30 ? salaryDate : horizon30;
         while (due && due <= horizon && guard < 8) {
-          if (due >= today && due <= horizon30) {
-            upcoming.push({ id: s.id, label: s.label, date: due, amount: s.amount, direction: s.direction, categoryId: s.categoryId });
+          // Date réelle du débit : jour ouvré suivant si l'échéance tombe un week-end ou un jour férié.
+          const debit = s.direction === 'income' ? due : nextBusinessDay(due);
+          if (debit >= today && debit <= horizon30) {
+            upcoming.push({ id: s.id, label: s.label, date: debit, amount: s.amount, direction: s.direction, categoryId: s.categoryId });
             next30Net += s.direction === 'income' ? s.amount : -s.amount;
           }
-          // Échéances strictement avant le jour du salaire (le jour même, le salaire est supposé arrivé).
-          if (salaryDate && s.direction === 'expense' && due >= today && due < salaryDate) {
+          // Échéances strictement avant le jour du salaire (le jour même, le salaire est supposé arrivé) ;
+          // un débit repoussé par un jour férié reste compté : l'argent doit être disponible à l'échéance.
+          if (salaryDate && s.direction === 'expense' && debit >= today && due < salaryDate) {
             untilSalaryExpense += s.amount;
             untilSalaryCount++;
           }
@@ -1067,7 +1089,10 @@ export function subscriptionCalendar({ items = [], salary = null, yearMonth = nu
       const dom = billingDay([s.lastDate, s.nextDueDate]);
       let d = s.nextDueDate;
       for (let guard = 0; d <= last && guard < 120; guard++) {
-        if (!(s.lastDate && d <= s.lastDate)) add(d, d < today ? 'late' : 'due');
+        if (!(s.lastDate && d <= s.lastDate)) {
+          const debit = s.direction === 'income' ? d : nextBusinessDay(d);
+          add(debit, debit < today ? 'late' : 'due');
+        }
         d = nextCadenceDate(d, s.cadence, dom);
       }
     }
@@ -1307,8 +1332,9 @@ export function groupConfirmedRecurring(items = [], today = parisDate(), lang) {
   const undatedItems = [];
 
   for (const item of sorted) {
-    const p = parseDate(item?.nextDueDate);
-    const delta = p ? daysBetween(effToday, item.nextDueDate) : null;
+    const due = debitDate(item);
+    const p = parseDate(due);
+    const delta = p ? daysBetween(effToday, due) : null;
     if (item.runtimeStatus === 'stale') {
       staleItems.push(item);
     } else if (item.runtimeStatus === 'late' || (delta !== null && delta < 0)) {

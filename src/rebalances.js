@@ -1127,6 +1127,20 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
   /** Date et taille du dernier téléchargement comparé (sans décoder la composition). */
   const lastCheck = (key) => db.prepare("SELECT date, json_extract(payload, '$.count') AS count, json_extract(payload, '$.source_label') AS sourceLabel, json_extract(payload, '$.fetched_at') AS fetchedAt FROM rebalance_daily_cache WHERE index_key = ?").get(key) || null;
 
+  /**
+   * Nombre de sociétés de la composition affichée dans Données des indices (index_composition_cache,
+   * indices-data.js) : le relevé compte les lignes du fonds, donc deux fois une société qui a deux
+   * types d'actions, et peut dater d'un téléchargement plus ancien. Null si l'indice n'y est pas.
+   */
+  const companyCount = (key) => {
+    try {
+      const row = db.prepare("SELECT json_extract(payload, '$.count') AS count FROM index_composition_cache WHERE index_key = ?").get(key);
+      return row?.count > 0 ? row : null;
+    } catch {
+      return null; // table absente (base sans page des indices)
+    }
+  };
+
   const readDailyCache = (key) => {
     const row = db.prepare('SELECT payload FROM rebalance_daily_cache WHERE index_key = ?').get(key);
     try {
@@ -1294,6 +1308,7 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
           const latestSnap = snaps.at(-1) || null;
           // Relevé enregistré seulement en cas de changement : la dernière vérification est plus récente.
           const check = lastCheck(w.key);
+          const companies = companyCount(w.key);
           const checked = check && latestSnap && check.count > 0 && check.date > latestSnap.date ? check : null;
           return {
             key: w.key,
@@ -1304,8 +1319,8 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
             sourceLabel: latestSnap?.source_label || w.source_label || (primary ? describeSource(primary) : ''),
             sourceKind: sourceKindOf(primary),
             since: snaps[0]?.date || null,
-            latest: checked ? { date: checked.date, count: checked.count, sourceLabel: checked.sourceLabel || null, fetchedAt: checked.fetchedAt || null }
-              : latestSnap ? { date: latestSnap.date, count: latestSnap.count, sourceLabel: latestSnap.source_label || null, fetchedAt: latestSnap.fetched_at || null } : null,
+            latest: checked ? { date: checked.date, count: companies?.count ?? checked.count, sourceLabel: checked.sourceLabel || null, fetchedAt: checked.fetchedAt || null }
+              : latestSnap ? { date: latestSnap.date, count: companies?.count ?? latestSnap.count, sourceLabel: latestSnap.source_label || null, fetchedAt: latestSnap.fetched_at || null } : null,
             tracking: modeOf(w),
             events: eventsFromSnaps(snaps, w),
           };

@@ -51,7 +51,7 @@ function readBench() {
 }
 
 export function setupPerf(ctx) {
-  const { state, api, save, esc, euro, pct, signedPct, signedEuro, maskText } = ctx;
+  const { state, api, save, esc, euro, pct, signedPct, signedEuro, maskText, unitPrice, onPrices } = ctx;
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => [...document.querySelectorAll(sel)];
   const local = { prices: null, index: new Map(), cache: new Map(), pricesFor: null, by: 'fund', period: 'all', selection: new Set(), filter: '', loading: false, bench: readBench(), showSold: readFlag('patrimoine-perf-sold', false), curveUnit: readUnit(), rowKeys: new Map(), chart: null, chartObj: null };
@@ -80,6 +80,7 @@ export function setupPerf(ctx) {
   function setPrices(list) {
     local.prices = list;
     local.index = priceIndex(list);
+    state.priceIndex = local.index; // impôt de la rente : versements restants après un retrait
   }
 
   async function loadPrices() {
@@ -89,6 +90,7 @@ export function setupPerf(ctx) {
       if (state.tab === 'performance') renderPerformance();
       // Pas pendant une saisie (type ou date d'ouverture d'une enveloppe) : elle serait perdue.
       else if (state.tab === 'fiscalite' && !document.activeElement?.matches('input, select, textarea')) renderFiscalite();
+      else onPrices?.();
     };
     if (local.pricesFor === person && local.prices) return;
     setPrices([]);
@@ -697,7 +699,7 @@ export function setupPerf(ctx) {
         .map(([m, i]) => {
           const gross = num(m.amount) ?? (num(m.quantity) !== null && num(m.price) !== null ? m.quantity * m.price : null);
           return `<tr><td>${frDate(m.date)}</td><td>${esc(labelMovementType(m.type))}</td><td>${esc(m.envelope || '')}</td><td class="mv-label">${esc(m.label || '—')}</td>
-          <td class="num">${num(m.quantity) === null ? '' : esc(Number(m.quantity).toLocaleString(locale(), { maximumFractionDigits: 8 }))}</td><td class="num">${m.type === 'reprise' && m.quantity ? `<input type="number" class="money pru-input" step="any" min="0" data-mv-pru="${i}" value="${m.price ?? ''}" aria-label="${esc(tr(`Average cost of ${m.label}`, `PRU de ${m.label}`))}" title="${esc(tr('Average cost per unit shown by your broker', 'PRU (prix de revient unitaire) affiché par votre courtier'))}">` : m.price !== null && m.price !== undefined ? euro(m.price, 2) : ''}</td><td class="num">${gross !== null ? euro(gross, 2) : ''}</td>
+          <td class="num">${num(m.quantity) === null ? '' : esc(Number(m.quantity).toLocaleString(locale(), { maximumFractionDigits: 8 }))}</td><td class="num">${m.type === 'reprise' && m.quantity ? `<input type="number" class="money pru-input" step="any" min="0" data-mv-pru="${i}" value="${m.price ?? ''}" aria-label="${esc(tr(`Average cost of ${m.label}`, `PRU de ${m.label}`))}" title="${esc(tr('Average cost per unit shown by your broker', 'PRU (prix de revient unitaire) affiché par votre courtier'))}">` : m.price !== null && m.price !== undefined ? unitPrice(m.price) : ''}</td><td class="num">${gross !== null ? euro(gross, 2) : ''}</td>
           <td class="num">${m.fees ? euro(m.fees, 2) : ''}</td><td class="small muted mv-note">${esc(maskText(m.note || ''))}</td>
           <td><button type="button" class="icon-btn" data-del-mv="${i}" aria-label="${esc(tr('Delete this transaction', 'Supprimer ce mouvement'))}">✕</button></td></tr>`;
         })

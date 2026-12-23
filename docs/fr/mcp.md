@@ -154,7 +154,7 @@ Chaque outil accepte un argument facultatif `personne` (identifiant du profil ; 
 
 - `get_performance` — Performance nette par fonds, enveloppe ou poche : investi, valeur, plus-value, TWR, TRI et écart à l’indice avec les mêmes flux
 - `plan_contribution` — Où placer un versement pour revenir vers la cible (sans vente), avec les supports à acheter
-- `get_projection` — Trajectoire attendue jusqu’à l’objectif, bilan année par année et percentiles Monte-Carlo
+- `get_projection` — Trajectoire attendue jusqu’à l’objectif, bilan année par année et percentiles Monte-Carlo (levier de la cible compris)
 - `simulate_withdrawal` — Indépendance financière : capital nécessaire pour le revenu net visé (fiscalité par enveloppe), date d’atteinte, décaissement avec réserve de sécurité, verdict
 - `get_effective_exposure` — Transparence des fonds actions par pays, région, secteur, devise, premières sociétés et chevauchement (levier compris), actuel ou à la cible
 - `estimate_account_taxes` — Enveloppes (PEA, CTO, assurance-vie, PEE, SCPI…) : ancienneté, versements nets, valeur, plus-value, impôt estimé en cas de vente aujourd’hui et remplissage du plafond de versements PEA / PEA-PME (règles françaises, pas un conseil fiscal)

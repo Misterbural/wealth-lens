@@ -610,7 +610,7 @@ export const UI = {
     widgetLinked: 'Widget key active (created {date}).',
     widgetUnlinked: 'No widget key active.',
     widgetKeyOnce: 'Copy or open this pairing link on your phone (shown once):',
-    closeSummaryLabel: 'End-of-session summary push (~17:40 Paris)',
+    closeSummaryLabel: 'End-of-session summary push (~17:55 Paris)',
     // Data backup
     dataBackupSummary: 'Backup & data import',
     dataBackupDesc: 'Full JSON backup of all profiles (positions, history, budget, settings). Importing restores or creates profiles contained in the file.',
@@ -1037,7 +1037,7 @@ export const UI = {
     widgetLinked: 'Clé widget active (créée le {date}).',
     widgetUnlinked: 'Aucune clé widget active.',
     widgetKeyOnce: 'Copiez ou ouvrez ce lien de liaison sur votre téléphone (affiché une seule fois) :',
-    closeSummaryLabel: 'Notification récapitulatif de séance (~17 h 40 Paris)',
+    closeSummaryLabel: 'Notification récapitulatif de séance (~17 h 55 Paris)',
     dataBackupSummary: 'Sauvegarde et import des données',
     dataBackupDesc: 'Export JSON complet de tous les profils (positions, historique, budget, réglages). L’import restaure ou crée les profils présents dans le fichier.',
     exportJsonBtn: 'Exporter (JSON)',

@@ -5,7 +5,7 @@
 // Un mouvement est rattaché à une position par sa clé « enveloppe | ISIN (ou nom) » :
 // les positions sont réenregistrées en bloc (leur identifiant change), la clé reste.
 
-import { bondSleeve, parisDate, positionValue, ui } from './patrimoine-model.js';
+import { bondSleeve, contributionFor, currentMonth, gainShareAt, isLongTerm, monthFrom, monthIndex, parisDate, positionValue, taxGroup, ui } from './patrimoine-model.js';
 
 export const MOVEMENT_TYPES = {
   reprise: { label: 'Position de départ', help: 'Quantité et PRU déjà détenus à une date (reprise de l’existant). Montant = valeur de marché ce jour-là, facultatif.' },
@@ -1443,6 +1443,67 @@ export function contributionCeilings({ positions, movements, accounts }) {
     };
   }
   return out;
+}
+
+/** Versements encore possibles sur les PEA (hors PEA-PME), d'après contributionCeilings(). null sans PEA. */
+function peaRoom(ceilings) {
+  const rows = Object.values(ceilings || {}).filter((c) => c.kind === 'PEA');
+  return rows.length ? Math.max(0, CONTRIBUTION_CEILINGS.PEA - rows.reduce((s, c) => s + c.paid, 0)) : null;
+}
+
+/**
+ * Mois (AAAA-MM) où le PEA atteint son plafond si tous les apports prévus y vont, à partir du mois
+ * suivant `from`. null : pas de PEA, plafond déjà atteint, ou pas atteint avant 40 ans.
+ */
+export function peaFullMonth(ceilings, settings, from = currentMonth()) {
+  let room = peaRoom(ceilings);
+  if (!(room > 0)) return null;
+  for (let i = monthIndex(from) + 1; i <= monthIndex(from) + 480; i++) {
+    room -= contributionFor(settings, monthFrom(i));
+    if (room <= 0) return monthFrom(i);
+  }
+  return null;
+}
+
+/**
+ * Portefeuille au début de la rente, pour l'impôt sur les retraits (withdrawalTax) :
+ * - gainShare : part de gains = 1 − (versements réels restants + apports à venir) ÷ capital projeté.
+ *   Les versements réels sont la base de l'onglet Fiscalité ; si celle d'une enveloppe est inconnue,
+ *   estimation d'après la courbe (gainShareAt), known = false ;
+ * - mix : valeur par enveloppe fiscale. Avec un PEA, les apports à venir y vont jusqu'à son plafond,
+ *   puis en assurance-vie ; sans PEA, répartition actuelle ;
+ * - peaFull : mois où le PEA est plein, s'il l'est avant la rente.
+ */
+export function renteProfile({ positions, movements, accounts, prices = [], settings, curve, goal, today: month = currentMonth() }) {
+  const list = accountList({ positions, movements, accounts });
+  const values = new Map();
+  for (const p of (positions || []).filter(isLongTerm)) {
+    const v = Math.max(0, positionValue(p));
+    if (v > 0) values.set(taxGroup(p), (values.get(taxGroup(p)) || 0) + v);
+  }
+  const future = curve.rows.filter((r) => monthIndex(r.month) > monthIndex(month) && monthIndex(r.month) <= monthIndex(goal));
+
+  const atGoal = curve.rows.filter((r) => monthIndex(r.month) <= monthIndex(goal)).at(-1);
+  const capital = atGoal?.projection ?? null;
+  const taxes = saleTaxes({ accounts: list, positions: positions || [], movements, prices });
+  const known = capital > 0 && taxes.length > 0 && taxes.every((t) => t.basis !== null || !(t.value > 0));
+  const paid = taxes.reduce((s, t) => s + (t.basis ?? 0), 0) + future.reduce((s, r) => s + r.contribution, 0);
+  const gainShare = known ? Math.max(0, Math.min(0.95, 1 - paid / capital)) : gainShareAt(curve, goal);
+
+  let room = peaRoom(contributionCeilings({ positions, movements, accounts }));
+  let peaFull = null;
+  if (room !== null) {
+    const growth = (1 + (Number(curve.annualReturn) || 0) / 100) ** (1 / 12);
+    for (const r of future) {
+      for (const [g, v] of values) values.set(g, v * growth);
+      const toPea = Math.max(0, Math.min(room, r.contribution));
+      if (toPea > 0) values.set('PEA', (values.get('PEA') || 0) + toPea);
+      if (r.contribution > toPea) values.set('AV', (values.get('AV') || 0) + r.contribution - toPea);
+      if (toPea > 0 && toPea >= room) peaFull = r.month;
+      room -= toPea;
+    }
+  }
+  return { gainShare, known, peaFull, peaFirst: room !== null, mix: [...values].map(([group, value]) => ({ group, value })) };
 }
 
 const fmtPct = (v) => ui(`${v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`, `${v.toLocaleString('en-GB', { maximumFractionDigits: 1 })}%`);
