@@ -905,8 +905,9 @@ export function recurringSummary(list = [], today = parisDate(), { nextSalary = 
       // Projette les échéances tombant dans [today, today + 30 j] uniquement pour les séries à jour
       // (une série en retard ne doit pas être avancée silencieusement comme si le prélèvement avait repris).
       // Seule l'échéance manquée elle-même reste due : un prélèvement décalé d'un ou deux jours
-      // (week-end, jour férié) n'est pas encore payé, comme au calendrier.
-      if (runtimeStatus === 'late' && today < nextCadenceDate(s.nextDueDate, s.cadence)) {
+      // (week-end, jour férié) n'est pas encore payé, comme au calendrier. Un mois au plus : un
+      // abonnement annuel résilié ne doit pas rester à payer pendant un an.
+      if (runtimeStatus === 'late' && today < nextCadenceDate(s.nextDueDate, s.cadence) && daysBetween(s.nextDueDate, today) <= 31) {
         upcoming.push({ id: s.id, label: s.label, date: s.nextDueDate, amount: s.amount, direction: s.direction, categoryId: s.categoryId, late: true });
         next30Net += s.direction === 'income' ? s.amount : -s.amount;
         if (salaryDate && s.direction === 'expense') {

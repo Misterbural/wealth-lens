@@ -213,6 +213,12 @@ test('reste à payer avant salaire : un prélèvement en retard reste dû, comme
   }
   // Une échéance entière sautée : la série n'est plus avancée en silence.
   assert.equal(recurringSummary(items, '2027-01-26', { nextSalary: { date: '2027-01-28' } }).untilSalary.expense, 0);
+  // Abonnement annuel résilié : à payer un mois au plus après l'échéance, pas toute l'année.
+  const yearly = [{ ...items[0], cadence: 'annual', lastDate: '2025-11-26', nextDueDate: '2026-11-26' }];
+  assert.equal(recurringSummary(yearly, '2026-12-05', { nextSalary: { date: '2026-12-28' } }).untilSalary.expense, 74);
+  const later = recurringSummary(yearly, '2027-03-05', { nextSalary: { date: '2027-03-29' } });
+  assert.equal(later.untilSalary.expense, 0);
+  assert.equal(later.next30Net, 0);
 });
 
 test('salaire : une prime de plus du double ne fait pas disparaître la prochaine date', () => {

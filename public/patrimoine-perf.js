@@ -84,19 +84,25 @@ export function setupPerf(ctx) {
 
   async function loadPrices() {
     const person = state.person;
+    // Performance et Fiscalité (valeur des enveloppes aux dates de retrait) dépendent de ces cours.
+    const rerender = () => {
+      if (state.tab === 'performance') renderPerformance();
+      // Pas pendant une saisie (type ou date d'ouverture d'une enveloppe) : elle serait perdue.
+      else if (state.tab === 'fiscalite' && !document.activeElement?.matches('input, select, textarea')) renderFiscalite();
+    };
     if (local.pricesFor === person && local.prices) return;
     setPrices([]);
     local.pricesFor = person;
     const base = `/api/patrimoine/${encodeURIComponent(person)}`;
     try {
       setPrices((await api(`${base}/prices`)).prices || []);
-      if (state.tab === 'performance') renderPerformance();
+      rerender();
       // Complète l'historique (Yahoo, une fois par jour) puis recalcule.
       if (movements().length) {
         const r = await api(`${base}/price-history`, {});
         if (r.added && state.person === person) {
           setPrices((await api(`${base}/prices`)).prices || []);
-          if (state.tab === 'performance') renderPerformance();
+          rerender();
         }
       }
     } catch {
@@ -702,6 +708,7 @@ export function setupPerf(ctx) {
 
   function renderFiscalite() {
     if (!data()) return;
+    if (local.pricesFor !== state.person) loadPrices();
     const d = data();
     const list = accountList({ positions: d.positions, movements: movements(), accounts: accounts() });
     const allowance = Number(d.settings?.rente?.avAllowance) || 4600;

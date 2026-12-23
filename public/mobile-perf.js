@@ -343,6 +343,7 @@ function detailSheet() {
 // ------------------------------------------------------------------ fiscalité
 
 export function taxHtml() {
+  loadPrices(); // valeur des enveloppes aux dates de retrait
   const d = state.data;
   const list = accountList({ positions: d.positions, movements: movements(), accounts: d.accounts || [] });
   const allowance = Number(d.settings?.rente?.avAllowance) || 4600;
