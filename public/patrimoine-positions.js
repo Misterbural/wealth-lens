@@ -1,8 +1,8 @@
 // Wealth Lens desktop UI — Positions table (columns, filters, groups), position and allocation drawers, SCPI unit prices, quote refresh.
 import {
-  ASSET_CLASSES, SCOPES, allocation, canBePrecaution, isClosedLine, isLongTerm, isPrecaution, isValueClass, looksLikeCurrentAccount, normalizeScope, parisDate, positionValue, sortPocketsByClass, totals,
+  ASSET_CLASSES, SCOPES, allocation, canBePrecaution, isClosedLine, isLongTerm, isPrecaution, isValueClass, looksLikeCurrentAccount, monthLabel, normalizeScope, parisDate, positionValue, sortPocketsByClass, totals,
 } from '/patrimoine-model.js';
-import { contributionCeilings, mergeRefreshedPrices, positionKey } from '/patrimoine-ledger.js';
+import { contributionCeilings, mergeRefreshedPrices, peaFullMonth, positionKey } from '/patrimoine-ledger.js';
 import { groupLogo, lineLogo, logoHtml } from '/brand-logos.js';
 import { labelClass, labelScope, locale, t, tr } from '/i18n-client.js';
 import { $, $$, api, esc, euro, flushSaves, numOrNull, pct, pending, save, setSaveState, signedEuro, signedPct, state } from '/patrimoine-core.js';
@@ -332,14 +332,14 @@ function groupGoalNote(key) {
 }
 
 /** Jauge de remplissage du plafond de versements (PEA, PEA-PME) sous l'en-tête de l'enveloppe. */
-function ceilingGauge(c) {
+function ceilingGauge(c, fullMonth) {
   if (!c) return '';
   const level = c.pct >= 100 ? 'full' : c.pct >= 90 ? 'near' : '';
   const pctText = tr(`${Math.round(c.pct)}%`, `${Math.round(c.pct)} %`);
   const hint = c.incomplete ? ` · ${tr('enter contributions made before the ledger in Settings → Accounts', 'saisissez les versements avant le journal dans Réglages → Enveloppes')}` : '';
   return `<div class="pos-ceiling ${level}" title="${esc(tr('Withdrawals do not free up the ceiling: only deposits count.', 'Les retraits ne libèrent pas de plafond : seuls les versements comptent.'))}">
     <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(c.pct)}" aria-label="${esc(tr('Contribution ceiling used', 'Plafond de versements utilisé'))}"><div class="fill" style="width:${c.pct.toFixed(1)}%"></div></div>
-    <div class="legend"><span>${esc(tr('Contribution ceiling:', 'Plafond de versements :'))} <b>${euro(c.paid)}</b> ${esc(tr('of', 'sur'))} ${euro(c.ceiling)} (${pctText})${esc(hint)}</span><span>${c.remaining > 0 ? `${esc(tr('Room left', 'Reste'))} ${euro(c.remaining)}` : esc(tr('Ceiling reached', 'Plafond atteint'))}</span></div>
+    <div class="legend"><span>${esc(tr('Contribution ceiling:', 'Plafond de versements :'))} <b>${euro(c.paid)}</b> ${esc(tr('of', 'sur'))} ${euro(c.ceiling)} (${pctText})${esc(hint)}</span><span>${c.remaining > 0 ? `${esc(tr('Room left', 'Reste'))} ${euro(c.remaining)}` : esc(tr('Ceiling reached', 'Plafond atteint'))}${fullMonth && !c.incomplete ? ` · ${esc(tr(`full around ${monthLabel(fullMonth)} if all planned contributions go here`, `plein vers ${monthLabel(fullMonth)} si tous les apports prévus y vont`))}` : ''}</span></div>
   </div>`;
 }
 
@@ -379,6 +379,7 @@ function renderPositions() {
   const total = totals(ps).total;
   const accounts = state.data.accounts || [];
   const ceilings = posView.group === 'envelope' ? contributionCeilings(state.data) : {};
+  const peaFull = peaFullMonth(ceilings, state.data.settings);
   const classValue = (c) => groups.filter((g) => g.key !== '' && g.cls === c).reduce((s, g) => s + g.rows.reduce((s2, [p]) => s2 + positionValue(p), 0), 0);
   const blocks = groups.map((g, gi) => {
     const id = `${posView.group}:${g.key}`;
@@ -407,7 +408,7 @@ function renderPositions() {
           <span class="pos-group-pct muted" data-group-pct="${esc(g.key)}"></span>
           ${posView.group === 'envelope' ? `<button type="button" class="link-btn" data-pos-move-env="${esc(g.key)}" title="${esc(tr('Add transaction in this account', 'Nouveau mouvement dans cette enveloppe'))}">${esc(t('addMovement'))}</button>` : ''}
         </div>
-        ${ceilingGauge(ceilings[g.key])}
+        ${ceilingGauge(ceilings[g.key], ceilings[g.key]?.kind === 'PEA' ? peaFull : null)}
       </div>
       ${open ? `<div class="table-wrap pos-table-wrap"><table class="edit-table pos-table${tableStyle.fixed ? ' sized' : ''}" style="${tableStyle.css}">${colgroup}${head}<tbody>${body}</tbody></table></div>` : ''}
     </section>`;

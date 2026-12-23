@@ -22,6 +22,8 @@ const nf = (v, d = 0) => (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toLocaleString(l
 /** Signe d'une valeur arrondie à d décimales : aucun pour une valeur affichée 0. */
 const signOf = (v, d = 0) => (Math.abs(v) < 0.5 * 10 ** -d ? '' : v > 0 ? '+' : '−');
 const euro = (v, d = 0) => (!Number.isFinite(v) ? '—' : masked ? `${HIDDEN} €` : `${nf(v, d)} €`);
+/** Prix d'une part : 2 à 4 décimales (4,9685 €), pour que quantité × prix retombe sur le montant. */
+const unitPrice = (v) => euro(v, Math.max(2, Math.min(4, String(Number(Number(v).toFixed(4))).split('.')[1]?.length || 0)));
 /** Masks euro amounts inside already-formatted strings (e.g. advice messages). */
 const maskText = (txt) => (masked ? String(txt).replace(/[+−-]?\d[\d\s\u202f\u00a0.,]*\s?(k€|M€|€)/g, `${HIDDEN} €`) : txt);
 const signedEuro = (v) => `${signOf(v)}${euro(Math.abs(v))}`;
@@ -196,5 +198,5 @@ function sortedHistory() {
 }
 
 export {
-  $, $$, TODAY, api, compact, css, curve, esc, euro, flushSaves, fmtMonth, goalMonth, isoDay, maskText, masked, numOrNull, pct, pending, save, sendWithPair, setMaskedValue, setSaveState, signedEuro, signedPct, sortedHistory, state,
+  $, $$, TODAY, api, compact, css, curve, esc, euro, flushSaves, fmtMonth, goalMonth, isoDay, maskText, masked, numOrNull, pct, pending, save, sendWithPair, setMaskedValue, setSaveState, signedEuro, signedPct, sortedHistory, state, unitPrice,
 };

@@ -2,11 +2,13 @@
 // Onglet Avenir de l'appli mobile : objectifs (montant à une date, positions rattachées),
 // projection (bilan par année, Monte-Carlo, paramètres de la courbe) et rente.
 import {
-  addMonths, ASSET_CLASSES, defaultMonteCarlo, gainShareAt, isMonth, toTodayEuros, monthEnd, monthIndex, monthlyLogReturns, monthsBetween, positionValue,
-  isLongTerm, linkToGoal, RENTE_DEFAULTS, renteVerdict, simulateRente, status, TAX_RULES, taxGroup, totals, weightedReturn, withdrawalTax, yearlyReview,
+  addMonths, ASSET_CLASSES, defaultMonteCarlo, isMonth, toTodayEuros, monthEnd, monthIndex, monthlyLogReturns, monthsBetween, pocketLeverages, positionValue,
+  isLongTerm, linkToGoal, RENTE_DEFAULTS, renteVerdict, simulateRente, status, TAX_RULES, totals, weightedReturn, withdrawalTax, yearlyReview,
 } from '/patrimoine-model.js';
 import { describeRequired, goalAllocation, goalAllocationAdvice, goalsOverview, requiredReturn } from '/patrimoine-goals.js';
+import { renteProfile } from '/patrimoine-ledger.js';
 import { runMonteCarlo } from '/mc-run.js';
+import { loadedPrices, loadPrices } from '/mobile-perf.js';
 import * as backtest from '/mobile-backtest.js';
 import {
   $, bindChartTouch, chartDefaults, cls, compact, confirmTap, css, curve, esc, euro, getSetting, goalMonth, hooks, kpi, labelClass, locale, monthName, months, nf, num,
@@ -233,11 +235,13 @@ const mcParams = () => (local.mc ||= defaultMonteCarlo(state.data.targets));
 function renteTax() {
   const r = state.data.settings.rente;
   if (r.taxMode === 'manuel') return { mode: 'manuel', rate: Number(r.tax) || 0, lines: [] };
-  const mix = state.data.positions.filter((p) => isLongTerm(p)).map((p) => ({ group: taxGroup(p), value: positionValue(p) }));
-  const autoShare = gainShareAt(curve(), goalMonth());
+  loadPrices(); // versements restants après un retrait
+  const d = state.data;
+  const profile = renteProfile({ positions: d.positions, movements: d.movements, accounts: d.accounts, prices: loadedPrices() || [], settings: d.settings, curve: curve(), goal: goalMonth(), today: TODAY });
+  const autoShare = profile.gainShare;
   const manual = num(r.gainShare);
   const gainShare = manual === null ? autoShare : manual / 100;
-  return { mode: 'auto', ...withdrawalTax({ mix, gainShare, netYearly: (Number(r.incomeMonthly) || 0) * 12, scpiTax: r.scpiTax ?? 20, avAllowance: r.avAllowance ?? 4600 }), gainShare, autoShare };
+  return { mode: 'auto', ...withdrawalTax({ mix: profile.mix, gainShare, netYearly: (Number(r.incomeMonthly) || 0) * 12, scpiTax: r.scpiTax ?? 20, avAllowance: r.avAllowance ?? 4600 }), gainShare, autoShare, peaFull: profile.peaFull, peaFirst: profile.peaFirst };
 }
 
 let mcRun = 0;
@@ -266,7 +270,7 @@ function drawMonteCarlo() {
   if (!box.querySelector('canvas')) box.innerHTML = `<p class="empty">${esc(tr('Running simulation…', 'Calcul de la simulation…'))}</p>`;
   runMonteCarlo({
     settings: { ...d.settings, monteCarlo: mc }, targets: d.targets, plan: d.targetPlan, startMonth: TODAY, startCapital: totals(d.positions).total, endMonth: goal,
-    seed: local.seed, threshold: needs.needed, thresholdGrowth: Number(d.settings.rente.inflation) || 0, equityHistory: mc.method === 'normale' ? null : hist?.returns,
+    seed: local.seed, threshold: needs.needed, thresholdGrowth: Number(d.settings.rente.inflation) || 0, equityHistory: mc.method === 'normale' ? null : hist?.returns, leverages: pocketLeverages(d.positions, d.targets),
   }).then((raw) => {
     const card = $('#mc-card');
     if (raw && token === mcRun && card) paintMonteCarlo(card, raw, { d, goal, needs, mc, hist });
@@ -293,14 +297,14 @@ function paintMonteCarlo(box, raw, { d, goal, needs, mc, hist }) {
       ${kpi(tr('Cautious case (P10)', 'Scénario prudent (P10)'), compact(r.final.p10), tr('9 in 10 do better', '9 sur 10 font mieux'))}
       ${kpi(tr('Favorable case (P90)', 'Scénario favorable (P90)'), compact(r.final.p90), tr('1 in 10 does better', '1 sur 10 fait mieux'))}
       ${kpi(tr('Capital needed (income)', 'Capital nécessaire (rente)'), r.goal === null ? '—' : compact(r.goal), r.goal === null ? '' : today ? `${compact(raw.goal)} ${tr('in', 'en')} ${goal.slice(0, 4)}` : `${compact(needs.needed)} ${tr('today', 'aujourd’hui')}`)}
-      ${kpi(tr('Below total contributed', 'Sous le total versé'), pct(r.belowContributed * 100, 0), `${tr('contributed:', 'versé :')} ${compact(r.final.contributed)}`)}
+      ${kpi(tr('Below start + contributions', 'Sous départ + apports'), pct(r.belowContributed * 100, 0), `${tr('start + contributions:', 'départ + apports :')} ${compact(r.final.contributed)}`)}
     </div>
     <div class="chart-box tall"><canvas id="chart-mc" aria-label="${esc(tr('Monte Carlo simulation: drag to read values', 'Simulation de Monte-Carlo : glissez le doigt pour lire les valeurs'))}"></canvas></div>
     <div class="readout" id="mc-readout"></div>
     <p class="note">${r.paths.toLocaleString(locale())} ${esc(tr('paths, volatility', 'trajectoires, volatilité'))} ${pct(r.volatility, 1)}. ${r.method === 'historique'
-      ? esc(tr(`Equities replay real EUR market history (${hist ? `${monthName(hist.start)} to ${monthName(hist.end)}` : ''}) in ${r.blockMonths}-month blocks, recentered on your expected return: crashes and rebounds are preserved.`, `Les actions rejouent l’histoire réelle des marchés en euros (${hist ? `${monthName(hist.start)} à ${monthName(hist.end)}` : ''}) par blocs de ${r.blockMonths} mois, recentrée sur votre rendement attendu : krachs et rebonds sont conservés.`))
+      ? esc(tr(`Equities replay real EUR market history (${hist ? `${monthName(hist.start)} to ${monthName(hist.end)}` : ''}) in ${r.blockMonths}-month blocks, recentered on your expected return: crashes and rebounds are preserved.${r.equityLeverage > 1.005 ? ` Replayed months are amplified by your target’s leverage (${pct(r.equityLeverage * 100, 0)} equity exposure), with the same expected return.` : ''}`, `Les actions rejouent l’histoire réelle des marchés en euros (${hist ? `${monthName(hist.start)} à ${monthName(hist.end)}` : ''}) par blocs de ${r.blockMonths} mois, recentrée sur votre rendement attendu : krachs et rebonds sont conservés.${r.equityLeverage > 1.005 ? ` Les mois rejoués sont amplifiés par le levier de votre cible (${pct(r.equityLeverage * 100, 0)} d’exposition actions), à rendement attendu inchangé.` : ''}`))
       : esc(tr('Independent monthly log-normal returns: this method underestimates extreme crashes.', 'Rendements log-normaux indépendants d’un mois sur l’autre : cette méthode sous-estime les krachs extrêmes.'))} ${esc(tr('Dark band: middle 50%, light band: 80%.', 'Zone foncée : la moitié des trajectoires, zone claire : 80 %.'))} ${today
-      ? esc(tr(`Amounts in today’s euros: deflated by cumulative inflation (${pct(raw.inflation, 1)}/yr), including contributions and target capital.`, `Montants en euros d’aujourd’hui : tous divisés par l’inflation cumulée (${pct(raw.inflation, 1)} par an), total versé et capital nécessaire compris.`))
+      ? esc(tr(`Amounts in today’s euros: deflated by cumulative inflation (${pct(raw.inflation, 1)}/yr), including start + contributions and target capital.`, `Montants en euros d’aujourd’hui : tous divisés par l’inflation cumulée (${pct(raw.inflation, 1)} par an), départ + apports et capital nécessaire compris.`))
       : esc(tr(`Amounts in nominal euros (before inflation), matching the curve: target capital is indexed to inflation (${pct(raw.inflation, 1)}/yr).`, `Montants en euros courants (inflation non déduite), comme la courbe : le capital nécessaire pour la rente est indexé sur l’inflation (${pct(raw.inflation, 1)} par an).`))}</p>
     <button type="button" class="btn block" data-av-mcparams>${esc(tr('Simulation assumptions', 'Hypothèses de la simulation'))}</button>`;
   const accent = css('--series-1');
@@ -314,7 +318,7 @@ function paintMonteCarlo(box, raw, { d, goal, needs, mc, hist }) {
     { label: 'P75', data: pts('p75'), borderWidth: 0, backgroundColor: `${accent}40`, fill: 2, key: 'p75' },
     { label: tr('Median', 'Médiane'), data: pts('p50'), borderColor: accent, borderWidth: 2.2, key: 'p50' },
     { label: tr('Deterministic', 'Sans aléa'), data: proj, borderColor: css('--series-3'), borderWidth: 1.5, borderDash: [6, 4], dash: true, key: 'proj' },
-    { label: tr('Contributed', 'Versé'), data: pts('contributed'), borderColor: css('--text-3'), borderWidth: 1.2, borderDash: [2, 3], dash: true, key: 'paid' },
+    { label: tr('Start + contrib.', 'Départ + apports'), data: pts('contributed'), borderColor: css('--text-3'), borderWidth: 1.2, borderDash: [2, 3], dash: true, key: 'paid' },
     ...(r.goal === null ? [] : [{ label: tr('Income target', 'Rente'), data: pts('needed'), borderColor: css('--warn'), borderWidth: 1.4, borderDash: [8, 4], dash: true, key: 'need' }]),
   ];
   const min = monthTs(TODAY);
@@ -341,7 +345,7 @@ function paintMonteCarlo(box, raw, { d, goal, needs, mc, hist }) {
       { label: 'P25', color: `${accent}b0`, y: v('p25') },
       { label: 'P10', color: `${accent}80`, y: v('p10') },
       { label: tr('Deterministic', 'Sans aléa'), color: css('--series-3'), dash: true, y: v('proj') },
-      { label: tr('Contributed', 'Versé'), color: css('--text-3'), dash: true, y: v('paid') },
+      { label: tr('Start + contrib.', 'Départ + apports'), color: css('--text-3'), dash: true, y: v('paid') },
       { label: tr('Income target', 'Rente'), color: css('--warn'), dash: true, y: v('need') },
     ].filter((it) => Number.isFinite(it.y)).map((it) => ({ ...it, value: compact(it.y) }));
     $('#mc-readout').innerHTML = readoutHtml(hx === null ? `${tr('At goal', 'À l’objectif')} · ${monthName(goal)}` : monthName(new Date(x).toISOString().slice(0, 7)), items);
@@ -464,7 +468,9 @@ function renteHtml() {
         <label class="srow"><span>${esc(tr('Gain share in withdrawals (%)', 'Part de gains dans les retraits (%)'))}</span><input id="av-rente-gainshare" name="av-rente-gainshare" class="inline-num" type="number" inputmode="decimal" min="0" max="95" step="1" data-av-gainshare value="${num(r.gainShare) ?? ''}" placeholder="auto ${Math.round(tax.autoShare * 100)}"></label>
         <label class="srow"><span>${esc(tr('Direct REITs: income tax rate (%)', 'SCPI en direct : taux sur les revenus (%)'))}</span><input id="av-rente-scpiTax" name="av-rente-scpiTax" class="inline-num" type="number" inputmode="decimal" min="0" max="60" step="0.5" data-av-setting="rente.scpiTax" value="${r.scpiTax ?? 20}"></label>
         <div class="field">${esc(tr('Life-insurance allowance', 'Abattement assurance-vie'))}${seg('data-av-allowance', [['4600', tr('€4,600 (single)', '4 600 € (seul)')], ['9200', tr('€9,200 (couple)', '9 200 € (couple)')]], String(r.avAllowance ?? 4600))}</div>
-        <p class="note">${esc(tr('Withdrawals proportional to current portfolio. Assumes mature tax wrappers.', 'Retraits répartis comme le portefeuille actuel. Assurance-vie de plus de 8 ans, PEA de plus de 5 ans.'))}</p>`}
+        <p class="note">${esc(tax.peaFirst
+          ? tr(`Withdrawals proportional to the portfolio at retirement: future contributions go to the PEA first, then to life insurance once its ceiling is reached${tax.peaFull ? ` (around ${monthName(tax.peaFull)})` : ''}. Assumes mature tax wrappers.`, `Retraits répartis comme le portefeuille à la rente : les apports à venir vont d’abord sur le PEA, puis en assurance-vie une fois son plafond atteint${tax.peaFull ? ` (vers ${monthName(tax.peaFull)})` : ''}. Assurance-vie de plus de 8 ans, PEA de plus de 5 ans.`)
+          : tr('Withdrawals proportional to current portfolio. Assumes mature tax wrappers.', 'Retraits répartis comme le portefeuille actuel. Assurance-vie de plus de 8 ans, PEA de plus de 5 ans.'))}</p>`}
     </div>`;
 }
 

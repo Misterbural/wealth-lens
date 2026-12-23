@@ -4,7 +4,7 @@
 
 import { budgetCategoryLogoHtml } from '/brand-logos.js';
 import {
-  cadenceLabel, cadenceLabels, cycleRange, filterTransactions, formatDueBadge, groupConfirmedRecurring,
+  cadenceLabel, cadenceLabels, cycleRange, debitDate, filterTransactions, formatDueBadge, groupConfirmedRecurring,
   nextCadenceDate, shiftAnchor, shiftYearMonth, transversalCategoryGroups,
 } from '/budget-model.js';
 import { tokenizeLabel } from '/budget-normalizer.js';
@@ -497,7 +497,7 @@ function syntheseHtml() {
     </section>
     ${ov.envelopes.length ? `<h2>${esc(tr('Envelopes', 'Enveloppes'))} <button type="button" class="link" data-bg-sub="envelopes">${esc(tr('Manage', 'Gérer'))} ›</button></h2>
       <div class="card">${ov.envelopes.slice(0, 4).map((e) => envBarHtml(e, { withChevron: true })).join('')}</div>` : ''}
-    ${ov.recurring.upcoming.length ? (() => {
+    ${ov.recurring.upcoming.length && ov.range.from <= today() && ov.range.to >= today() ? (() => {
       const now = today();
       return `<h2>${esc(tr('Upcoming bills (30d)', 'Prochaines échéances (30 j)'))} <button type="button" class="link" data-bg-sub="abos">${esc(tr('Recurring', 'Abos'))} ›</button></h2>
       <div class="card flush">${ov.recurring.upcoming.slice(0, 5).map((u) => {
@@ -594,7 +594,7 @@ function abosHtml() {
         <span class="bg-grp-sum muted">${fmtGroupTotal(g)}</span>
       </h2>
       <div class="card flush">${g.items.map((x) => {
-        const due = formatDueBadge(x.nextDueDate, x.runtimeStatus, now);
+        const due = formatDueBadge(debitDate(x), x.runtimeStatus, now);
         const cadenceSuffix = x.cadence && x.cadence !== 'monthly' ? ` · ${cadenceLabel(x.cadence)}` : '';
         const metaTxt = `${catLeafName(x.categoryId)}${cadenceSuffix}`;
         return `<button type="button" class="bg-list-row bg-rec-item" data-bg-rec-open="${x.id}">
@@ -791,7 +791,7 @@ function recSheet() {
   const x = local.recurring?.items?.find((i) => i.id === local.selectedRecId) || local.selectedRec;
   if (!x) return `<p class="empty">${esc(tr('Subscription not found.', 'Abonnement introuvable.'))}</p>`;
   const now = today();
-  const due = formatDueBadge(x.nextDueDate, x.runtimeStatus, now);
+  const due = formatDueBadge(debitDate(x), x.runtimeStatus, now);
   const cadenceLbl = cadenceLabel(x.cadence) || tr('Monthly', 'Mensuel');
   const amtSub = x.cadence && x.cadence !== 'monthly' && Number.isFinite(x.monthlyEquivalent)
     ? `<small class="muted bg-srow-sub">${esc(tr(`i.e. ${euro(x.monthlyEquivalent, 2)} / mo`, `soit ${euro(x.monthlyEquivalent, 2)} / mois`))}</small>`

@@ -8,13 +8,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  addMonths, buildCurve, contributionBySupport, currentMonth, defaultMonteCarlo, equityLines, gainShareAt, isLongTerm, isMonth, monteCarlo,
-  monthIndex, monthlyLogReturns, nextContribution, positionValue, RENTE_DEFAULTS, renteVerdict, simulateRente, status, targetEquityLines, TAX_RULES,
-  taxGroup, toTodayEuros, totals, weightedReturn, withdrawalTax, yearlyReview,
+  addMonths, buildCurve, contributionBySupport, currentMonth, defaultMonteCarlo, equityLines, isMonth, monteCarlo,
+  monthIndex, monthlyLogReturns, nextContribution, pocketLeverages, positionValue, RENTE_DEFAULTS, renteVerdict, simulateRente, status, targetEquityLines, TAX_RULES,
+  toTodayEuros, totals, weightedReturn, withdrawalTax, yearlyReview,
 } from './patrimoine-model.js';
 import {
   ACCOUNT_KINDS, accountList, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, contributionCeilings, contributionsByEnvelope, CRYPTO_BENCHMARK, groupKeys,
-  isBondKey, isCryptoKey, isEquityKey, keyAssetClass, ledger, orderGroups, performance, perfMovements, PERIODS, positionKey, priceIndex, saleTaxes,
+  isBondKey, isCryptoKey, isEquityKey, keyAssetClass, ledger, orderGroups, performance, perfMovements, PERIODS, positionKey, priceIndex, renteProfile, saleTaxes,
 } from './patrimoine-ledger.js';
 import { readMsciMonthly } from './backtest-data.js';
 import { PROJECT_ROOT } from './sources.js';
@@ -256,16 +256,16 @@ function whatIfSettings(settings, args) {
   return { ...settings, projection };
 }
 
-function renteTax(data, settings, curve, goal) {
+function renteTax(data, settings, curve, goal, prices) {
   const r = settings.rente || {};
   if (r.taxMode === 'manuel') return { mode: 'manuel', rate: numOr(r.tax, 0), lines: [] };
-  const mix = data.positions.filter(isLongTerm).map((p) => ({ group: taxGroup(p), value: positionValue(p) }));
-  const autoShare = gainShareAt(curve, goal);
-  const gainShare = r.gainShare === null || r.gainShare === undefined || r.gainShare === '' ? autoShare : Number(r.gainShare) / 100;
-  return { mode: 'auto', ...withdrawalTax({ mix, gainShare, netYearly: numOr(r.incomeMonthly, 0) * 12, scpiTax: r.scpiTax ?? 20, avAllowance: r.avAllowance ?? 4600 }), gainShare };
+  const profile = renteProfile({ positions: data.positions, movements: data.movements, accounts: data.accounts, prices, settings, curve, goal });
+  const { mix, peaFull } = profile;
+  const gainShare = r.gainShare === null || r.gainShare === undefined || r.gainShare === '' ? profile.gainShare : Number(r.gainShare) / 100;
+  return { mode: 'auto', ...withdrawalTax({ mix, gainShare, netYearly: numOr(r.incomeMonthly, 0) * 12, scpiTax: r.scpiTax ?? 20, avAllowance: r.avAllowance ?? 4600 }), gainShare, peaFull };
 }
 
-export function projectionTool(data, args) {
+export function projectionTool(data, args, prices = []) {
   const today = currentMonth();
   const settings = whatIfSettings(data.settings, args);
   const goal = goalMonthOf(settings, args.moisObjectif);
@@ -295,14 +295,14 @@ export function projectionTool(data, args) {
   };
   if (monthIndex(goal) <= monthIndex(today)) return { ...out, monteCarlo: null, avertissement: 'Objectif dans le passé : pas de simulation.' };
 
-  const tax = renteTax(data, settings, curve, goal);
+  const tax = renteTax(data, settings, curve, goal, prices);
   const needs = simulateRente(settings.rente, { fiMonth: goal, today, scenarios: [], projectionRows: [], taxRate: tax.rate });
   const mc = { ...defaultMonteCarlo(data.targets), ...(args.methode === 'normale' && { method: 'normale' }) };
   const hist = equityHistory();
   const inflation = numOr(settings.rente?.inflation, 0);
   let res = monteCarlo({
     settings: { ...settings, monteCarlo: mc }, targets: data.targets, plan: data.targetPlan, startMonth: today, startCapital: totals(data.positions).total, endMonth: goal,
-    threshold: needs.needed, thresholdGrowth: inflation, equityHistory: hist?.returns || null,
+    threshold: needs.needed, thresholdGrowth: inflation, equityHistory: hist?.returns || null, leverages: pocketLeverages(data.positions, data.targets),
   });
   const unit = args.euros === 'aujourdhui' ? 'aujourdhui' : 'courants';
   if (unit === 'aujourdhui') res = toTodayEuros(res, today);
@@ -310,20 +310,22 @@ export function projectionTool(data, args) {
   out.monteCarlo = {
     methode: res.method === 'historique' && hist ? `historique (blocs de 12 mois, actions ${hist.start} à ${hist.end})` : 'normale (log-normale)',
     tirages: res.paths,
+    volatilitePct: r2(res.volatility),
+    ...(res.equityLeverage > 1.005 && { levierDesActions: r2(res.equityLeverage) }),
     euros: unit === 'aujourdhui' ? 'd’aujourd’hui (inflation déduite)' : 'courants',
     capitalDeDepart: r0(totals(data.positions).total),
-    aLObjectif: { p10: r0(res.final.p10), p25: r0(res.final.p25), mediane: r0(res.final.p50), p75: r0(res.final.p75), p90: r0(res.final.p90), totalVerse: r0(res.final.contributed) },
+    aLObjectif: { p10: r0(res.final.p10), p25: r0(res.final.p25), mediane: r0(res.final.p50), p75: r0(res.final.p75), p90: r0(res.final.p90), departPlusApports: r0(res.final.contributed) },
     capitalNecessairePourLaRente: r0(res.goal),
     probabiliteDAtteindreCeCapitalPct: res.probability === null ? null : r2(res.probability * 100),
-    partDesTiragesSousLeTotalVersePct: r2(res.belowContributed * 100),
-    parAnnee: yearly.map((r) => ({ mois: r.month, p10: r0(r.p10), p25: r0(r.p25), mediane: r0(r.p50), p75: r0(r.p75), p90: r0(r.p90), verse: r0(r.contributed) })),
+    partDesTiragesSousDepartPlusApportsPct: r2(res.belowContributed * 100),
+    parAnnee: yearly.map((r) => ({ mois: r.month, p10: r0(r.p10), p25: r0(r.p25), mediane: r0(r.p50), p75: r0(r.p75), p90: r0(r.p90), departPlusApports: r0(r.contributed) })),
   };
   return out;
 }
 
 // ------------------------------------------------------------------ rente
 
-export function renteTool(data, args) {
+export function renteTool(data, args, prices = []) {
   const today = currentMonth();
   const rente = { ...RENTE_DEFAULTS, ...data.settings.rente };
   if (args.revenuNetMensuel !== undefined) rente.incomeMonthly = Number(args.revenuNetMensuel);
@@ -338,7 +340,7 @@ export function renteTool(data, args) {
     { key: 'theoretical', label: 'Courbe attendue', capital: atFi?.theoretical },
     { key: 'projection', label: 'Projection depuis le dernier relevé', capital: atFi?.projection },
   ].filter((s) => Number.isFinite(s.capital));
-  const tax = renteTax(data, settings, curve, fi);
+  const tax = renteTax(data, settings, curve, fi, prices);
   const mainKey = scenarios.some((s) => s.key === args.scenario) ? args.scenario : scenarios.some((s) => s.key === 'projection') ? 'projection' : scenarios[0]?.key;
   const sim = simulateRente(rente, { fiMonth: fi, today, scenarios, mainKey, projectionRows: curve.rows, taxRate: tax.rate });
   const verdict = sim.status ? renteVerdict(sim) : null;
@@ -357,6 +359,7 @@ export function renteTool(data, args) {
       tauxMoyenPct: r2(tax.rate),
       ...(tax.mode === 'auto' && {
         partDeGainsDansLesRetraitsPct: r0(tax.gainShare * 100),
+        ...(tax.peaFull && { peaPleinVers: tax.peaFull }),
         parEnveloppe: tax.lines.map((l) => ({ enveloppe: TAX_RULES[l.group]?.label || l.group, regle: TAX_RULES[l.group]?.rule || null, partPct: r0(l.weight * 100), retraitBrutAnnuel: r0(l.gross), impotAnnuel: r0(l.tax), tauxPct: r2(l.rate) })),
       }),
     },

@@ -17,14 +17,14 @@ import { initDesktopUpdatesUi } from '/updates-ui.js';
 import { askConfirm } from '/confirm-dialog.js';
 import { adoptServerLang, applyStaticI18n, getLang, t, tr } from '/i18n-client.js';
 import {
-  $, $$, TODAY, api, esc, euro, flushSaves, maskText, masked, pct, pending, save, sendWithPair, setMaskedValue, setSaveState, signedEuro, signedPct, state,
+  $, $$, TODAY, api, esc, euro, flushSaves, maskText, masked, pct, pending, save, sendWithPair, setMaskedValue, setSaveState, signedEuro, signedPct, state, unitPrice,
 } from '/patrimoine-core.js';
 import { loadSafety, loadToday, renderKpis, renderPersonSwitch, renderProfilesCard, renderSynthese, renderWidgetCard } from '/patrimoine-overview.js';
 import { autoRefreshPrices, loadPriceChanges, renderPositions } from '/patrimoine-positions.js';
 import { renderAllocation } from '/patrimoine-allocation.js';
 import { initTargetPlan } from '/patrimoine-target-plan.js';
 import { renderConseils, renderGoals, renderTodos } from '/patrimoine-goals-ui.js';
-import { renderProjection, renderRente, renderRenteSliders } from '/patrimoine-projection.js';
+import { renderProjection, renderProjectionNumbers, renderRente, renderRenteSliders } from '/patrimoine-projection.js';
 import { renderAnalyse } from '/patrimoine-lens.js';
 import { bindEvents } from '/patrimoine-events.js';
 
@@ -154,7 +154,10 @@ const historyImportUi = setupHistoryImport({
 
 // ------------------------------------------------------------------ routing & lifecycle
 
-const perf = setupPerf({ state, api, save, esc, euro, pct, signedPct, signedEuro, maskText, onPositionsChanged: () => renderKpis() });
+const perf = setupPerf({ state, api, save, esc, euro, pct, signedPct, signedEuro, maskText, unitPrice, onPositionsChanged: () => renderKpis(), onPrices: () => {
+  if (state.tab === 'projection') renderProjectionNumbers();
+  if (state.tab === 'rente') renderRente();
+} });
 const RENDER = {
   synthese: renderSynthese,
   allocation: renderAllocation,
@@ -165,8 +168,8 @@ const RENDER = {
   performance: perf.renderPerformance,
   fiscalite: perf.renderFiscalite,
   objectifs: renderGoals,
-  projection: renderProjection,
-  rente: () => (renderRenteSliders(), renderRente()),
+  projection: () => (perf.loadPrices(), renderProjection()),
+  rente: () => (perf.loadPrices(), renderRenteSliders(), renderRente()),
   backtest: () => backtestUi.render(),
   todo: renderTodos,
   conseils: () => (renderTodos(), renderConseils()),

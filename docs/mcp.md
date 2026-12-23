@@ -154,7 +154,7 @@ Every tool takes an optional `personne` argument (the profile ID; defaults to th
 
 - `get_performance` — Net performance by fund, account, or pocket: invested, value, gain, TWR, IRR, and gap vs benchmark with the same cash flows
 - `plan_contribution` — Where to put a contribution to move back toward target (no-sell rebalancing), with the funds to buy
-- `get_projection` — Expected trajectory to goal, year-by-year review, and Monte Carlo percentiles
+- `get_projection` — Expected trajectory to goal, year-by-year review, and Monte Carlo percentiles (leverage of the target included)
 - `simulate_withdrawal` — Financial independence: capital needed for a target net income (tax per account), date reached, drawdown with safety reserve, verdict
 - `get_effective_exposure` — Look-through of equity funds by country, region, sector, currency, top companies and overlap (leverage included), current or at target
 - `estimate_account_taxes` — Accounts (PEA, CTO, life insurance, PEE, SCPI…): age, net contributions, value, gain, estimated tax if sold today, and PEA / PEA-PME contribution ceiling used (French rules, not tax advice)

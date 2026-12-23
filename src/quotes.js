@@ -99,15 +99,18 @@ async function yahooQuote(symbol) {
   }
   let currency = meta.currency || 'EUR';
   let factor = 1;
+  let fx = { price: 1 };
   if (currency === 'GBp' || currency === 'GBX') {
     factor = 0.01;
     currency = 'GBP';
   }
   if (currency !== 'EUR') {
-    if (!fxCache.has(currency)) fxCache.set(currency, (await yahooQuote(`${currency}EUR=X`)).price);
-    factor *= fxCache.get(currency);
+    if (!fxCache.has(currency)) fxCache.set(currency, await yahooQuote(`${currency}EUR=X`));
+    fx = fxCache.get(currency);
   }
-  return { price: price * factor, date, ...(prev > 0 && { prev: prev * factor }) };
+  // Clôture de la veille au taux de change de la veille : la variation du jour en euros compte
+  // aussi celle de la devise (à taux constant, elle ne dirait que la variation en dollars).
+  return { price: price * factor * fx.price, date, ...(prev > 0 && { prev: prev * factor * (fx.prev || fx.price) }) };
 }
 
 /** Lit la réponse de justETF (JSON ou XML selon les en-têtes). Renvoie { price, date } ou null. */

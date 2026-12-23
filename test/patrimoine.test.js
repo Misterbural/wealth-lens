@@ -456,6 +456,8 @@ test('versement mensuel : tout sur la ligne du PEA la plus en retard, levier 15 
   assert.deepEqual(contributionPlan(positions, t, { amount: 1500, mode: 'single' }), [{ name: 'World Momentum', amount: 1500, lines: ['Momentum · Assurance-vie'] }]);
   const all = adviceFor({ positions, targets: t, history: [], todos: [], settings: { contribution: { envelope: '', mode: 'single', amount: 1500 } }, today: '2026-11' });
   assert.match(all.find((a) => a.title === 'Prochain apport actions').text, /^Poche la plus en retard : World Momentum \(Momentum · Assurance-vie\)/);
+  // Sans enveloppe choisie, l'apport va à la poche : le texte ne parle pas d'une ligne.
+  assert.doesNotMatch(all.find((a) => a.title === 'Prochain apport actions').text, /entièrement sur cette ligne/);
   const split = contributionPlan(positions, t, { amount: 1500, envelope: 'PEA', mode: 'split' });
   near(split.reduce((s, x) => s + x.amount, 0), 1500, 1e-6);
   assert.ok(split.every((x) => x.name !== 'World Momentum'));

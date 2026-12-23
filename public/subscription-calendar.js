@@ -2,7 +2,7 @@
 // Le calcul (échéances, salaire, abonnements hors du mois) vient de subscriptionCalendar (budget-model.js) ;
 // ce module ne fait que le rendu HTML. Les classes CSS sont .subcal-* (patrimoine.css et mobile.css).
 
-import { estimateSalaryDate, subscriptionCalendar } from '/budget-model.js';
+import { debitDate, estimateSalaryDate, subscriptionCalendar } from '/budget-model.js';
 import { merchantLogoHtml } from '/merchant-logos.js';
 import { locale, tr } from '/i18n-client.js';
 
@@ -98,7 +98,7 @@ export function subscriptionCalendarHtml({
       <h3>${esc(tr('Not billed this month', 'Pas de prélèvement ce mois-ci'))} <span class="muted">(${off.length})</span></h3>
       <div class="subcal-off-list">${off.map((x) => `<${openAttr ? 'button type="button"' : 'div'} class="subcal-row"${openA(x.id)}>
         ${logo(x)}
-        <span class="subcal-row-l"><b>${esc(x.label)}</b><small>${esc(cadenceLabel(x.cadence))}${x.nextDueDate ? ` · ${esc(tr('next', 'prochain'))} ${esc(shortDate(x.nextDueDate))}` : ''}</small></span>
+        <span class="subcal-row-l"><b>${esc(x.label)}</b><small>${esc(cadenceLabel(x.cadence))}${x.nextDueDate ? ` · ${esc(tr('next', 'prochain'))} ${esc(shortDate(debitDate(x)))}` : ''}</small></span>
         <span class="subcal-row-r">${esc(euro(x.amount, 2))}<small>${esc(euro(x.monthlyEquivalent ?? x.amount, 2))}/${esc(tr('mo', 'mois'))}</small></span>
       </${openAttr ? 'button' : 'div'}>`).join('')}</div>
     </div>` : '';

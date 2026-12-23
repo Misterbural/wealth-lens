@@ -14,6 +14,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright';
 
+import { nextBusinessDay } from '../../src/budget-model.js';
 import { createAppServer } from '../../src/server.js';
 import { totpCode } from '../../src/totp.js';
 import { demoCompute, demoData, demoQuotes, seedDemoBudget } from './demo-data.js';
@@ -1195,10 +1196,13 @@ test('Budget › Abonnements : dates sans troncature (375 px), regroupement chro
     op: 'create', label: 'Engie Gaz Elec', amount: 60, cadence: 'monthly', direction: 'expense',
     lastDate: addDaysIso(todayIso, -28), nextDueDate: addDaysIso(todayIso, 2), categoryId: energie.id, status: 'confirmed',
   });
-  // Choisit une date dans les 7 prochains jours libre de tout autre récurrent (ex. salaire le 1er du mois).
+  // Un prélèvement du week-end ou d'un jour férié passe le jour ouvré suivant.
+  const debitOf = (offset) => nextBusinessDay(addDaysIso(todayIso, offset));
+  const engieDays = Math.round((Date.parse(debitOf(2)) - Date.parse(todayIso)) / 86400000);
+  // Choisit une échéance proche dont le jour de débit est libre de tout autre récurrent (ex. salaire le 1er du mois).
   const existingRecs = (await getJson('/api/patrimoine/alice/budget/recurring')).items || [];
-  const takenDates = new Set(existingRecs.map((r) => r.nextDueDate).filter(Boolean));
-  const comboOffset = [5, 6, 4, 3].find((d) => !takenDates.has(addDaysIso(todayIso, d))) ?? 5;
+  const takenDates = new Set(existingRecs.flatMap((r) => (r.nextDueDate ? [r.nextDueDate, nextBusinessDay(r.nextDueDate)] : [])));
+  const comboOffset = [5, 6, 4, 3, 7, 8, 9].find((d) => !takenDates.has(debitOf(d))) ?? 5;
   await postJson('/api/patrimoine/alice/budget/recurring', {
     op: 'create', label: 'Orange Fibre Optique', amount: 24.99, cadence: 'monthly', direction: 'expense',
     lastDate: addDaysIso(todayIso, -25), nextDueDate: addDaysIso(todayIso, comboOffset), categoryId: energie.id, status: 'confirmed',
@@ -1231,7 +1235,7 @@ test('Budget › Abonnements : dates sans troncature (375 px), regroupement chro
       await page.waitForSelector('#tab-budget .b-subcal-card', { state: 'visible', timeout: 10000 });
 
       // Calendrier des prélèvements : Orange Fibre Optique (24.99 €) + YouTube Premium Abo (0.99 €) le même jour.
-      const comboDate = addDaysIso(todayIso, comboOffset);
+      const comboDate = debitOf(comboOffset);
       if (comboDate.slice(0, 7) !== todayIso.slice(0, 7)) await page.click('#tab-budget [data-subcal-nav="1"]');
       await page.click(`#tab-budget [data-subcal-day="${comboDate}"]`);
       const comboCell = page.locator(`#tab-budget [data-subcal-day="${comboDate}"]`);
@@ -1251,7 +1255,7 @@ test('Budget › Abonnements : dates sans troncature (375 px), regroupement chro
       // Colonne Prochaine : compte à rebours + dernier prélèvement.
       const engieRow = page.locator('#tab-budget .b-table tbody tr', { hasText: 'Engie Gaz Elec' });
       const engieDueTxt = await engieRow.locator('.b-due-col').innerText();
-      assert.match(engieDueTxt, /in 2d/);
+      assert.match(engieDueTxt, new RegExp(`in ${engieDays}d`));
       assert.match(engieDueTxt, /last\s*:/i);
 
       const zwiftRow = page.locator('#tab-budget .b-table tbody tr', { hasText: 'Zwift Ret' });
@@ -1330,7 +1334,7 @@ test('Budget › Abonnements : dates sans troncature (375 px), regroupement chro
       await page.waitForSelector('.sheet', { state: 'visible', timeout: 5000 });
       const sheetTxt = await page.locator('.sheet').innerText();
       assert.match(sheetTxt, /Engie Gaz Elec/);
-      assert.match(sheetTxt, /in 2 days/);
+      assert.match(sheetTxt, new RegExp(`in ${engieDays} days`));
       assert.match(sheetTxt, /Last charge/);
       assert.match(sheetTxt, /View transactions/);
       assert.match(sheetTxt, /\bIgnore\b/);

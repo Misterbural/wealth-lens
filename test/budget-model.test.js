@@ -244,7 +244,7 @@ test('subscriptionCalendar place les prélèvements, le jour courant et le salai
   assert.equal(cells.find((c) => c.isToday).date, '2026-12-18');
   const at = (d) => cells.find((c) => c.date === d);
   assert.deepEqual(at('2026-12-08').items.map((x) => [x.label, x.state]), [['Zwift', 'paid']]);
-  assert.deepEqual(at('2026-12-25').items.map((x) => [x.label, x.state]), [['Engie', 'due']]);
+  assert.deepEqual(at('2026-12-28').items.map((x) => [x.label, x.state]), [['Engie', 'due']]);
   assert.deepEqual(cal.salary, { date: '2026-12-28', state: 'estimated' });
   assert.equal(at('2026-12-28').salary, 'estimated');
   assert.equal(cal.expenseTotal, 79.99);
@@ -280,7 +280,7 @@ test('recurringSummary n’invente pas d’échéance à venir pour une série e
   assert.equal(byId.get(3).runtimeStatus, 'stale');
 
   // Zwift (late) ne doit pas apparaître dans upcoming ni peser dans next30Net.
-  assert.deepEqual(res.upcoming.map((u) => [u.label, u.date]), [['Orange Fibre', '2026-11-29']]);
+  assert.deepEqual(res.upcoming.map((u) => [u.label, u.date]), [['Orange Fibre', '2026-11-30']]);
   assert.equal(res.next30Net, -24.99);
   // monthlyExpense garde les confirmées non-stale (cohérent avec le compteur « actives » de l'onglet Abos).
   assert.equal(res.monthlyExpense, 44.98);

@@ -3,11 +3,11 @@
 // PRU des positions de départ, suppression). Quantités et PRU découlent du journal.
 import { ASSET_CLASSES, canBePrecaution, EURO_FUND_RE, isValueClass, isClosedLine, isLongTerm, isPrecaution, looksLikeCurrentAccount, linkToGoal, normalizeScope, positionValue, SCOPES, sortPocketsByClass, totals } from '/patrimoine-model.js';
 import { groupLogo, lineLogo, logoHtml } from '/brand-logos.js';
-import { buyPriceAt, contributionCeilings, costBasis, gainStart, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, performance, perfMovements, positionKey, sessionPerformance, sessionStart, startingMovements } from '/patrimoine-ledger.js';
+import { buyPriceAt, contributionCeilings, costBasis, gainStart, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, peaFullMonth, performance, perfMovements, positionKey, sessionPerformance, sessionStart, startingMovements } from '/patrimoine-ledger.js';
 import { drawChart as drawPerfChart, invalidatePrices, loadedPrices, loadPrices, perfHtml, taxHtml } from '/mobile-perf.js';
 import {
   $, api, base, chev, cls, confirmTap, DAY, dayText, esc, euro, hooks, labelClass, labelScope, num, openSheet, pct, plural, pref, qty, refreshSheet, save, seg, setPref,
-  signedEuro, signedPct, srow, state, subtabs, toast, today, tr, labelMovementHelp, labelMovementType, locale, maskText,
+  signedEuro, signedPct, srow, state, subtabs, toast, today, tr, labelMovementHelp, labelMovementType, locale, maskText, monthName, unitPrice,
 } from '/mobile-core.js';
 
 const GROUPS = {
@@ -203,6 +203,7 @@ function positionsHtml() {
   const options = Object.entries(GROUPS).filter(([k]) => k !== 'goal' || (state.data.goals || []).length).map(([k, v]) => [k, v.label]);
   const accs = state.data.accounts || [];
   const ceilings = local.group === 'envelope' ? contributionCeilings({ positions: state.data.positions, movements: movements(), accounts: accs }) : {};
+  const peaFull = peaFullMonth(ceilings, state.data.settings);
   return `<div class="card hero slim">
       <div class="lbl">${plural(open.length, tr('holding', 'ligne'), tr('holdings', 'lignes'))}</div>
       <div class="big">${euro(t.total)}</div>
@@ -228,7 +229,7 @@ function positionsHtml() {
           ${g.key ? groupLogo(local.group, g.key, accs) : ''}<span class="pg-n">${esc(g.name)}<small>${plural(g.rows.length, tr('line', 'ligne'), tr('lines', 'lignes'))}${t.total ? ` · ${pct((g.value / t.total) * 100)}` : ''}${goal?.target ? ` · ${pct(Math.min(999, (g.value / goal.target) * 100), 0)} ${esc(tr('of', 'de'))} ${euro(goal.target)}` : ''}</small></span>
           <span class="pg-v">${euro(g.value)}<small>${groupChip(g)}</small></span>
         </button>
-        ${ceilingGauge(ceilings[g.key])}
+        ${ceilingGauge(ceilings[g.key], ceilings[g.key]?.kind === 'PEA' ? peaFull : null)}
         ${isOpen ? `<div class="card flush">${g.rows.sort(([x], [y]) => positionValue(y) - positionValue(x)).map(([p, i]) => {
           const sub = local.group === 'envelope' ? [labelClass(p.assetClass), p.pocket].filter(Boolean).join(' · ') : p.envelope || '';
           return `<button type="button" class="prow ${!isLongTerm(p) ? 'savings' : ''}" data-pf-pos="${i}">
@@ -242,12 +243,13 @@ function positionsHtml() {
 }
 
 /** Jauge de remplissage du plafond de versements (PEA, PEA-PME) sous l'en-tête de l'enveloppe. */
-function ceilingGauge(c) {
+function ceilingGauge(c, fullMonth) {
   if (!c) return '';
   const level = c.pct >= 100 ? 'full' : c.pct >= 90 ? 'near' : '';
   return `<div class="pg-ceiling ${level}">
     <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(c.pct)}" aria-label="${esc(tr('Contribution ceiling used', 'Plafond de versements utilisé'))}"><div class="fill" style="width:${c.pct.toFixed(1)}%"></div></div>
     <div class="legend"><span>${esc(tr('Ceiling:', 'Plafond :'))} ${euro(c.paid)} / ${euro(c.ceiling)} (${pct(c.pct, 0)})</span><span>${c.remaining > 0 ? `${esc(tr('left', 'reste'))} ${euro(c.remaining)}` : esc(tr('reached', 'atteint'))}</span></div>
+    ${fullMonth && !c.incomplete ? `<div class="legend">${esc(tr(`Full around ${monthName(fullMonth)} if all planned contributions go here`, `Plein vers ${monthName(fullMonth)} si tous les apports prévus y vont`))}</div>` : ''}
     ${c.incomplete ? `<div class="legend">${esc(tr('Add contributions made before the ledger in Settings → Accounts.', 'Ajoutez les versements avant le journal dans Réglages → Enveloppes.'))}</div>` : ''}
   </div>`;
 }
@@ -486,7 +488,7 @@ function movementSheet() {
     ${num(m.quantity) !== null ? srow(tr('Quantity', 'Quantité'), qty(m.quantity)) : ''}
     ${m.type === 'reprise' && num(m.quantity) > 0
       ? `<label class="srow"><span>${tr('Your broker’s avg. cost (€)', 'PRU de votre courtier (€)')}</span><input id="pf-pru" name="pf-pru" class="inline-num" type="number" inputmode="decimal" step="any" min="0" data-pf-pru value="${m.price ?? ''}"></label>`
-      : num(m.price) !== null ? srow(tr('Unit price', 'Prix unitaire'), euro(m.price, 2)) : ''}
+      : num(m.price) !== null ? srow(tr('Unit price', 'Prix unitaire'), unitPrice(m.price)) : ''}
     ${gross !== null ? srow(m.type === 'reprise' ? tr('Value on that day', 'Valeur ce jour-là') : tr('Amount', 'Montant'), euro(gross, 2)) : ''}
     ${m.fees ? srow(tr('Fees', 'Frais'), euro(m.fees, 2)) : ''}
     ${m.note ? `<p class="note">${esc(maskText(m.note))}</p>` : ''}
