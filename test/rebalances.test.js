@@ -20,6 +20,8 @@ const {
   normalizeEtfHoldingsUrl,
   openRebalances,
   prioritizeRebalanceSources,
+  quickDiff,
+  isSignificant,
   rebalanceDetail,
   rebalanceSlotKey,
   resolveRebalanceCadence,
@@ -723,7 +725,7 @@ test('9 décembre : fichier source incomplet (dizaines de sorties hors revue) et
 });
 
 test('suivi : smart beta signalé sur changement significatif, indices larges sur entrée significative', async () => {
-  const { trackingMode, isSignificant } = await import('../src/rebalances.js');
+  const { trackingMode } = await import('../src/rebalances.js');
   assert.equal(trackingMode('MSCI World Momentum', null), 'changes');
   assert.equal(trackingMode('MSCI World', null), 'entries');
   assert.equal(trackingMode('S&P 500', null), 'entries');
@@ -766,7 +768,7 @@ test('10 décembre : des sociétés absentes d’un seul fichier puis revenues n
   }
 });
 
-test('fausses alertes de rebalancement : retirées une fois, les vraies restent même sous le seuil actuel ; date de la dernière vérification', async () => {
+test('alertes de rebalancement fausses ou sous le seuil : retirées une fois, les vraies restent ; date de la dernière vérification', async () => {
   const store = await openStore(':memory:');
   const alerts = openAlerts(store);
   let names = ['NVIDIA', 'APPLE', 'MICROSOFT', 'NOVO NORDISK', 'ASML HOLDING'];
@@ -790,7 +792,7 @@ test('fausses alertes de rebalancement : retirées une fois, les vraies restent 
     add.run('day:2026-10-20', 'autre');
     store.db.prepare("DELETE FROM meta WHERE key = 'rebalances:cleanup:alerts-v1'").run();
     const again = openRebalances(store, { fetchRawFn });
-    assert.deepEqual(store.db.prepare('SELECT title FROM alerts ORDER BY id').all().map((r) => r.title), ['vraie', 'petite', 'avant les relevés', 'inconnue', 'autre']);
+    assert.deepEqual(store.db.prepare('SELECT title FROM alerts ORDER BY id').all().map((r) => r.title), ['vraie', 'avant les relevés', 'inconnue', 'autre']);
     // Vérification sans changement : la page montre sa date, pas celle du dernier relevé enregistré.
     await again.checkAll({ onlyKey: 'msci_world', now: at('2026-11-20') });
     assert.equal(again.listWatches().indices.find((w) => w.key === 'msci_world').latest.date, '2026-11-20');
@@ -798,4 +800,21 @@ test('fausses alertes de rebalancement : retirées une fois, les vraies restent 
     alerts.close?.();
     store.close?.();
   }
+});
+
+test('smart beta : un rebalancement exceptionnel hors calendrier est signalé, un fichier incomplet reste suspect', () => {
+  // Poids tous différents : une sortie et une entrée de même poids passeraient pour un changement de nom.
+  const rows = (prefix, n, weight, step) => Array.from({ length: n }, (_, i) => [`${prefix}${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))} HOLDING`, weight + i * step, 'United States', 'Industrials']);
+  const snap = (label, date, constituents) => ({ index: label.toLowerCase().replace(/ /g, '_'), label, date, source_label: 'Fichier', constituents });
+  const keep = rows('KEEP', 60, 0.012, 0);
+  const old = rows('OLD', 12, 0.02, 0.0001);
+  const fresh = rows('NEW', 12, 0.03, 0.0001);
+  const diff = (label, after) => quickDiff(snap(label, '2026-09-30', [...keep, ...old]), snap(label, '2026-10-01', after));
+
+  const adHoc = diff('MSCI World Momentum', [...keep, ...fresh]);
+  assert.equal(adHoc.suspect, false);
+  assert.equal(adHoc.kind, 'rebalancement');
+  assert.ok(isSignificant(adHoc, 'changes'), JSON.stringify(adHoc));
+  assert.equal(diff('MSCI World Momentum', keep).suspect, true); // sorties seules : fichier incomplet
+  assert.equal(diff('MSCI World', [...keep, ...fresh]).suspect, true); // indice large : inchangé
 });
