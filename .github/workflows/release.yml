@@ -7,13 +7,16 @@ name: Release (Docker + Mobile Apps)
 # Steps:
 # 1. Publishes a multi-arch Docker image (linux/amd64, linux/arm64) to GHCR
 # 2. Builds the universal Android APK and experimental unsigned iOS IPA
-# 3. Creates the GitHub Release (tag v<version>) with an auto-generated changelog and both
-#    mobile artifacts attached. The app's update check reads this release (src/updates.js).
+# 3. Creates the GitHub Release (tag v<version>) with an auto-generated changelog and the
+#    Android APK attached. The app's update check reads this release (src/updates.js).
+# 4. Adds the experimental iOS IPA to that release once built. macOS runners can stay queued
+#    for a long time, so the release never waits for them (nor fails with them).
 on:
   push:
     branches: [main]
     paths:
       - "package.json"
+      - ".github/workflows/release.yml"
     tags:
       - "v*"
   workflow_dispatch:
@@ -105,7 +108,7 @@ jobs:
     secrets: inherit
 
   publish:
-    needs: [version, docker, android, ios]
+    needs: [version, docker, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -116,12 +119,6 @@ jobs:
           name: wealth-lens-android-apk
           path: release-assets
 
-      - name: Download experimental iOS IPA
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: wealth-lens-ios-unsigned-ipa
-          path: release-assets
-
       - name: Publish GitHub Release assets
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
@@ -129,6 +126,22 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ${{ needs.version.outputs.tag }}
           generate_release_notes: true
-          files: |
-            release-assets/wealth-lens-android.apk
-            release-assets/wealth-lens-ios-experimental-unsigned.ipa
+          files: release-assets/wealth-lens-android.apk
+
+  publish-ios:
+    needs: [version, publish, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download experimental iOS IPA
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: wealth-lens-ios-unsigned-ipa
+          path: release-assets
+
+      - name: Add the IPA to the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: gh release upload "$TAG" release-assets/wealth-lens-ios-experimental-unsigned.ipa --clobber --repo "$GITHUB_REPOSITORY"
