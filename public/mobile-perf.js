@@ -4,7 +4,7 @@
 // Mêmes calculs que le site (src/patrimoine-ledger.js).
 import {
   ACCOUNT_KINDS, accountList, benchAu, benchDans, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, CRYPTO_BENCHMARK, groupKeys, isBondKey, isCryptoKey, isEquityKey, isScpiKey, ledger, ledgerFor, orderGroups, PERIODS, perfMovements,
-  performance, positionKey, priceIndex, saleTaxes, saleTaxSummary,
+  mergeIndexQuotes, performance, positionKey, priceIndex, saleTaxes, saleTaxSummary,
 } from '/patrimoine-ledger.js';
 import { isLongTerm, positionValue, totals } from '/patrimoine-model.js';
 import {
@@ -152,6 +152,7 @@ export function perfHtml() {
   loadPrices();
   local.rows = new Map();
   local.cache = new Map();
+  mergeIndexQuotes(local.index, state.data.indexQuotes);
   local.perfMs = null;
   local.labels = null;
   const ms = perfMs();

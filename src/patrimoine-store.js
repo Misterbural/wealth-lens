@@ -491,7 +491,12 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
 
   function read(id) {
     const data = readRaw(id);
-    return { ...data, revisions: revisions(data) };
+    return { ...data, indexQuotes: indexQuotes(id), revisions: revisions(data) };
+  }
+
+  /** Dernier cours enregistré de chaque indice de comparaison : [{ key, date, price }]. */
+  function indexQuotes(id) {
+    return db.prepare("SELECT key, MAX(date) AS date, price FROM prices WHERE person = ? AND key >= 'indice|' AND key < 'indice}' GROUP BY key ORDER BY key").all(id).map((r) => ({ ...r }));
   }
 
   function readRaw(id) {
