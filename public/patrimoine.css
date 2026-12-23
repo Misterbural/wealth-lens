@@ -571,6 +571,13 @@ label.fund-chip { flex-direction: row; margin: 0; }
 
 .syn-side { display: grid; gap: 10px; }
 .kgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* Écran large : la colonne de droite descend jusqu'au bas du graphique, sans zone vide. */
+@media (min-width: 981px) {
+  .syn-top { align-items: stretch; }
+  .syn-side { display: flex; flex-direction: column; }
+  .syn-side .kgrid { flex: 1; grid-template-columns: 1fr; grid-auto-rows: 1fr; }
+  .syn-side .k { display: flex; flex-direction: column; justify-content: center; }
+}
 .k { background: var(--surface); border: 1px solid var(--card-border); border-radius: 16px; padding: 14px 15px; box-shadow: 0 1px 2px rgba(20, 19, 38, 0.04), 0 2px 8px rgba(20, 19, 38, 0.05); min-width: 0; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .k { box-shadow: 0 2px 12px rgba(4, 3, 12, 0.32); } }
 :root[data-theme="dark"] .k { box-shadow: 0 2px 12px rgba(4, 3, 12, 0.32); }
@@ -916,7 +923,7 @@ p .link-btn { padding: 0; font-size: inherit; }
 .b-cat-name { display: inline-flex; align-items: center; gap: 8px; }
 .b-rec-row, .b-act-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; background: var(--surface-2); font-size: 0.9rem; }
 .b-act-row.warn { background: var(--warn-bg); border: 1px solid var(--warn-border); }
-.b-env-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; margin-top: 12px; }
+.b-env-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; margin-top: 12px; }
 .b-env-card { padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
 .b-env-head, .b-env-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .b-env-head { font-size: 0.9rem; margin-bottom: 6px; }
@@ -939,6 +946,18 @@ p .link-btn { padding: 0; font-size: inherit; }
 .b-cat-col select { min-width: 170px; max-width: 230px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
 .b-amt-col { font-weight: 650; }
 .b-act-col { white-space: nowrap; }
+/* Libellés bancaires longs : ils passent à la ligne, le montant et les actions restent à l'écran. */
+.b-tx-table td:nth-child(3) { white-space: normal; min-width: 240px; }
+.b-tx-table .b-merchant, .b-tx-table .b-sub { overflow-wrap: anywhere; }
+#mv-table .mv-label, #mv-table .mv-note { white-space: normal; overflow-wrap: anywhere; }
+#mv-table .mv-label { min-width: 160px; }
+#mv-table .mv-note { min-width: 180px; }
+#accounts-table td { white-space: normal; }
+#accounts-table th { white-space: normal; vertical-align: bottom; }
+#accounts-table td.w-m .with-logo { display: flex; align-items: center; gap: 8px; }
+#accounts-table select { max-width: 165px; }
+#accounts-table input[type="text"] { width: 140px; text-overflow: ellipsis; }
+#accounts-table input[type="number"] { width: 96px; }
 .b-row-excluded { opacity: 0.55; }
 .b-badge { display: inline-block; font-size: 0.72rem; font-weight: 650; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); vertical-align: middle; margin-left: 4px; }
 .b-badge.abo { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); }

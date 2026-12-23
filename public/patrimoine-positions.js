@@ -580,6 +580,8 @@ function renderAllocDrawer() {
   refreshAllocDrawer();
 }
 
+const ptsText = (v) => `${Math.abs(v).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} pt`;
+
 function refreshAllocDrawer() {
   const box = $('#pos-drawer-body [data-ahero]');
   if (!state.allocOpen || !box) return;
@@ -591,7 +593,7 @@ function refreshAllocDrawer() {
   const breach = a.base > 0 && ((r.max !== null && r.pct > r.max) || (r.min !== null && r.pct < r.min));
   const chips = [`<span class="chip">${esc(euro(r.current))}</span>`];
   if (r.targetPct !== null) chips.push(`<span class="chip">${esc(tr('target', 'cible'))} ${esc(pct(r.targetPct))}</span>`);
-  if (r.gap !== null) chips.push(`<span class="chip ${near ? 'pos' : r.gap >= 0 ? 'under' : 'neg'}">${near ? esc(tr('on target', 'proche de la cible')) : r.gap >= 0 ? `${esc(pct(Math.abs(r.gapPts)))} ${esc(tr('underweight', 'en retard'))} · ${esc(euro(r.gap))} ${esc(tr('to buy', 'à renforcer'))}` : `${esc(pct(Math.abs(r.gapPts)))} ${esc(tr('overweight', 'en trop'))} · ${esc(euro(-r.gap))} ${esc(tr('to trim', 'à alléger'))}`}</span>`);
+  if (r.gap !== null) chips.push(`<span class="chip ${near ? 'pos' : r.gap >= 0 ? 'under' : 'neg'}">${near ? esc(tr('on target', 'proche de la cible')) : r.gap >= 0 ? `${esc(ptsText(r.gapPts))} ${esc(tr('underweight', 'en retard'))} · ${esc(euro(r.gap))} ${esc(tr('to buy', 'à renforcer'))}` : `${esc(ptsText(r.gapPts))} ${esc(tr('overweight', 'en trop'))} · ${esc(euro(-r.gap))} ${esc(tr('to trim', 'à alléger'))}`}</span>`);
   if (breach) chips.push(`<span class="chip neg">${esc(tr('out of band', 'hors de la fourchette'))}</span>`);
   box.innerHTML = `<div class="d-big">${esc(pct(r.pct))}</div><div class="chips">${chips.join('')}</div>`;
   for (const el of $$('#pos-drawer [data-bound], #pos-drawer [data-target-meta]')) el.disabled = r.targetPct === null;
@@ -822,7 +824,13 @@ function refreshPositionNumbers() {
     const p = sel('data-group-pct');
     if (p) p.textContent = tot.total ? pct((s.value / tot.total) * 100) : '';
     const gain = sel('data-group-gain');
-    if (gain) {
+    if (gain && posView.period !== 'all') {
+      // Même période que la colonne Perf des lignes du bloc.
+      const r = perf.periodReturn(g.rows.map(([p]) => p), posView.period);
+      gain.className = `pos-group-gain ${r ? (r.gain >= 0 ? 'pos' : 'neg') : ''}`;
+      gain.textContent = r ? `${signedEuro(r.gain)} (${signedPct(r.pct, posView.period === '1d' ? 2 : 1)})` : '';
+      gain.title = r ? tr('Gain over the selected period for holdings in this group', 'Gain des lignes du bloc sur la période choisie') : '';
+    } else if (gain) {
       gain.className = `pos-group-gain ${s.gain === null ? '' : s.gain >= 0 ? 'pos' : 'neg'}`;
       gain.textContent = s.gain === null ? '' : `${signedEuro(s.gain)}${s.cost ? ` (${signedPct((s.gain / s.cost) * 100)})` : ''}`;
       gain.title = s.gain === null ? '' : tr('Unrealized gain/loss for holdings in this group (from ledger)', 'Plus ou moins-value latente des lignes du bloc');
@@ -833,7 +841,9 @@ function refreshPositionNumbers() {
       goal.textContent = `${pct(Math.min(999, (s.value / target) * 100), 0)} ${tr('of', 'de')} ${euro(target)}`;
     }
   }
-  const shown = ps.filter(matchesFilter);
+  // Lignes vendues : gardées pour l'historique, ni affichées ni comptées.
+  const held = ps.filter((p) => !isClosedLine(p));
+  const shown = held.filter(matchesFilter);
   const sum = shown.reduce((s, p) => s + positionValue(p), 0);
   const n = shown.length;
   const total = $('#positions-grand-total');
@@ -844,7 +854,7 @@ function refreshPositionNumbers() {
   }
   const at = state.data.pricesAt ? new Date(state.data.pricesAt) : null;
   const when = at ? ` · ${tr('quotes', 'cours')} ${at.toLocaleDateString(locale(), { day: '2-digit', month: '2-digit' })} ${at.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })}` : '';
-  $('#positions-sub').textContent = `${ps.length} ${tr(ps.length > 1 ? 'holdings' : 'holding', ps.length > 1 ? 'lignes' : 'ligne')} · ${euro(tot.total)}${when}`;
+  $('#positions-sub').textContent = `${held.length} ${tr(held.length > 1 ? 'holdings' : 'holding', held.length > 1 ? 'lignes' : 'ligne')} · ${euro(tot.total)}${when}`;
 }
 
 function addPosition() {

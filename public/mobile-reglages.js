@@ -9,7 +9,7 @@ import {
   switchPerson, dateTime, dayText, deName, esc, euro, getLang, hooks, labelAccountKind, labelCountry, locale, num,
   onSheetRender, openSheet, pct, plural, refreshSheet, save, seg, setLang, sheetOpen, state, t, toast, tr,
 } from '/mobile-core.js';
-import { labelMcpScope, labelSector } from '/i18n-client.js';
+import { labelDevice, labelMcpScope, labelSector } from '/i18n-client.js';
 import { drawLensDonuts, lensDonutsHtml, updateLensCompanyCard } from '/lens-donut.js';
 import { projectionSheet } from '/mobile-avenir.js';
 import { openTrackingSheet } from '/mobile-tracking.js';
@@ -774,7 +774,7 @@ function securitySheet() {
     ${totpBlock}
     ${s.enabled ? `<h3 class="sub-h">${esc(tr(`Active sessions (${sessions.length})`, `Sessions actives (${sessions.length})`))}</h3>
       ${sessions.map((sess) => `<div class="srow">
-        <span><b>${esc(sess.device)}</b>${sess.current ? ` <span class="badge">${esc(tr('This device', 'Cet appareil'))}</span>` : ''}<small class="muted"> · ${dateTime(sess.lastSeenAt)}</small></span>
+        <span><b>${esc(labelDevice(sess.device))}</b>${sess.current ? ` <span class="badge">${esc(tr('This device', 'Cet appareil'))}</span>` : ''}<small class="muted"> · ${dateTime(sess.lastSeenAt)}</small></span>
         ${sess.current ? '' : `<button type="button" class="link small neg" data-m-auth-revoke="${esc(sess.id)}" ${busy}>${esc(tr('Revoke', 'Révoquer'))}</button>`}
       </div>`).join('')}
       ${hasOthers ? `<button type="button" class="btn block" style="margin-top:10px" data-m-auth-revoke-others ${busy}>${esc(tr('Sign out other devices', 'Déconnecter les autres appareils'))}</button>` : ''}

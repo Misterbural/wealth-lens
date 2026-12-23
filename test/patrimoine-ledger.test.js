@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  accountList, addYears, ALL_BENCHMARKS, BOND_BENCHMARKS, bondSleeveOfKey, buyPriceAt, groupClass, isBondKey, orderGroups, isCryptoKey, isEquityKey, isScpiKey, priceChanges, stepSeries, startingMovements, groupKeys, guessKind, immoAllowance, ledger, managementFees, performance, perfMovements, positionKey, priceIndex, priceSeries, saleTax, saleTaxSummary, xirr,
+  accountList, addYears, ALL_BENCHMARKS, BOND_BENCHMARKS, bondSleeveOfKey, buyPriceAt, groupClass, isBondKey, orderGroups, isCryptoKey, isEquityKey, isScpiKey, priceChanges, stepSeries, startingMovements, groupKeys, guessKind, immoAllowance, ledger, managementFees, performance, perfMovements, positionKey, priceIndex, priceSeries, saleTax, saleTaxSummary, sessionPerformance, sessionStart, xirr,
 } from '../src/patrimoine-ledger.js';
 import { openStore } from '../src/patrimoine-store.js';
 import { backfillPrices, refreshPrices, runSchedule } from '../src/patrimoine-sync.js';
@@ -700,4 +700,55 @@ test('plafond de versements : PEA 150 000 €, PEA-PME limité au reste des 225 
   assert.equal(full.PEA.pct, 100);
   assert.equal(full.PEA.remaining, 0);
   assert.equal(full.PEA.incomplete, false);
+});
+
+test('période 1 jour : la dernière séance, y compris après minuit et le week-end ; cryptos sur la veille', () => {
+  const etf = { envelope: 'PEA', label: 'ETF', isin: 'FR0000000001', quantity: 10, price: 110, priceDate: '2026-12-18', assetClass: 'Actions' };
+  const btc = { envelope: 'Crypto', label: 'Bitcoin', isin: '', quantity: 1, price: 90, priceDate: '2026-12-20', assetClass: 'Crypto' };
+  const [kEtf, kBtc] = [etf, btc].map(positionKey);
+  const positions = [etf, btc];
+  const movements = [
+    { date: '2026-10-01', type: 'achat', envelope: 'PEA', label: 'ETF', isin: 'FR0000000001', quantity: 10, price: 80, amount: 800 },
+    { date: '2026-10-01', type: 'achat', envelope: 'Crypto', label: 'Bitcoin', isin: '', quantity: 1, price: 50, amount: 50 },
+  ];
+  const prices = [
+    { key: kEtf, date: '2026-12-17', price: 100 }, { key: kEtf, date: '2026-12-18', price: 110 },
+    { key: kBtc, date: '2026-12-19', price: 100 }, { key: kBtc, date: '2026-12-20', price: 90 },
+  ];
+  const asOf = '2026-12-20'; // dimanche
+  assert.equal(sessionStart(positions, asOf), '2026-12-17');
+  assert.equal(sessionStart([btc], asOf), '2026-12-19');
+  assert.equal(sessionStart([{ ...etf, priceDate: '2026-11-01' }], asOf), '2026-12-19'); // cours périmé ignoré
+  const run = (keys) => sessionPerformance({ keys, positions, movements, prices, asOf });
+  near(run([kEtf]).gain, 100);
+  near(run([kEtf]).twr, 10);
+  near(run([kBtc]).gain, -10);
+  near(run([kEtf, kBtc]).gain, 90);
+  near(run([kEtf, kBtc]).twr, (10 * 1000 - 10 * 100) / 1100);
+
+  // Avec le détail « Aujourd'hui » : la crypto suit ses 24 dernières heures, comme dans ce détail.
+  const day = { lines: [{ name: 'Bitcoin', crypto: true, change: 20 }, { name: 'ETF', crypto: false, change: 3 }] };
+  const live = (keys, d = day) => sessionPerformance({ keys, positions, movements, prices, asOf, day: d });
+  near(live([kBtc]).gain, 15); // 90 € contre 75 € il y a 24 h
+  near(live([kBtc]).twr, 20);
+  near(live([kEtf]).gain, 100); // bourse : inchangé
+  near(live([kEtf, kBtc]).gain, 115);
+  near(live([kEtf, kBtc]).twr, (100 + 15) / (1000 + 75) * 100);
+  near(live([kBtc], { lines: [] }).gain, -10); // crypto absente du détail : depuis la veille
+});
+
+test('ligne achetée puis vendue le même jour : le rendement est celui de l’aller-retour', () => {
+  const sold = { envelope: 'CTO', label: 'Fonds A', isin: 'FR0000000001', quantity: 0, price: 124, priceDate: '2026-06-10', assetClass: 'Actions' };
+  const movements = [
+    mv('2026-06-10', 'achat', { quantity: 10, price: 100, amount: 1000 }),
+    mv('2026-06-10', 'vente', { quantity: 10, price: 124, amount: 1240 }),
+  ];
+  const r = performance({ keys: [positionKey(sold)], positions: [sold], movements, end: '2026-06-20', asOf: '2026-06-20' });
+  near(r.gain, 240);
+  near(r.twr, 24);
+});
+
+test('saleTaxSummary ne compte pas les enveloppes vides', () => {
+  const s = saleTaxSummary([{ tax: 10, gain: 100, value: 1000, basis: 900 }, { tax: 0, gain: 0, value: 0, basis: 0 }], 1000);
+  assert.deepEqual([s.knownCount, s.totalCount], [1, 1]);
 });

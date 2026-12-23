@@ -23,13 +23,19 @@ const planTag = (kind, name) => {
   return txt ? `<small class="plan-tag" title="${esc(tr('Planned target change (Targets over time below)', 'Changement de cible programmé (Cible dans le temps, plus bas)'))}">${esc(txt)}</small>` : '';
 };
 
+/** Écart en points, même signe que l'écart en euros (actuel − cible), comme sur mobile. */
+const signedPts = (v) => {
+  const n = Math.abs(v).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return `${Math.abs(v) < 0.05 ? '' : v > 0 ? '+' : '−'}${n} pt`;
+};
+
 function allocRows(kind) {
   const a = allocation(state.data.positions, state.data.targets, kind);
   const id = `site-alloc-${kind}`;
   const colorOf = (r, i) => (kind === 'class' ? CLASS_COLOR[r.name] || `--series-${(i % 12) + 1}` : `--series-${(i % 12) + 1}`);
   const max = Math.max(100, ...a.rows.map((r) => Math.max(r.pct, r.targetPct ?? 0)));
   const scale = (v) => `${Math.min(100, (v / max) * 100)}%`;
-  const headHtml = `<div class="alloc-row head"><span>${esc(ALLOC_HEAD[kind]())}</span><span class="opt-col">${esc(tr('Actual / target', 'Actuel / cible'))}</span><span class="alloc-num">${esc(tr('Actual', 'Actuel'))}</span><span class="alloc-num">${esc(tr('Target', 'Cible'))}</span><span class="alloc-num opt-col">${esc(tr('Gap', 'Écart'))}</span><span class="opt-col" title="${esc(tr('Visual alert when weight leaves this band', 'Alerte visuelle hors de cette fourchette'))}">${esc(tr('Alert band', 'Alerte si hors de'))}</span><span></span></div>`;
+  const headHtml = `<div class="alloc-row head"><span>${esc(ALLOC_HEAD[kind]())}</span><span class="opt-col">${esc(tr('Actual / target', 'Actuel / cible'))}</span><span class="alloc-num">${esc(tr('Actual', 'Actuel'))}</span><span class="alloc-num">${esc(tr('Target', 'Cible'))}</span><span class="alloc-num opt-col" title="${esc(tr('Actual minus target: negative = to top up', 'Actuel moins cible : négatif = à renforcer'))}">${esc(tr('Gap', 'Écart'))}</span><span class="opt-col" title="${esc(tr('Visual alert when weight leaves this band', 'Alerte visuelle hors de cette fourchette'))}">${esc(tr('Alert band', 'Alerte si hors de'))}</span><span></span></div>`;
   const rows = a.rows.map((r, i) => {
     const near = r.targetPct !== null && Math.abs(r.gapPts) < NEAR_PTS;
     const over = !near && r.targetPct !== null && r.pct > r.targetPct;
@@ -51,7 +57,7 @@ function allocRows(kind) {
         <div class="alloc-bar" title="${esc(tr('Actual', 'Actuel'))} ${pct(r.pct)}${r.targetPct !== null ? ` · ${tr('target', 'cible')} ${pct(r.targetPct)}` : ''}${r.min !== null || r.max !== null ? ` · ${tr('band', 'fourchette')} ${r.min ?? 0}–${r.max ?? 100}%` : ''}">${band}<div class="now ${breach ? 'breach' : near ? 'ok' : over ? 'over' : ''}" style="width:${scale(r.pct)}"></div>${r.targetPct !== null ? `<div class="tgt" style="left:${scale(r.targetPct)}"></div>` : ''}</div>
         <div class="alloc-num ${near && !breach ? 'pos' : ''}">${pct(r.pct)}<small>${euro(r.current)}</small></div>
         <div class="alloc-num alloc-target">${r.targetPct === null ? '<span class="muted">—</span>' : pct(r.targetPct, r.targetPct % 1 ? 1 : 0)}${planTag(kind, r.name)}</div>
-        <div class="alloc-num opt-col ${r.gap === null ? '' : near ? 'gap-ok' : r.gap >= 0 ? 'gap-under' : 'gap-over'}">${r.gap === null ? '—' : `${near ? '✓ ' : ''}${signedEuro(r.gap)}`}<small>${r.gapPts === null ? '' : `${r.gapPts > 0 ? '+' : ''}${r.gapPts.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} pt`}</small></div>
+        <div class="alloc-num opt-col ${r.gap === null ? '' : near ? 'gap-ok' : r.gap >= 0 ? 'gap-under' : 'gap-over'}">${r.gap === null ? '—' : `${near ? '✓ ' : ''}${signedEuro(-r.gap)}`}<small>${r.gapPts === null ? '' : signedPts(-r.gapPts)}</small></div>
         <div class="opt-col bounds-ro">${r.min !== null || r.max !== null ? `${r.min ?? 0} – ${r.max ?? 100}%` : '<span class="muted">—</span>'}</div>
         <span class="row-chev" aria-hidden="true">›</span>
       </div>`,

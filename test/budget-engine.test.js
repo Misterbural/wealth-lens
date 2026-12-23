@@ -816,3 +816,17 @@ test('Abonnements : reste à payer avant le prochain salaire (moteur, overview e
     server.close();
   }
 });
+
+test('overview : nom du mois dans la langue de l’instance, vue Année marquée', async () => {
+  const { store, engine } = await setup();
+  try {
+    const label = (mode = 'cycle') => engine.overview('moi', { mode, anchor: '2026-08-10', today: '2026-12-22' }).range;
+    store.setLanguage('fr');
+    assert.match(label().label, /août/i);
+    store.setLanguage('en');
+    assert.match(label().label, /aug/i);
+    assert.equal(label('year').mode, 'year');
+  } finally {
+    store.close?.();
+  }
+});

@@ -55,12 +55,14 @@ export const HISTORY_DIR = process.env.PORTFOLIO_INDEX_HISTORY || path.join(PROJ
 
 const DAILY_TURNOVER_THRESHOLD = 5; // % : au-delà, les poids ont été revus (pas seulement les cours)
 const NEGLIGIBLE_PCT = 0.001; // % : ligne ignorée en dessous (reliquat d'une radiation, droits, arrondis)
+const RESIDUE_FROM_PCT = 0.01; // % : poids à partir duquel une ligne peut laisser un reliquat (voir clearResidues)
+const RESIDUE_RATIO = 0.05; // part du poids d'origine au plus : un cours ne perd pas 95 % d'un relevé à l'autre
 const RENAME_TOLERANCE = 0.05; // écart relatif de poids d'une sortie et d'une entrée appariées (changement de nom ; le cours bouge d'un jour à l'autre)
 const RENAME_NAME_MAX_RATIO = 1.5; // poids d'une sortie et d'une entrée de noms voisins (« Shopify Subordinate Voting » / « Shopify ») : au plus ×1,5
-const MAX_OFF_REVIEW_MOVES = 8;
+const MAX_OFF_REVIEW_MOVES = 8; // hors revue, au-delà : fichier source incomplet ou reformaté, pas un mouvement de l'indice
 const SUSPECT_REBASELINE_DAYS = 3; // téléchargements suspects de suite avant d'accepter la nouvelle composition
 const SIGNIFICANT_ENTRY_PCT = 0.25; // % : entrée d'une société signalée (indices larges : seul mouvement signalé)
-const SIGNIFICANT_TURNOVER_PCT = 5; // % : rotation d'un changement signalé (smart beta) // hors revue, au-delà : fichier source incomplet ou reformaté, pas un mouvement de l'indice
+const SIGNIFICANT_TURNOVER_PCT = 5; // % : rotation d'un changement signalé (smart beta)
 const ETF_MIN_MOVE_PCT = 0.005; // % : hors revue, une entrée / sortie plus petite dans un ETF physique est un achat / une vente de l'échantillon, pas un mouvement de l'indice
 const REVIEW_LAG_DAYS = 2; // jours de décalage possibles entre la clôture d'une revue et le fichier de l'ETF
 const RECENT_DAYS = 18; // âge maximal pour considérer deux relevés consécutifs (quotidien ou bimensuel 1er/15)
@@ -449,7 +451,21 @@ export function companyRows(before, rawAfter, { reference = sharedReference() } 
     { key: 'after', label: 'after', amount: 1 },
   ];
   const { rows } = computeBreakdown(positions, { before: toHoldings(before), after: toHoldings(after) }, reference);
-  return rows.map((r) => ({ company: r.company, beforePct: (r.byPosition.before || 0) * 100, afterPct: (r.byPosition.after || 0) * 100 }));
+  return clearResidues(rows.map((r) => ({ company: r.company, beforePct: (r.byPosition.before || 0) * 100, afterPct: (r.byPosition.after || 0) * 100 })));
+}
+
+/**
+ * Reliquat d'une radiation : le jour d'une revue, l'ETF garde souvent quelques titres de la société
+ * sortie (Nasdaq-100 du 22/12/2026 : CoreWeave 0,100 % → 0,0013 %). Un poids réduit à presque rien
+ * d'un relevé à l'autre vaut 0 : la société est sortie. Symétrique pour une entrée préparée la veille.
+ */
+function clearResidues(rows) {
+  const residue = (small, big) => small > 0 && big >= RESIDUE_FROM_PCT && small <= big * RESIDUE_RATIO;
+  return rows.map((r) => {
+    if (residue(r.afterPct, r.beforePct)) return { ...r, afterPct: 0, ...('diffPct' in r && { diffPct: -r.beforePct }) };
+    if (residue(r.beforePct, r.afterPct)) return { ...r, beforePct: 0, ...('diffPct' in r && { diffPct: r.afterPct }) };
+    return r;
+  });
 }
 
 /** Comparaison de deux relevés (mêmes chiffres que la page de détail). */
@@ -465,7 +481,7 @@ export function quickDiff(before, after, options = {}) {
   const exitsPct = exits.reduce((s, r) => s + r.beforePct, 0);
   const change = classifyChange(before, after, { moves, weightShiftPct });
   return {
-    suspect: isSuspect(before, after, review, moves),
+    suspect: isSuspect(before, after, review, { moves, entriesPct, exitsPct }),
     bigEntries: entries.filter((r) => r.afterPct >= SIGNIFICANT_ENTRY_PCT).map((r) => ({ company: companyName(r.company), pct: r.afterPct })),
     entries: entries.length,
     exits: exits.length,
@@ -487,9 +503,14 @@ export function quickDiff(before, after, options = {}) {
  * dizaines de sociétés d'un coup : une opération sur titre en touche une à trois. Au-delà
  * de MAX_OFF_REVIEW_MOVES, le fichier source est incomplet ou a changé de format (lignes
  * immobilières absentes, libellés réécrits) : ce n'est pas un changement de l'indice.
+ * Exception, les indices smart beta : MSCI Momentum peut être rebalancé n'importe quel mois
+ * quand la volatilité bondit. Un vrai rebalancement remplace des sociétés par d'autres (du poids
+ * entre et sort), un fichier incomplet n'en perd ou n'en retrouve que d'un côté.
  */
-export function isSuspect(before, after, review, moves) {
-  return !review && daysBetween(before.date, after.date) <= RECENT_DAYS && moves > MAX_OFF_REVIEW_MOVES;
+export function isSuspect(before, after, review, { moves, entriesPct = 0, exitsPct = 0 }) {
+  if (review || daysBetween(before.date, after.date) > RECENT_DAYS || moves <= MAX_OFF_REVIEW_MOVES) return false;
+  const replaced = Math.min(entriesPct, exitsPct) >= SIGNIFICANT_TURNOVER_PCT / 2;
+  return !(replaced && trackingMode(`${after.index || ''} ${after.label || ''}`) === 'changes');
 }
 
 /**
@@ -610,14 +631,14 @@ export async function rebalanceDetail(before, rawAfter, references = [], { prior
   const after = alignNamesByIsin(before, rawAfter);
   const label = after.label || after.index;
   const cmp = await compareIndices(asEntry('after', `${label} (après)`, after), asEntry('before', `${label} (avant)`, before), references);
-  const rows = cmp.companies.map((c) => ({
+  const rows = clearResidues(cmp.companies.map((c) => ({
     company: companyName(c.company),
     country: c.country,
     sector: c.sector,
     beforePct: c.bPct,
     afterPct: c.aPct,
     diffPct: c.diffPct,
-  }));
+  })));
   const sum = (list, f) => list.reduce((s, x) => s + x[f], 0);
   const review = reviewBetween(before.date, after.date, reviewFamily(after));
   const isFlicker = prior || next ? flickerTest(before, after, { prior, next }) : null;
@@ -630,8 +651,8 @@ export async function rebalanceDetail(before, rawAfter, references = [], { prior
     index: after.index,
     label,
     sourceLabel: after.source_label || before.source_label || null,
-    before: { date: before.date, role: before.role, count: cmp.b.count },
-    after: { date: after.date, role: after.role, count: cmp.a.count },
+    before: { date: before.date, role: before.role, count: rows.filter((r) => r.beforePct > 0).length },
+    after: { date: after.date, role: after.role, count: rows.filter((r) => r.afterPct > 0).length },
     // Rotation : part de l'indice entrée ou sortie (voir rotationOf) ; weightShiftPct : écart total des poids, cours compris.
     turnoverPct: rotationOf(kind, sum(entries, 'afterPct'), sum(exits, 'beforePct'), weightShiftPct),
     weightShiftPct,
@@ -639,7 +660,7 @@ export async function rebalanceDetail(before, rawAfter, references = [], { prior
     returned: returned.map((r) => ({ company: r.company, beforePct: r.beforePct, afterPct: r.afterPct })),
     kind,
     review,
-    suspect: isSuspect(before, after, review, entries.length + exits.length),
+    suspect: isSuspect(before, after, review, { moves: entries.length + exits.length, entriesPct: sum(entries, 'afterPct'), exitsPct: sum(exits, 'beforePct') }),
     entries,
     exits,
     renamed: renamed.map((p) => ({ from: p.from.company, to: p.to.company, beforePct: p.from.beforePct, afterPct: p.to.afterPct })),
@@ -1035,6 +1056,33 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
     db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('rebalances:cleanup:suspect-v1', new Date().toISOString());
   }
 
+  // Alertes à ne plus montrer : faux changement (fichier source incomplet, ligne revenue le
+  // lendemain) ou micro-changement sous le seuil de signalement (isSignificant). L'historique des
+  // alertes dit ainsi la même chose que la page Rebalancements. Sans relevé plus ancien que
+  // l'alerte, rien n'est jugé.
+  const pruneAlerts = (onlyKey = null) => {
+    const has = (t) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
+    const PREFIX = 'index:rebalance:';
+    const rows = [
+      ...(has('alerts') ? db.prepare("SELECT DISTINCT key FROM alerts WHERE key LIKE 'index:rebalance:%'").all().map((r) => r.key) : []),
+      ...(has('index_events') ? db.prepare("SELECT index_key, date FROM index_events WHERE kind = 'rebalance'").all().map((r) => `${PREFIX}${r.index_key}:${r.date}`) : []),
+    ];
+    for (const alertKey of new Set(rows)) {
+      const date = alertKey.slice(-10);
+      const key = alertKey.slice(PREFIX.length, -11);
+      if (onlyKey && key !== onlyKey) continue;
+      const w = db.prepare('SELECT key, label FROM rebalance_watches WHERE key = ?').get(key);
+      const snaps = w ? loadSnaps(key) : [];
+      if (!snaps.length || snaps[0].date >= date || eventsFromSnaps(snaps, w).some((e) => e.after === date)) continue;
+      if (has('alerts')) db.prepare('DELETE FROM alerts WHERE key = ?').run(alertKey);
+      if (has('index_events')) db.prepare("DELETE FROM index_events WHERE kind = 'rebalance' AND index_key = ? AND date = ?").run(key, date);
+    }
+  };
+  if (!db.prepare('SELECT 1 FROM meta WHERE key = ?').get('rebalances:cleanup:alerts-v1')) {
+    pruneAlerts();
+    db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('rebalances:cleanup:alerts-v1', new Date().toISOString());
+  }
+
   const getWatches = () =>
     db.prepare('SELECT key, label, index_code, etfs, source_url, source_label, sort, created_at FROM rebalance_watches ORDER BY sort ASC, created_at ASC').all();
 
@@ -1062,6 +1110,9 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
       JSON.stringify({ ...snap, role: 'daily' }),
     );
   };
+
+  /** Date et taille du dernier téléchargement comparé (sans décoder la composition). */
+  const lastCheck = (key) => db.prepare("SELECT date, json_extract(payload, '$.count') AS count, json_extract(payload, '$.source_label') AS sourceLabel, json_extract(payload, '$.fetched_at') AS fetchedAt FROM rebalance_daily_cache WHERE index_key = ?").get(key) || null;
 
   const readDailyCache = (key) => {
     const row = db.prepare('SELECT payload FROM rebalance_daily_cache WHERE index_key = ?').get(key);
@@ -1172,6 +1223,7 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
         if (diff.returned > 0) {
           if (previous === cached) saveSnap({ ...cached, role: 'before' });
           saveSnap({ ...current, role: 'after' });
+          pruneAlerts(w.key);
         }
         saveDailyCache(current);
       }
@@ -1227,6 +1279,9 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
           const sources = sourcesForWatch(w);
           const primary = sources[0] || null;
           const latestSnap = snaps.at(-1) || null;
+          // Relevé enregistré seulement en cas de changement : la dernière vérification est plus récente.
+          const check = lastCheck(w.key);
+          const checked = check && latestSnap && check.count > 0 && check.date > latestSnap.date ? check : null;
           return {
             key: w.key,
             label: w.label,
@@ -1236,7 +1291,8 @@ export function openRebalances(store, { fetchRawFn = fetchRaw, loadCatalogFn = l
             sourceLabel: latestSnap?.source_label || w.source_label || (primary ? describeSource(primary) : ''),
             sourceKind: sourceKindOf(primary),
             since: snaps[0]?.date || null,
-            latest: latestSnap ? { date: latestSnap.date, count: latestSnap.count, sourceLabel: latestSnap.source_label || null, fetchedAt: latestSnap.fetched_at || null } : null,
+            latest: checked ? { date: checked.date, count: checked.count, sourceLabel: checked.sourceLabel || null, fetchedAt: checked.fetchedAt || null }
+              : latestSnap ? { date: latestSnap.date, count: latestSnap.count, sourceLabel: latestSnap.source_label || null, fetchedAt: latestSnap.fetched_at || null } : null,
             tracking: modeOf(w),
             events: eventsFromSnaps(snaps, w),
           };

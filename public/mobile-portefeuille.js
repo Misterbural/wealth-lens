@@ -3,11 +3,11 @@
 // PRU des positions de départ, suppression). Quantités et PRU découlent du journal.
 import { ASSET_CLASSES, EURO_FUND_RE, isValueClass, isClosedLine, isLongTerm, looksLikeCurrentAccount, linkToGoal, normalizeScope, positionValue, SCOPES, sortPocketsByClass, totals } from '/patrimoine-model.js';
 import { groupLogo, lineLogo, logoHtml } from '/brand-logos.js';
-import { buyPriceAt, contributionCeilings, costBasis, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, performance, perfMovements, positionKey, startingMovements } from '/patrimoine-ledger.js';
+import { buyPriceAt, contributionCeilings, costBasis, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, performance, perfMovements, positionKey, sessionPerformance, sessionStart, startingMovements } from '/patrimoine-ledger.js';
 import { drawChart as drawPerfChart, invalidatePrices, loadedPrices, loadPrices, perfHtml, taxHtml } from '/mobile-perf.js';
 import {
   $, api, base, chev, cls, confirmTap, DAY, dayText, esc, euro, hooks, labelClass, labelScope, num, openSheet, pct, plural, pref, qty, refreshSheet, save, seg, setPref,
-  signedEuro, signedPct, srow, state, subtabs, toast, today, tr, labelMovementHelp, labelMovementType, locale,
+  signedEuro, signedPct, srow, state, subtabs, toast, today, tr, labelMovementHelp, labelMovementType, locale, maskText,
 } from '/mobile-core.js';
 
 const GROUPS = {
@@ -48,8 +48,9 @@ function periodFrom(period) {
   const now = today();
   const d = new Date(`${now}T00:00:00Z`);
   if (period === 'ytd') return `${now.slice(0, 4)}-01-01`;
-  const days = { '1d': 1, '7d': 7 }[period];
-  if (days) return isoDay(new Date(d.getTime() - days * DAY));
+  // 1 jour : la dernière séance, pas la veille du calendrier (0 € dès minuit et le week-end).
+  if (period === '1d') return sessionStart(state.data.positions, now);
+  if (period === '7d') return isoDay(new Date(d.getTime() - 7 * DAY));
   const months = { '1m': 1, '3m': 3, '6m': 6, '1y': 12, '3y': 36, '5y': 60 }[period];
   if (!months) return null;
   d.setUTCMonth(d.getUTCMonth() - months);
@@ -129,6 +130,11 @@ export function render() {
   if (local.sub === 'perf') drawPerfChart();
 }
 
+/** Détail « Aujourd'hui » reçu : la période 1J des cryptos en dépend. */
+export function dayLoaded() {
+  if (local.sub === 'positions' && local.period === '1d') render();
+}
+
 function positionsHtml() {
   const ps = state.data.positions;
   const open = ps.filter((p) => !isClosedLine(p));
@@ -166,7 +172,8 @@ function positionsHtml() {
   const cache = new Map();
   const perfOf = (keys) => {
     if (!prices || !keys.length) return null;
-    const r = performance({ keys, positions: ps, movements: pm, prices, cache, from });
+    const args = { keys, positions: ps, movements: pm, prices, cache };
+    const r = local.period === '1d' ? sessionPerformance({ ...args, day: state.today }) : performance({ ...args, from });
     return r && !r.twrMissing && r.twr !== null && !r.warnings.length ? r : null;
   };
   const linePerf = new Map();
@@ -175,33 +182,31 @@ function positionsHtml() {
   const periodSum = (rows) => {
     const keys = [...new Set(rows.map(([p]) => positionKey(p)))].filter((k) => linePerf.get(k));
     const r = perfOf(keys);
-    const moved = pm && pm.some((m) => m.label && m.date > from && keys.includes(positionKey(m)));
-    const twrs = rows.map(([p]) => linePerf.get(positionKey(p))?.twr);
-    const same = r && !moved && twrs.every((x) => x !== null && x !== undefined && Math.abs(x - twrs[0]) < 0.05);
-    return { value: rows.reduce((s2, [p]) => s2 + positionValue(p), 0), gain: r ? r.gain : null, pctv: r ? r.twr : null, same };
+    return { value: rows.reduce((s2, [p]) => s2 + positionValue(p), 0), gain: r ? r.gain : null, pctv: r ? r.twr : null };
   };
   const summed = (rows) => (from ? periodSum(rows) : sum(rows));
   const sorted = [...map.values()].map((g) => ({ ...g, ...summed(g.rows) })).sort((x, y) => (x.key === '') - (y.key === '') || y.value - x.value);
   const byClass = local.group === 'pocket';
   const groups = byClass ? sortPocketsByClass(sorted) : sorted;
   const classValue = (c) => groups.filter((g) => g.key !== '' && g.cls === c).reduce((s2, g) => s2 + g.value, 0);
-  const all = summed(ps.map((p, i) => [p, i]));
+  // Lignes vendues exclues, comme les blocs : le total du haut est la somme affichée dessous.
+  const all = summed(open.map((p) => [p]));
   const periodLabel = PF_PERIODS.find(([k]) => k === local.period)?.[1] || '';
   const mism = quantityMismatches();
   const gainChip = (g, c) => (g === null ? '' : `<span class="${cls(g)}">${signedEuro(g)}${c ? ` · ${signedPct((g / c) * 100)}` : ''}</span>`);
   const pctChip = (g, v) => (g === null || g === undefined ? '' : `<span class="${cls(g)}">${signedEuro(g)} · ${signedPct(v)}</span>`);
   const groupChip = (g) => (from ? pctChip(g.gain, g.pctv) : gainChip(g.gain, g.cost));
   const share = (p) => (t.total ? pct((positionValue(p) / t.total) * 100) : '');
-  const lineChip = (p, g) => {
+  const lineChip = (p) => {
     if (from) {
-      const r = g.same ? null : linePerf.get(positionKey(p));
+      const r = linePerf.get(positionKey(p));
       return r ? pctChip(r.gain, r.twr) : share(p);
     }
     const gn = gainOf(p, b);
     return gn?.gain !== null && gn?.gain !== undefined ? gainChip(gn.gain, gn.cost) : share(p);
   };
   const heroChip = from
-    ? all.gain !== null ? `<span class="chip ${all.gain >= 0 ? 'pos' : 'neg'}">${signedEuro(all.gain)} ${esc(tr('over', 'sur'))} ${esc(periodLabel.toLowerCase())} (${signedPct(all.pctv)})</span>` : `<span class="chip">${prices ? esc(tr('Performance unavailable for period', 'Perf indisponible sur la période')) : esc(tr('Loading quotes…', 'Chargement des cours…'))}</span>`
+    ? all.gain !== null ? `<span class="chip ${all.gain >= 0 ? 'pos' : 'neg'}">${signedEuro(all.gain)} ${esc(local.period === 'ytd' ? periodLabel.toLowerCase() : `${tr('over', 'sur')} ${periodLabel.toLowerCase()}`)} (${signedPct(all.pctv)})</span>` : `<span class="chip">${prices ? esc(tr('Performance unavailable for period', 'Perf indisponible sur la période')) : esc(tr('Loading quotes…', 'Chargement des cours…'))}</span>`
     : all.gain !== null ? `<span class="chip ${all.gain >= 0 ? 'pos' : 'neg'}">${signedEuro(all.gain)} ${esc(tr('unrealized', 'latents'))}${all.cost ? ` (${signedPct((all.gain / all.cost) * 100)})` : ''}</span>` : '';
   const options = Object.entries(GROUPS).filter(([k]) => k !== 'goal' || (state.data.goals || []).length).map(([k, v]) => [k, v.label]);
   const accs = state.data.accounts || [];
@@ -236,12 +241,12 @@ function positionsHtml() {
           const sub = local.group === 'envelope' ? [labelClass(p.assetClass), p.pocket].filter(Boolean).join(' · ') : p.envelope || '';
           return `<button type="button" class="prow ${!isLongTerm(p) ? 'savings' : ''}" data-pf-pos="${i}">
             ${logoHtml(lineLogo(p, accs), p.label)}<span class="pn" data-scope="${esc(labelScope(normalizeScope(p)))}">${esc(p.label || tr('Untitled', 'Sans nom'))}<small>${p.pending ? `<b class="pending-tag">${esc(tr('pending settlement', 'en attente de règlement'))}</b> · ` : ''}${esc(sub)}</small></span>
-            <span class="pv">${bankDot(state.data.bankSynced?.[positionKey(p)])}${euro(positionValue(p))}<small>${lineChip(p, g)}</small></span>
+            <span class="pv">${bankDot(state.data.bankSynced?.[positionKey(p)])}${euro(positionValue(p))}<small>${lineChip(p)}</small></span>
           </button>`;
         }).join('')}</div>` : ''}
       </div>`;
     }).join('') || `<div class="card empty">${esc(tr('No positions yet.', 'Aucune position.'))}</div>`}
-    <p class="note">${esc(tr('Net worth is recorded automatically each trading day at market close. Quantities and cost basis derive from movements.', 'Le patrimoine est enregistré tout seul chaque jour de bourse à la clôture. Les quantités et le PRU découlent des mouvements.'))}</p>`;
+    <p class="note">${esc(tr('Net worth is recorded automatically each trading day at market close. Quantities and cost basis derive from movements. Gains cover the holdings shown; sold ones are in Perf.', 'Le patrimoine est enregistré tout seul chaque jour de bourse à la clôture. Les quantités et le PRU découlent des mouvements. Les gains portent sur les lignes affichées ; les lignes vendues sont dans Perf.'))}</p>`;
 }
 
 /** Jauge de remplissage du plafond de versements (PEA, PEA-PME) sous l'en-tête de l'enveloppe. */
@@ -491,7 +496,7 @@ function movementSheet() {
       : num(m.price) !== null ? srow(tr('Unit price', 'Prix unitaire'), euro(m.price, 2)) : ''}
     ${gross !== null ? srow(m.type === 'reprise' ? tr('Value on that day', 'Valeur ce jour-là') : tr('Amount', 'Montant'), euro(gross, 2)) : ''}
     ${m.fees ? srow(tr('Fees', 'Frais'), euro(m.fees, 2)) : ''}
-    ${m.note ? `<p class="note">${esc(m.note)}</p>` : ''}
+    ${m.note ? `<p class="note">${esc(maskText(m.note))}</p>` : ''}
     ${m.type === 'reprise' ? `<p class="note">${tr('Opening position: the average cost drives the unrealized gain and the tax (brokerage, crypto, REIT/SCPI). Performance starts from the value on the opening day.', 'Position de départ : le PRU sert à la plus-value latente et à l’impôt (compte-titres, crypto, SCPI). La performance part de la valeur du jour de départ.')}</p>` : ''}
     <button type="button" class="btn block ghost" data-pf-mvdel>${tr('Delete this movement', 'Supprimer ce mouvement')}</button>`;
 }

@@ -52,7 +52,7 @@ export function initAlerts(ctx) {
     $('#site-alerts').innerHTML = items
       .map(
         (a) => `<div class="note-alert ${a.level === 'warn' ? 'warn' : 'red'}" role="button" tabindex="0" data-alert-open="${a.id}"><span class="ico" aria-hidden="true">!</span>
-          <span class="txt"><b>${esc(a.title)}</b><small>${esc(ctx.mask(a.text || ''))}</small></span>
+          <span class="txt"><b>${esc(ctx.mask(a.title))}</b><small>${esc(ctx.mask(a.text || ''))}</small></span>
           <button type="button" class="icon-btn" data-alert-seen="${a.id}" aria-label="${esc(tr('Mark as seen', 'Marquer comme vue'))}" title="${esc(tr('Mark as seen', 'Marquer comme vue'))}">✕</button></div>`,
       )
       .join('') + (more > 0 ? `<button type="button" class="more-btn" data-alert-open="all">+ ${more} ${more > 1 ? tr('more alerts', 'autres alertes') : tr('more alert', 'autre alerte')}</button>` : '');
@@ -71,7 +71,7 @@ export function initAlerts(ctx) {
       .map((a) => {
         const st = a.kind === 'event' ? '' : a.closedAt ? `${tr('ended', 'terminée le')} ${dateTime(a.closedAt)}` : tr('ongoing', 'en cours');
         return `<li class="${a.level} ${a.closedAt && a.kind !== 'event' ? 'closed' : ''} ${a.seenAt ? '' : 'unseen'}">
-          <div class="alert-line"><strong>${esc(a.title)}</strong><span class="muted small">${dateTime(a.openedAt)}${st ? ` · ${st}` : ''}${a.notifiedAt ? ` · ${tr('notified', 'notifiée')}` : ''}</span></div>
+          <div class="alert-line"><strong>${esc(ctx.mask(a.title))}</strong><span class="muted small">${dateTime(a.openedAt)}${st ? ` · ${st}` : ''}${a.notifiedAt ? ` · ${tr('notified', 'notifiée')}` : ''}</span></div>
           <div class="small">${esc(ctx.mask(a.text || ''))}</div></li>`;
       })
       .join('')}</ul>`;
