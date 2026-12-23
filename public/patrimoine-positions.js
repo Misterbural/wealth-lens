@@ -24,7 +24,7 @@ const POSITION_COLS = [
   ['price', () => tr('Price', 'Prix'), 'fit'],
   ['value', () => tr('Value (€)', 'Valeur (€)'), 124],
   ['pct', () => '%', 60],
-  ['gain', () => (posView.period === 'all' ? tr('Unrealized P&L', '+/− latente') : `${tr('Perf', 'Perf')} (${posView.period.toUpperCase()})`), 144],
+  ['gain', () => (posView.period === 'all' ? tr('Unrealized P&L', '+/− latente') : `Perf (${t(`period${posView.period[0].toUpperCase()}${posView.period.slice(1)}`)})`), 144],
   ['pru', () => tr('Avg cost (€)', 'PRU (€)'), 104, true],
   ['indexKey', () => tr('Index (look-through)', 'Indice (look-through)'), 'fit', true],
   ['leverage', () => tr('Leverage', 'Levier'), 70, true],

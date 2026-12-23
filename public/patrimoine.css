@@ -880,7 +880,11 @@ p .link-btn { padding: 0; font-size: inherit; }
 @media (max-width: 760px) { .budget-kgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .budget-kgrid .k .l .flow-dot { margin-right: 6px; }
 #tab-budget > .budget-kgrid:first-child { margin-top: 18px; }
-.budget-grid { margin-bottom: 14px; }
+.budget-grid { margin-bottom: 14px; align-items: start; }
+/* Enveloppes et échéances empilées à côté des flux : pas de carte vide étirée. */
+.budget-grid > * { margin-top: 0; }
+.b-side { display: grid; gap: 14px; min-width: 0; }
+.b-side > .card { margin: 0; min-width: 0; }
 .b-notice { padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent); margin-bottom: 12px; font-size: 0.9rem; }
 .b-new-form { padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); margin-bottom: 14px; }
 .b-filters { align-items: center; margin-bottom: 12px; }

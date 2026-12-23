@@ -559,14 +559,16 @@ export function initBudget(ctx) {
           <div class="card-head"><h2>${esc(tr('Cashflow', 'Flux'))}</h2><button type="button" class="link-btn" data-b-sub="budget-flux">Sankey ›</button></div>
           ${fluxDonut}
         </section>
-        <div class="card">
-          <div class="card-head"><h2>${esc(st.mode === 'year' ? tr('Envelopes', 'Enveloppes') : tr('Monthly envelopes', 'Enveloppes du mois'))}</h2><button type="button" class="link-btn" data-b-sub="budget-envelopes">${esc(tr('Manage ›', 'Gérer ›'))}</button></div>
-          <div class="b-env-list">${envCards}</div>
+        <div class="b-side">
+          <div class="card">
+            <div class="card-head"><h2>${esc(st.mode === 'year' ? tr('Envelopes', 'Enveloppes') : tr('Monthly envelopes', 'Enveloppes du mois'))}</h2><button type="button" class="link-btn" data-b-sub="budget-envelopes">${esc(tr('Manage ›', 'Gérer ›'))}</button></div>
+            <div class="b-env-list">${envCards}</div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>${esc(tr('Upcoming bills (30d)', 'Prochaines échéances (30 j)'))}</h2><button type="button" class="link-btn" data-b-sub="budget-abos">${esc(tr('Subscriptions', 'Abonnements'))} (${esc(ctx.euro(ov.recurring.monthlyExpense, 0))}/${esc(tr('mo', 'mois'))}) ›</button></div>
+            <div class="b-rec-list">${upcoming}</div>
+          </div>
         </div>
-      </div>
-      <div class="card">
-        <div class="card-head"><h2>${esc(tr('Upcoming bills (30d)', 'Prochaines échéances (30 j)'))}</h2><button type="button" class="link-btn" data-b-sub="budget-abos">${esc(tr('Subscriptions', 'Abonnements'))} (${esc(ctx.euro(ov.recurring.monthlyExpense, 0))}/${esc(tr('mo', 'mois'))}) ›</button></div>
-        <div class="b-rec-list">${upcoming}</div>
       </div>
       ${act}`;
   }

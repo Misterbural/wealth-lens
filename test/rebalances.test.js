@@ -790,7 +790,7 @@ test('alertes de rebalancement fausses ou sous le seuil : retirées une fois, le
     add.run('index:rebalance:msci_world:2026-09-15', 'avant les relevés');
     add.run('index:rebalance:sans_releve:2026-10-20', 'inconnue');
     add.run('day:2026-10-20', 'autre');
-    store.db.prepare("DELETE FROM meta WHERE key = 'rebalances:cleanup:alerts-v1'").run();
+    store.db.prepare("DELETE FROM meta WHERE key = 'rebalances:cleanup:alerts-v2'").run();
     const again = openRebalances(store, { fetchRawFn });
     assert.deepEqual(store.db.prepare('SELECT title FROM alerts ORDER BY id').all().map((r) => r.title), ['vraie', 'avant les relevés', 'inconnue', 'autre']);
     // Vérification sans changement : la page montre sa date, pas celle du dernier relevé enregistré.
@@ -832,4 +832,22 @@ test('revue du Nasdaq : une société sortie dont l’ETF garde quelques titres 
   // Le reliquat vendu plus tard ne refait pas de sortie.
   const later = quickDiff(after, { ...after, date: '2026-12-29', source_kind: 'etf', constituents: after.constituents.slice(0, 5) });
   assert.equal(later.exits, 0);
+});
+
+test('revue : une société dont seul le libellé change n’est ni entrée ni sortie', async () => {
+  const row = (name, weight, sector = 'Industrials') => [name, weight, 'France', sector];
+  // Relevé de départ sans ISIN (EURO STOXX 50 du 2 décembre 2026) : seuls les noms rapprochent les lignes.
+  const keep = [row('ASML HOLDING NV', 50), row('SAP', 30), row('SIEMENS', 15)];
+  const before = { index: 'euro_stoxx_50', label: 'EURO STOXX 50', date: '2026-12-02', source_label: 'ETF', constituents: [...keep, row('LVMH', 2.2), row('LAIR LIQUIDE SOCIETE ANONYME POUR', 0.67), row('BMW', 0.44)] };
+  const after = { ...before, date: '2026-12-23', constituents: [...keep, row('LVMH MOET HENNESSY LOUIS VUI', 2.0), row('AIR LIQUIDE SA', 0.6), row('BAYERISCHE MOTOREN WERKE AG', 0.46)] };
+  const diff = quickDiff(before, after);
+  assert.deepEqual([diff.entries, diff.exits, diff.countBefore, diff.countAfter], [0, 0, 6, 6]);
+  assert.equal(isSignificant(diff, 'entries'), false);
+  // Sans alias : nom d'usage devenu raison sociale (premier mot, initiales).
+  const renamed = (from, to, weight = 2.0) => quickDiff({ ...before, constituents: [...keep, row(from, 2.2)] }, { ...after, constituents: [...keep, row(to, weight)] });
+  assert.deepEqual([renamed('ZETA', 'ZETA MARITIME ENERGY').entries, renamed('KXW', 'KORVAL XENON WERKE').entries], [0, 0]);
+  // Une vraie entrée le jour d'une revue reste signalée, même à poids voisin d'une sortie.
+  const real = renamed('KERING', 'ARGENX');
+  assert.deepEqual([real.entries, real.exits], [1, 1]);
+  assert.equal(isSignificant(real, 'entries'), true);
 });
