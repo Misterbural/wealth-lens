@@ -607,6 +607,12 @@ test('site : Budget (6 sous-onglets, Sankey, Word Picker) et Réglages Profil/MC
       assert.doesNotMatch(txt, /undefined|NaN|\[object/, `desktop ${sub} cassé`);
       if (sub === 'budget-overview') {
         assert.ok(await page.locator('#b-flow-donut').isVisible(), 'Donut Flux visible sur Vue d’ensemble desktop');
+        // Enveloppes : la carte s'arrête à son contenu, elle ne s'étire plus à la hauteur des flux.
+        const blank = await page.evaluate(() => {
+          const card = document.querySelector('.b-side > .card');
+          return card.getBoundingClientRect().bottom - card.lastElementChild.getBoundingClientRect().bottom;
+        });
+        assert.ok(blank < 40, `carte des enveloppes : ${blank} px vides en bas`);
         await page.click('[data-b-flow-tab="income"]');
         await settle(page);
         assert.ok(await page.locator('#b-flow-donut').isVisible(), 'Donut Entrées visible sur desktop');
