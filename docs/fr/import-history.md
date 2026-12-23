@@ -19,6 +19,8 @@ Wealth Lens stocke l’historique patrimonial dans **deux tables SQLite** par pr
    - Clôturé automatiquement à la fin de chaque mois à partir du dernier point daté du mois.
    - Alimente le tableau **Relevés mensuels**, la variation depuis le mois dernier et la courbe attendue / projection (`buildCurve()`).
 
+- Un point enregistré à la clôture avec un cours en retard (fonds publiés un ou plusieurs jours après) est corrigé quand ce cours arrive, pendant 31 jours, avec le relevé mensuel tiré de ce point. Un point saisi ou importé n’est jamais modifié.
+
 ### Comment [`realSeries(history, points)`](../../src/patrimoine-model.js) fusionne les deux
 
 - Chaque relevé mensuel de `history` est ancré au **dernier jour calendaire du mois** (ex. `2025-03` → `2025-03-31`).

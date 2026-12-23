@@ -9,7 +9,8 @@
 //   (WEALTH_LENS_CRYPTO_REFRESH_MINUTES) ;
 // - juste après la mise à jour de clôture : point daté de la valeur du
 //   patrimoine chaque jour de bourse (du lundi au vendredi par défaut) et le
-//   dernier jour du mois, avec le relevé mensuel ce jour-là.
+//   dernier jour du mois, avec le relevé mensuel ce jour-là. Quand un fonds publie son cours avec
+//   retard, les points déjà enregistrés sont corrigés de la différence (31 jours au plus) ;
 // - le dernier jour du mois : frais de gestion des assurances-vie qui ont un taux
 //   (mouvement « frais » par ligne, quantité de la position diminuée d'autant).
 // Aucune action n'est demandée : le planificateur tourne dans le serveur.
@@ -251,6 +252,7 @@ export async function refreshPrices(store, id, { fetchQuotes = defaultFetchQuote
     if (only !== 'crypto') store.setPricesAt(id, at.toISOString());
     // Cours du jour gardés pour le calcul de la performance (TWR) des lignes.
     store.recordPrices(id, now.toISOString().slice(0, 10));
+    store.correctLatePoints?.(id, parisNow(now).date);
     if (day.length && store.setDayQuotes) store.setDayQuotes(id, day, at.toISOString());
   }
   return { updated, failed, skipped: false, data: store.read(id) };
@@ -338,6 +340,7 @@ export async function backfillPrices(store, id, { fetchHistory = defaultFetchHis
       }
     }
   }
+  if (added) store.correctLatePoints?.(id, parisNow(now).date);
   return { added, failed, skipped: false };
 }
 

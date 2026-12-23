@@ -14,6 +14,7 @@ import { contributionTool } from '../src/patrimoine-mcp-calc.js';
 import { adviceFor, contributionBySupport, nextContribution, RENTE_DEFAULTS, renteVerdict, simulateRente } from '../src/patrimoine-model.js';
 import { monthlyReport } from '../src/patrimoine-report.js';
 import { DEFAULT_SETTINGS, openStore } from '../src/patrimoine-store.js';
+import { backfillPrices, refreshPrices, runSchedule } from '../src/patrimoine-sync.js';
 import { closePayload, dayMoves } from '../src/patrimoine-today.js';
 
 const near = (a, b, tol = 0.01) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b} (±${tol})`);
@@ -218,6 +219,52 @@ test('périodes de la page Positions : mêmes dates sur ordinateur, mobile et pa
   assert.equal(gainStart('1y', '2028-02-29'), '2027-02-28');
   assert.equal(gainStart('ytd', '2026-12-23'), '2026-01-01');
   assert.equal(gainStart('all'), null);
+});
+
+test('courbe quotidienne : un point enregistré avec un cours en retard est corrigé quand ce cours arrive', async () => {
+  const store = await openStore(':memory:', { people: [{ id: 'moi', name: 'Moi' }] });
+  const fund = { envelope: 'PEE', label: 'Fonds', isin: 'QS0000000001', assetClass: 'Actions', scope: 'invest', quantity: 100, price: 40, quoteSymbol: '0PFONDS.F', priceDate: '2026-11-26' };
+  const etf = { envelope: 'PEA', label: 'ETF', isin: 'FR0000000001', assetClass: 'Actions', scope: 'invest', quantity: 10, price: 100, quoteSymbol: 'ETF.PA', priceDate: '2026-11-27' };
+  const cash = { envelope: 'Banque', label: 'Livret', assetClass: 'Liquidités', scope: 'securite', value: 500 };
+  store.write('moi', 'positions', [fund, etf, cash]);
+  store.write('moi', 'movements', [fund, etf].map((p) => ({ date: '2026-11-02', type: 'achat', envelope: p.envelope, label: p.label, isin: p.isin, quantity: p.quantity, price: p.price })));
+  const quotes = (fundPrice, fundDate, etfPrice, etfDate) => async (list) => list.map((p, index) => (p.label === 'Fonds' ? { index, price: fundPrice, date: fundDate } : { index, price: etfPrice, date: etfDate }));
+  const points = () => store.read('moi').points.map((p) => [p.date, p.total, p.invested]);
+  const month = () => store.read('moi').history.map((h) => [h.month, h.total, h.invested]);
+  // Vendredi 27 et lundi 30 novembre à la clôture : le fonds en est resté au 26.
+  await runSchedule(store, { now: new Date('2026-11-27T17:00:00Z'), fetchQuotes: quotes(40, '2026-11-26', 100, '2026-11-27') });
+  await runSchedule(store, { now: new Date('2026-11-30T17:00:00Z'), fetchQuotes: quotes(40, '2026-11-26', 101, '2026-11-30') });
+  assert.deepEqual(points(), [['2026-11-27', 5500, 5000], ['2026-11-30', 5510, 5010]]);
+  assert.deepEqual(month(), [['2026-11', 5510, 5010]]);
+  // Le cours du 30 arrive le lendemain, alors que l'ETF et la quantité du fonds ont changé.
+  store.write('moi', 'positions', store.read('moi').positions.map((p) => (p.label === 'Fonds' ? { ...p, quantity: 200 } : p)));
+  await refreshPrices(store, 'moi', { now: new Date('2026-12-01T10:00:00Z'), fetchQuotes: quotes(42, '2026-11-30', 150, '2026-12-01') });
+  assert.deepEqual(points(), [['2026-11-27', 5500, 5000], ['2026-11-30', 5710, 5210]]);
+  assert.deepEqual(month(), [['2026-11', 5710, 5210]]); // le relevé du mois suit
+  // L'historique apporte ensuite le cours du 27, une seule correction même si on le relit.
+  const fetchHistory = async (symbol) => (symbol === '0PFONDS.F' ? [{ date: '2026-11-26', price: 40 }, { date: '2026-11-27', price: 41 }, { date: '2026-11-30', price: 42 }] : []);
+  for (let i = 0; i < 2; i++) await backfillPrices(store, 'moi', { fetchHistory, force: true, now: new Date('2026-12-01T17:00:00Z') });
+  assert.deepEqual(points(), [['2026-11-27', 5600, 5100], ['2026-11-30', 5710, 5210]]);
+  store.close();
+});
+
+test('courbe quotidienne : point saisi ou modifié, écart énorme et cours trop tardif ne corrigent rien', async () => {
+  const store = await openStore(':memory:', { people: [{ id: 'moi', name: 'Moi' }] });
+  store.write('moi', 'positions', [{ envelope: 'PEE', label: 'Fonds', isin: 'QS0000000001', assetClass: 'Actions', scope: 'invest', quantity: 100, price: 40, quoteSymbol: '0PFONDS.F', priceDate: '2026-11-26' }]);
+  const key = positionKey(store.read('moi').positions[0]);
+  const total = (date) => store.read('moi').points.find((p) => p.date === date).total;
+  store.recordPoint('moi', '2026-11-27', 'manuel');
+  store.recordPoint('moi', '2026-11-30', 'auto');
+  store.recordPoint('moi', '2026-12-01', 'auto');
+  store.recordPoint('moi', '2026-12-02', 'auto');
+  store.write('moi', 'points', store.read('moi').points.map((p) => (p.date === '2026-11-30' ? { ...p, total: 4100 } : p)));
+  store.addPrices('moi', [{ key, date: '2026-11-27', price: 41 }, { key, date: '2026-11-30', price: 42 }, { key, date: '2026-12-02', price: 20 }]);
+  assert.deepEqual(store.correctLatePoints('moi', '2026-12-03'), ['2026-12-01']);
+  assert.deepEqual(['2026-11-27', '2026-11-30', '2026-12-01', '2026-12-02'].map(total), [4000, 4100, 4200, 4000]);
+  store.addPrices('moi', [{ key, date: '2026-12-01', price: 43 }]);
+  assert.deepEqual(store.correctLatePoints('moi', '2027-02-01'), []); // plus de 31 jours après
+  assert.equal(total('2026-12-01'), 4200);
+  store.close();
 });
 
 // ------------------------------------------------------------------ budget
