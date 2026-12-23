@@ -40,7 +40,7 @@ test('merchantLogo reconnaît les enseignes des opérations', () => {
   assert.equal(img('Unibet'), 'marques/unibet');
   assert.equal(img('FDJ'), 'marques/fdj');
   assert.equal(img('Betclic'), 'marques/betclic');
-  assert.equal(img('Salaire Winamax'), 'marques/winamax');
+  assert.equal(img('Gain Winamax'), 'marques/winamax');
   assert.equal(img('Polymarket (dépôt via Swapped)'), 'marques/polymarket');
   assert.equal(img('Remboursement Amazon'), 'marques/amazon');
   assert.equal(img('McDonald’s'), 'marques/mcdonalds');

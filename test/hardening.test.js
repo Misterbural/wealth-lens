@@ -235,3 +235,75 @@ test('Adresses sortantes : hôtes publics uniquement, y compris après résoluti
   assert.ok(!calls.some((u) => u.includes('inside')), 'l’adresse interne n’est jamais appelée');
   await assert.rejects(get('/loop'), /redirections/);
 });
+
+test('Session fermée : l’appareil ne reçoit plus de notifications, l’appareil en cours les garde', async () => {
+  const { server, post, close } = await start({ authConfig: dbAuth, pushSend: async () => {} });
+  try {
+    await post('/api/patrimoine/people', { op: 'create', name: 'Alex' });
+    const person = (await server.patrimoineStore()).defaultPerson();
+    let mine = cookies(await post('/api/auth/password', { newPassword: 'first-password' }));
+    const login = async (password) => cookies(await post('/api/auth/login', { password }));
+    const endpoint = (n) => `https://push.example/${n}`;
+    const subscribe = async (n, Cookie) => assert.equal((await post('/api/push/subscribe', { subscription: { endpoint: endpoint(n), keys: { p256dh: 'p', auth: 'a' } }, people: [person] }, { Cookie })).status, 200);
+    const db = (await server.patrimoineStore()).db;
+    const devices = () => db.prepare('SELECT endpoint FROM push_subscriptions ORDER BY endpoint').all().map((r) => r.endpoint.split('/').at(-1));
+
+    const phone = await login('first-password');
+    await subscribe('moi', mine);
+    await subscribe('telephone', phone);
+    await post('/api/auth/sessions/revoke', { others: true }, { Cookie: mine });
+    assert.deepEqual(devices(), ['moi']);
+
+    await subscribe('telephone', await login('first-password'));
+    const changed = await post('/api/auth/password', { currentPassword: 'first-password', newPassword: 'second-password', revokeAccess: false }, { Cookie: mine });
+    mine = cookies(changed);
+    assert.deepEqual(devices(), ['moi']);
+
+    const again = await login('second-password');
+    await subscribe('telephone', again);
+    await post('/api/auth/logout', {}, { Cookie: again });
+    assert.deepEqual(devices(), ['moi']);
+    await post('/api/auth/sessions/revoke', { all: true }, { Cookie: mine });
+    assert.deepEqual(devices(), []);
+  } finally {
+    await close();
+  }
+});
+
+test('Avant connexion : envois volumineux refusés, sans toucher aux envois une fois connecté', async () => {
+  const { base, post, close } = await start({ authConfig: envAuth });
+  try {
+    const big = 'x'.repeat(40 * 1024);
+    assert.equal((await post('/api/auth/login', { password: big })).status, 413);
+    assert.equal((await post('/api/auth/login/totp', { code: big })).status, 413);
+    assert.equal((await post('/oauth/register', { redirect_uris: [`https://claude.ai/${big}`] })).status, 413);
+    // Même limite quand la taille n'est pas annoncée.
+    const stream = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(JSON.stringify({ password: big }))); c.close(); } });
+    const chunked = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: stream, duplex: 'half' }).then((r) => r.status, () => 'coupé');
+    assert.ok([413, 'coupé'].includes(chunked), String(chunked));
+    const Cookie = cookies(await post('/api/auth/login', { password: PASSWORD }));
+    assert.equal((await post('/api/compute', { portfolio: {}, note: big }, { Cookie })).status !== 413, true);
+  } finally {
+    await close();
+  }
+});
+
+test('/mcp sans mot de passe : un en-tête Bearer mal formé ne lève pas le contrôle d’origine', async () => {
+  const { port, close } = await start({ authConfig: { ...dbAuth } });
+  // node:http : fetch interdirait de choisir l'en-tête Origin.
+  const http = await import('node:http');
+  const call = (headers) => new Promise((resolve, reject) => {
+    const req = http.request({ port, host: '127.0.0.1', path: '/mcp', method: 'POST', headers: { 'Content-Type': 'application/json', ...headers } }, (res) => { res.resume(); resolve(res.statusCode); });
+    req.on('error', reject);
+    req.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }));
+  });
+  try {
+    const Origin = 'https://evil.example';
+    assert.equal(await call({ Origin }), 403);
+    assert.equal(await call({ Origin, Authorization: 'Bearer x y' }), 403);
+    assert.equal(await call({ Origin, Authorization: 'Bearer x' }), 401);
+    assert.equal(await call({}), 200);
+  } finally {
+    await close();
+  }
+});

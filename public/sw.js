@@ -65,7 +65,11 @@ let refreshForce = false;
 async function runRefreshShell(force = false) {
   const cache = await caches.open(SHELL);
   const probe = await fetch(APP, { redirect: 'manual', cache: 'no-store' });
-  if (probe.type === 'opaqueredirect') return await tell({ type: 'auth' });
+  // Session fermée : les réponses gardées pour le hors ligne ne servent plus.
+  if (probe.type === 'opaqueredirect') {
+    await caches.delete(API);
+    return await tell({ type: 'auth' });
+  }
   if (!probe.ok) return;
   const fresh = [];
   const gone = [];
@@ -156,6 +160,7 @@ async function apiRead(event) {
   try {
     const res = await fetch(event.request);
     if (res.ok && res.type === 'basic') event.waitUntil(cache.put(event.request, res.clone()));
+    if (res.status === 401) event.waitUntil(caches.delete(API));
     return res;
   } catch (e) {
     const hit = await cache.match(event.request);

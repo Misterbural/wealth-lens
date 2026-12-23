@@ -207,8 +207,8 @@ test('predictNextSalaryDate privilégie la série Salaire confirmée, sinon le j
   const pick = (r) => r && { date: r.date, source: r.source, day: r.day };
   assert.deepEqual(pick(predictNextSalaryDate({ salarySeries: series, salaryTxs: [tx('2026-11-26')], today: '2026-12-06' })), { date: '2026-12-27', source: 'recurring', day: 27 });
   // Jour habituel = médiane des jours de versement (28, 28, 28, 26 → 28) ; lundi 28 décembre 2026.
-  const eliott = [tx('2026-08-28', 4424), tx('2026-09-28', 4270), tx('2026-10-28', 3873), tx('2026-11-26', 3080)];
-  const res = predictNextSalaryDate({ salaryTxs: eliott, today: '2026-12-18' });
+  const salaries = [tx('2026-08-28', 2600), tx('2026-09-28', 2500), tx('2026-10-28', 2400), tx('2026-11-26', 2000)];
+  const res = predictNextSalaryDate({ salaryTxs: salaries, today: '2026-12-18' });
   assert.deepEqual(pick(res), { date: '2026-12-28', source: 'transactions', day: 28 });
   assert.deepEqual(res.history, ['2026-08-28', '2026-09-28', '2026-10-28', '2026-11-26']);
   // Un jour de paie qui tombe un dimanche avant Noël est ramené au dernier jour ouvré (jeudi 24).
@@ -229,7 +229,7 @@ test('predictNextSalaryDate privilégie la série Salaire confirmée, sinon le j
 
 test('subscriptionCalendar place les prélèvements, le jour courant et le salaire, et liste les abonnements hors du mois', () => {
   const items = [
-    { id: 1, label: 'Engie', direction: 'expense', cadence: 'monthly', amount: 74, status: 'confirmed', runtimeStatus: 'due_soon', lastDate: '2026-11-25', nextDueDate: '2026-12-25', occurrences: 3 },
+    { id: 1, label: 'Engie', direction: 'expense', cadence: 'monthly', amount: 60, status: 'confirmed', runtimeStatus: 'due_soon', lastDate: '2026-11-25', nextDueDate: '2026-12-25', occurrences: 3 },
     { id: 2, label: 'Zwift', direction: 'expense', cadence: 'monthly', amount: 19.99, status: 'confirmed', runtimeStatus: 'scheduled', lastDate: '2026-12-08', nextDueDate: '2027-01-08', occurrences: 4 },
     { id: 3, label: 'Google One', direction: 'expense', cadence: 'annual', amount: 109.99, status: 'confirmed', runtimeStatus: 'scheduled', lastDate: '2026-11-26', nextDueDate: '2027-11-26', occurrences: 4 },
     { id: 4, label: 'Tenue de compte', direction: 'expense', cadence: 'quarterly', amount: 7.65, status: 'confirmed', runtimeStatus: 'scheduled', lastDate: '2026-10-09', nextDueDate: '2027-01-09', occurrences: 1 },
@@ -247,8 +247,8 @@ test('subscriptionCalendar place les prélèvements, le jour courant et le salai
   assert.deepEqual(at('2026-12-28').items.map((x) => [x.label, x.state]), [['Engie', 'due']]);
   assert.deepEqual(cal.salary, { date: '2026-12-28', state: 'estimated' });
   assert.equal(at('2026-12-28').salary, 'estimated');
-  assert.equal(cal.expenseTotal, 93.99);
-  assert.equal(cal.remainingExpense, 74);
+  assert.equal(cal.expenseTotal, 79.99);
+  assert.equal(cal.remainingExpense, 60);
   // Annuel et trimestriel sans échéance en décembre → liste sous le calendrier ; l'ignoré n'apparaît nulle part.
   assert.deepEqual(cal.offMonth.map((x) => x.id), [4, 3]);
 
@@ -266,7 +266,7 @@ test('subscriptionCalendar place les prélèvements, le jour courant et le salai
 });
 
 test('recurringSummary n’invente pas d’échéance à venir pour une série en retard (late)', () => {
-  // Cas exact observé : Zwift mis en pause depuis fin août (nextDueDate 2026-09-30), au 24 nov. 2026.
+  // Cas type : Zwift mis en pause depuis fin août (nextDueDate 2026-09-30), au 24 nov. 2026.
   // Avant correctif, la boucle avançait 30 sept. → 30 oct. → 30 nov. et projetait 19,99 € dans upcoming et next30Net.
   const res = recurringSummary([
     { id: 1, label: 'Zwift', direction: 'expense', cadence: 'monthly', amount: 19.99, previousAmount: null, priceChangedAt: null, status: 'confirmed', lastDate: '2026-08-31', nextDueDate: '2026-09-30', categoryId: 3 },
@@ -657,7 +657,7 @@ test('groupConfirmedRecurring regroupe chronologiquement (Overdue, Next 7 days, 
   const today = '2026-11-24';
   const items = [
     { id: 1, label: 'OVHcloud', direction: 'expense', amount: 12.99, nextDueDate: '2026-12-02', runtimeStatus: 'scheduled' },
-    { id: 2, label: 'Engie', direction: 'expense', amount: 74, nextDueDate: '2026-11-26', runtimeStatus: 'due_soon' },
+    { id: 2, label: 'Engie', direction: 'expense', amount: 60, nextDueDate: '2026-11-26', runtimeStatus: 'due_soon' },
     { id: 3, label: 'Zwift', direction: 'expense', amount: 19.99, nextDueDate: '2026-09-30', runtimeStatus: 'late' },
     { id: 4, label: 'Orange Fibre', direction: 'expense', amount: 24.99, nextDueDate: '2026-11-29', runtimeStatus: 'due_soon' },
     { id: 5, label: 'YouTube abo', direction: 'expense', amount: 0.99, nextDueDate: '2026-11-29', runtimeStatus: 'due_soon' },
@@ -670,7 +670,7 @@ test('groupConfirmedRecurring regroupe chronologiquement (Overdue, Next 7 days, 
   assert.equal(groups[0].expenseTotal, 19.99);
   assert.deepEqual(groups[0].items.map((x) => x.label), ['Zwift']);
 
-  assert.equal(groups[1].expenseTotal, 99.98);
+  assert.equal(groups[1].expenseTotal, 85.98);
   assert.deepEqual(groups[1].items.map((x) => x.label), ['Engie', 'Orange Fibre', 'YouTube abo']);
 
   assert.equal(groups[2].expenseTotal, 12.99);
@@ -691,13 +691,13 @@ test('groupUpcomingByDate cumule les échéances par date chronologique', () => 
   const days = groupUpcomingByDate([
     { id: 4, label: 'Orange Fibre', date: '2026-11-29', amount: 24.99, direction: 'expense', categoryId: 10 },
     { id: 5, label: 'YouTube', date: '2026-11-29', amount: 0.99, direction: 'expense', categoryId: 11 },
-    { id: 2, label: 'Engie', date: '2026-11-26', amount: 74, direction: 'expense', categoryId: 12 },
+    { id: 2, label: 'Engie', date: '2026-11-26', amount: 60, direction: 'expense', categoryId: 12 },
   ], today);
 
   assert.equal(days.length, 2);
   assert.equal(days[0].date, '2026-11-26');
   assert.equal(days[0].shortDate, '26 Nov');
-  assert.equal(days[0].expenseTotal, 74);
+  assert.equal(days[0].expenseTotal, 60);
   assert.equal(days[0].badge.desktopCountdown, 'in 2d');
 
   assert.equal(days[1].date, '2026-11-29');
@@ -739,31 +739,31 @@ test('buildCashflowGraph sépare épargne (livrets) et investissement, y compris
 test('buildCashflowGraph : épargne et investissement en net (arbitrage CTO → AV, livret versé/retiré)', () => {
   const accounts = [{ accountKey: 'bank:1', name: 'Compte Courant', kind: 'CACC' }];
   const tx = (id, amount, categoryId) => ({ id, accountKey: 'bank:1', amount, categoryId, status: 'BOOK' });
-  // Novembre type : ventes CTO rapatriées (+), versements AV / PEA (−), livrets versés et retirés.
+  // Mois type : ventes CTO rapatriées (+), versements AV / PEA (−), livrets versés et retirés.
   const txs = [
     tx(1, 4000, 1),
     tx(2, -1500, 6),
-    tx(3, 17952.38, 9), // vente CTO rapatriée
-    tx(4, 8719.02, 9), // vente CTO rapatriée
-    tx(5, -10000, 9), // versement AV
-    tx(6, -11500, 9), // versement AV
+    tx(3, 12000.5, 9), // vente CTO rapatriée
+    tx(4, 8000, 9), // vente CTO rapatriée
+    tx(5, -9000, 9), // versement AV
+    tx(6, -6000, 9), // versement AV
     tx(7, -500, 9), // versement PEA
     tx(8, -400, 8), // LDDS
-    tx(9, 650, 8), // retrait LDDS
+    tx(9, 500, 8), // retrait LDDS
     tx(10, -300, 8),
   ];
   const g = buildCashflowGraph({ transactions: txs, categories: CATS, accounts });
-  assert.equal(g.invested, -4671.4); // 22 000 versés − 26 671,40 rapatriés
-  assert.equal(g.disinvested, 4671.4);
-  assert.equal(g.savedCash, 50); // 700 versés − 650 retirés
+  assert.equal(g.invested, -4500.5); // 15 500 versés − 20 000,50 rapatriés
+  assert.equal(g.disinvested, 4500.5);
+  assert.equal(g.savedCash, 200); // 700 versés − 500 retirés
   assert.equal(g.withdrawn, 0);
   assert.equal(g.saved, round(g.savedCash + g.invested));
-  assert.ok(g.sources.some((s) => s.kind === 'disinvestment' && s.value === 4671.4));
+  assert.ok(g.sources.some((s) => s.kind === 'disinvestment' && s.value === 4500.5));
   assert.ok(!g.sinks.some((s) => s.kind === 'investment'));
   const sumIn = round(g.sources.reduce((s, x) => s + x.value, 0));
   const sumOut = round(g.sinks.reduce((s, x) => s + x.value, 0));
   assert.equal(sumIn, sumOut);
-  assert.equal(g.unspent, 7121.4); // 4000 + 4671,40 − 1500 − 50
+  assert.equal(g.unspent, 6800.5); // 4000 + 4500,50 − 1500 − 200
 
   // Un virement interne non appairé reste à part : il ne gonfle ni ne compense l'investissement.
   const g2 = buildCashflowGraph({ transactions: [tx(1, 3000, 1), tx(2, 5000, 7), tx(3, -6000, 9)], categories: CATS, accounts });

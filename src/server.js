@@ -50,6 +50,8 @@ import { openEtfInfo } from './etf-info.js';
 import { openTracking, sourceEtfIsins } from './tracking-difference.js';
 
 const MAX_BODY = 25 * 1024 * 1024;
+// Requests anyone can send before signing in (login, OAuth): a few fields, never a file.
+const MAX_PUBLIC_BODY = 32 * 1024;
 
 const STATIC = {
   '/': ['public/patrimoine.html', 'text/html; charset=utf-8'],
@@ -61,6 +63,7 @@ const STATIC = {
   '/favicon.ico': ['public/favicon.svg', 'image/svg+xml'],
   '/i18n.js': ['src/i18n.js', 'text/javascript; charset=utf-8'],
   '/i18n-client.js': ['public/i18n-client.js', 'text/javascript; charset=utf-8'],
+  '/local-copy.js': ['public/local-copy.js', 'text/javascript; charset=utf-8'],
   '/history-import.js': ['src/history-import.js', 'text/javascript; charset=utf-8'],
   '/target.js': ['src/target.js', 'text/javascript; charset=utf-8'],
   '/company-name.js': ['src/company-name.js', 'text/javascript; charset=utf-8'],
@@ -187,11 +190,17 @@ const OAUTH_CROSS_ORIGIN = new Set([
 ]);
 const FORM_POST_PATHS = new Set(['/oauth/token', '/oauth/revoke', '/oauth/authorize']);
 
+/** Token of an `Authorization: Bearer <token>` header, or null when absent or malformed. */
+function bearerToken(req) {
+  return /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || ''))?.[1] || null;
+}
+
 function rejectForeign(req, url) {
   if (!isAllowedHost(hostnameOf(req.headers.host || ''))) return [403, 'Access restricted to local or configured PUBLIC_HOSTS.'];
   const pathname = url?.pathname || '';
-  const hasBearer = /^Bearer\s+\S+/i.test(String(req.headers.authorization || ''));
-  const allowCrossOrigin = OAUTH_CROSS_ORIGIN.has(pathname) || (pathname === '/mcp' && (hasBearer || req.method === 'OPTIONS'));
+  // Same reading of the header as the token check: a malformed one ("Bearer x y") carries no token,
+  // so it must not lift the Origin check either.
+  const allowCrossOrigin = OAUTH_CROSS_ORIGIN.has(pathname) || (pathname === '/mcp' && (Boolean(bearerToken(req)) || req.method === 'OPTIONS'));
   const origin = req.headers.origin;
   if (!allowCrossOrigin && origin && origin !== 'null' && !isAllowedHost(hostnameOf(origin))) {
     return [403, 'Request rejected: cross-site Origin header.'];
@@ -266,22 +275,24 @@ function sendStatic(req, res, file, type) {
 }
 
 async function readText(req, maxBytes = MAX_BODY) {
+  const tooLarge = () => Object.assign(new Error('Request body too large.'), { status: 413 });
+  if (Number(req.headers['content-length']) > maxBytes) throw tooLarge();
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > maxBytes) throw new Error('Request body too large.');
+    if (size > maxBytes) throw tooLarge();
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function readJson(req) {
-  return JSON.parse((await readText(req)) || '{}');
+async function readJson(req, maxBytes = MAX_BODY) {
+  return JSON.parse((await readText(req, maxBytes)) || '{}');
 }
 
 async function readFormOrJson(req) {
-  const raw = await readText(req, 64 * 1024);
+  const raw = await readText(req, MAX_PUBLIC_BODY);
   const ct = String(req.headers['content-type'] || '');
   if (/^application\/x-www-form-urlencoded\b/i.test(ct)) {
     const params = new URLSearchParams(raw);
@@ -742,13 +753,13 @@ export async function bankReturn(url, getBank, toApp = false, defaultPerson = nu
 }
 const fromApp = (req) => /(?:^|;\s*)patrimoine_retour=app(?:;|$)/.test(String(req.headers.cookie || ''));
 
-async function apiPush(req, url, getPush) {
+async function apiPush(req, url, getPush, session = null) {
   const push = await getPush();
   if (url.pathname === '/api/push' && req.method === 'GET') return { publicKey: push.publicKey, devices: push.devices() };
   if (req.method !== 'POST') return null;
   const body = await readJson(req);
-  if (url.pathname === '/api/push/status') return push.status(body.endpoint);
-  if (url.pathname === '/api/push/subscribe') return push.subscribe(body.subscription, body.people, body.label);
+  if (url.pathname === '/api/push/status') return push.status(body.endpoint, session);
+  if (url.pathname === '/api/push/subscribe') return push.subscribe(body.subscription, body.people, body.label, session);
   if (url.pathname === '/api/push/unsubscribe') return push.unsubscribe(body.endpoint);
   if (url.pathname === '/api/push/test') return push.test(body.endpoint);
   return null;
@@ -790,6 +801,7 @@ const AUTH_PUBLIC_GET = new Set([
   '/theme.js',
   '/i18n.js',
   '/i18n-client.js',
+  '/local-copy.js',
   // Imported by /i18n.js (country labels), so the sign-in page needs it too.
   '/countries.js',
   '/favicon.svg',
@@ -1057,9 +1069,7 @@ export function createAppServer({
         'WWW-Authenticate': `Bearer realm="Wealth Lens MCP"${err ? `, error="${err}"` : ''}, resource_metadata="${origin}/.well-known/oauth-protected-resource"`,
       });
 
-      const authHeader = String(req.headers.authorization || '');
-      const bearerMatch = /^Bearer\s+(\S+)$/i.exec(authHeader);
-      const bearer = bearerMatch ? bearerMatch[1] : null;
+      const bearer = bearerToken(req);
       if (bearer && /^(?:wlm_|pdm_|wlo_|wlr_)/.test(bearer) && url.pathname !== '/mcp') {
         return send(res, 403, { error: 'Access denied: MCP tokens are restricted to /mcp.' });
       }
@@ -1090,7 +1100,7 @@ export function createAppServer({
         return send(res, 200, authorizationServerMetadata(origin), undefined, cors);
       }
       if (req.method === 'POST' && url.pathname === '/oauth/register') {
-        const body = await readJson(req);
+        const body = await readJson(req, MAX_PUBLIC_BODY);
         const reg = (await getOAuth()).registerClient(body, clientIp(req));
         return send(res, 201, reg, undefined, cors);
       }
@@ -1111,7 +1121,7 @@ export function createAppServer({
         return send(res, 200, authStatus());
       }
       if (req.method === 'POST' && url.pathname === '/api/auth/login') {
-        const body = await readJson(req);
+        const body = await readJson(req, MAX_PUBLIC_BODY);
         const r = auth.login(req, { password: body.password, totpCode: body.totpCode ?? body.code ?? null, remember: body.remember !== false });
         if (r.totpRequired) {
           return send(res, 200, { ok: true, totpRequired: true, challengeToken: r.challengeToken });
@@ -1131,7 +1141,7 @@ export function createAppServer({
         );
       }
       if (req.method === 'POST' && url.pathname === '/api/auth/login/totp') {
-        const body = await readJson(req);
+        const body = await readJson(req, MAX_PUBLIC_BODY);
         const r = auth.verifyLoginTotp(req, { challengeToken: body.challengeToken, code: body.code });
         return send(
           res,
@@ -1148,7 +1158,9 @@ export function createAppServer({
         );
       }
       if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
+        const closed = auth.verifyRequest(req)?.id;
         const r = auth.logout(req);
+        if (closed) (await getPush()).closeSession(closed);
         return send(res, 200, { ok: true }, undefined, cookieHeaders(r));
       }
       let authSession = null;
@@ -1194,6 +1206,8 @@ export function createAppServer({
         const r = auth.setPassword(req, { currentPassword: body.currentPassword, newPassword: body.newPassword, disable: Boolean(body.disable) });
         // A changed password also closes the other doors (AI clients, widgets) unless asked otherwise.
         const revoked = Boolean(r.changed && body.revokeAccess !== false);
+        // Every other session is closed: their devices stop receiving notifications too.
+        if (r.changed) (await getPush()).closeSessions({ keep: authSession?.id || null, as: r.session?.id || null });
         if (revoked) {
           (await getMcpStore()).revokeAll();
           (await getOAuth()).revokeAll();
@@ -1233,6 +1247,10 @@ export function createAppServer({
       if (req.method === 'POST' && url.pathname === '/api/auth/sessions/revoke') {
         const body = await readJson(req);
         const r = auth.revokeSession(req, { id: body.id, others: Boolean(body.others), all: Boolean(body.all) });
+        const push = await getPush();
+        if (body.all) push.closeSessions();
+        else if (body.others) push.closeSessions({ keep: authSession?.id || null });
+        else push.closeSession(String(body.id));
         return send(
           res,
           200,
@@ -1432,7 +1450,7 @@ export function createAppServer({
         }
       }
       if (/^\/api\/push(\/|$)/.test(url.pathname)) {
-        const result = await apiPush(req, url, getPush);
+        const result = await apiPush(req, url, getPush, authSession?.id || null);
         if (result) return send(res, 200, result);
       }
       if (/^\/api\/patrimoine(-export|-import|\/|$)/.test(url.pathname)) {
