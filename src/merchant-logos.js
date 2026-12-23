@@ -83,6 +83,7 @@ export const MERCHANT_RULES = [
   [['deliveroo'], { img: 'marques/deliveroo' }],
   [['mcdonald'], { img: 'marques/mcdonalds' }],
   [['amorino'], { img: 'marques/amorino' }],
+  [['areas gare'], { img: 'marques/areas' }], // restauration en gare ; pas Aréas Assurances
   [['sogeres'], { img: 'marques/sogeres' }],
   [['grandoptical', 'grand optical'], { img: 'marques/grandoptical' }],
   [['z event', 'zevent'], { img: 'marques/zevent' }],
