@@ -1116,6 +1116,7 @@ if ('serviceWorker' in navigator) {
     const reg = await navigator.serviceWorker.ready;
     const files = performance.getEntriesByType('resource').map((r) => new URL(r.name)).filter((u) => u.origin === location.origin && !u.pathname.startsWith('/api/')).map((u) => u.pathname);
     reg.active?.postMessage({ type: 'shell', urls: [...new Set(files)] });
+    if (PERSON) await reglages.keepPush();
   }).catch(() => {});
 }
 if (params.has('reauth')) history.replaceState(null, '', `/app${location.hash}`);

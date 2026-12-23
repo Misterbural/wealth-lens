@@ -119,6 +119,36 @@ test('push : abonnement par appareil, envoi aux seuls abonnés du patrimoine, ab
   store.close();
 });
 
+test('push : fermer une session coupe les notifications de son appareil, pas des autres', async () => {
+  const { openPush } = await import('../src/patrimoine-push.js');
+  const store = await openStore(':memory:');
+  // Base d'avant la mise à jour : pas encore de colonne session_id, l'abonnement est gardé.
+  store.db.exec(`CREATE TABLE push_subscriptions (endpoint TEXT PRIMARY KEY, keys TEXT NOT NULL, people TEXT NOT NULL, label TEXT, created_at TEXT NOT NULL, last_ok_at TEXT, last_error TEXT);
+    INSERT INTO push_subscriptions (endpoint, keys, people, created_at) VALUES ('https://push.example/ancien', '{}', '["alice"]', '2026-12-01')`);
+  const push = openPush(store, { send: async () => {} });
+  const url = (n) => `https://push.example/${n}`;
+  const add = (n, session) => push.subscribe({ endpoint: url(n), keys: { p256dh: 'p', auth: 'a' } }, ['alice'], null, session);
+  const on = () => ['ancien', 'a', 'b', 'c'].filter((n) => push.status(url(n)).subscribed);
+  add('a', 's1');
+  add('b', 's2');
+  add('c', 's3');
+  assert.deepEqual(on(), ['ancien', 'a', 'b', 'c']);
+  push.closeSession('s3');
+  assert.deepEqual(on(), ['ancien', 'a', 'b']);
+  // L'appareil s'est reconnecté : son abonnement suit la nouvelle session.
+  push.status(url('b'), 's4');
+  push.closeSession('s2');
+  assert.deepEqual(on(), ['ancien', 'a', 'b']);
+  // Mot de passe changé depuis l'appareil a : sa session s1 devient s5, le reste est coupé.
+  push.closeSessions({ keep: 's1', as: 's5' });
+  assert.deepEqual(on(), ['a']);
+  push.closeSessions({ keep: 's5' });
+  assert.deepEqual(on(), ['a']);
+  push.closeSessions();
+  assert.deepEqual(on(), []);
+  store.close();
+});
+
 test('API : fichiers de la page, push et alertes', async () => {
   const fs = await import('node:fs');
   const os = await import('node:os');

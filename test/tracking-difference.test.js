@@ -430,11 +430,11 @@ test('préchargement nocturne des fiches : une fois par jour à partir de 5 h (P
       getIndex: async (key, { fetchIfMissing }) => { pages.push(`${key}:${fetchIfMissing}`); if (key === 'boom') throw new Error('x'); return {}; },
     }),
     getTracking: async () => ({ report: async (key, { person }) => { seen.push(`${key}:${person}`); if (key === 'boom') throw new Error('x'); return {}; } }),
-    getStore: async () => ({ defaultPerson: () => 'eliott' }),
+    getStore: async () => ({ defaultPerson: () => 'alice' }),
     pauseMs: 0,
   });
   assert.equal(n, 2);
-  assert.deepEqual(seen, ['msci_world:eliott', 'msci_world_x2:eliott', 'boom:eliott']);
+  assert.deepEqual(seen, ['msci_world:alice', 'msci_world_x2:alice', 'boom:alice']);
   // Fiches d'indice (fonds actifs compris) calculées d'avance, sans téléchargement.
   assert.deepEqual(pages, ['msci_world:false', 'msci_world_x2:false', 'independance_europe_small:false', 'boom:false']);
 

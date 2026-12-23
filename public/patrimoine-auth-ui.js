@@ -6,6 +6,7 @@
 
 import { askConfirm } from '/confirm-dialog.js';
 import { labelDevice, locale, t, tr } from '/i18n-client.js';
+import { forgetLocalCopy } from '/local-copy.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -73,9 +74,7 @@ export function initAuthUi(ctx = {}) {
   }
 
   async function signOut() {
-    try {
-      navigator.serviceWorker?.controller?.postMessage({ type: 'logout' });
-    } catch {}
+    forgetLocalCopy();
     try {
       await reqJson('/api/auth/logout', {});
     } catch {}
