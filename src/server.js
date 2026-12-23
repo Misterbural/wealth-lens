@@ -249,7 +249,10 @@ function sendStaticFile(req, res, full, type) {
     hit = { etag, body, csp: type.startsWith('text/html') ? pageCsp({ scripts: inlineScripts(body.toString('utf8')) }) : null };
     staticCache.set(full, hit);
   }
-  const headers = { ETag: etag, 'Cache-Control': 'no-cache', ...(hit.csp && { 'Content-Security-Policy': hit.csp }) };
+  // private : un proxy comme Cloudflare laisse alors l'en-tête tel quel. Sans lui, il remplace
+  // « no-cache » par sa propre durée (4 h par défaut), et le navigateur garde l'ancienne version
+  // de l'appli après une mise à jour du serveur.
+  const headers = { ETag: etag, 'Cache-Control': 'private, no-cache', ...(hit.csp && { 'Content-Security-Policy': hit.csp }) };
   if (String(req.headers['if-none-match'] || '').split(/\s*,\s*/).some((t) => t.replace(/^W\//, '') === etag)) {
     res.writeHead(304, { ...SECURITY_HEADERS, ...headers });
     return res.end();

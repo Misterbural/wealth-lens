@@ -46,7 +46,7 @@ export function render() {
     <div class="alist">${advice.map((a) => item(a.level === 'bad' || a.level === 'alert' ? 'alert-red' : a.level === 'warn' ? 'warn' : a.level === 'ok' ? 'ok' : '', a.title, a.text)).join('') || item('ok', tr('Everything on target', 'Tout est aligné'), tr('No notable drift from target.', 'Aucun écart notable à la cible.'))}</div>
 
     <h2>${esc(tr('My rules & notes', 'Mes règles et conseils'))} <button type="button" class="link" data-note-new>${esc(tr('+ Add', '+ Ajouter'))}</button></h2>
-    <div class="alist">${d.notes.map((n, i) => `<button type="button" class="aitem note-card" data-note-edit="${i}"><b>${esc(n.title || tr('Untitled', 'Sans titre'))}</b>${n.body ? `<p>${esc(n.body)}</p>` : ''}</button>`).join('') || `<div class="card empty">${esc(tr('No notes yet.', 'Aucune règle notée.'))}</div>`}</div>
+    <div class="alist">${d.notes.map((n, i) => `<button type="button" class="aitem note-card" data-note-edit="${i}"><b>${esc(maskText(n.title || tr('Untitled', 'Sans titre')))}</b>${n.body ? `<p>${esc(maskText(n.body))}</p>` : ''}</button>`).join('') || `<div class="card empty">${esc(tr('No notes yet.', 'Aucune règle notée.'))}</div>`}</div>
 
     ${past.length ? `<h2>${esc(tr('Alerts over the last 30 days', 'Alertes des 30 derniers jours'))}</h2><div class="alist">${past
       .map((a) => item(a.seenAt ? '' : 'unseen', a.title, a.text, `${dateTime(a.openedAt)}${a.kind === 'event' ? '' : a.closedAt ? ` · ${tr('closed', 'terminée le')} ${dateTime(a.closedAt)}` : ` · ${tr('active', 'en cours')}`}${a.notifiedAt ? ` · ${tr('notified', 'notifiée')}` : ''}`))
