@@ -101,6 +101,6 @@ test('refreshMarketPrices : bourse seule, pendant la séance, au plus une fois p
   assert.deepEqual(await refreshMarketPrices(store, { now: new Date('2026-12-07T10:05:00Z'), fetchQuotes }), []);
   await refreshMarketPrices(store, { now: new Date('2026-12-07T10:10:00Z'), fetchQuotes });
   assert.equal(asked.length, 2);
-  // Après la clôture (17 h 35 Paris) : rien.
-  assert.deepEqual(await refreshMarketPrices(store, { now: new Date('2026-12-07T16:40:00Z'), fetchQuotes }), []);
+  // Après la clôture (17 h 55 Paris, différé compris) : rien.
+  assert.deepEqual(await refreshMarketPrices(store, { now: new Date('2026-12-07T16:56:00Z'), fetchQuotes }), []);
 });

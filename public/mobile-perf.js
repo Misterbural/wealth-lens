@@ -4,7 +4,7 @@
 // Mêmes calculs que le site (src/patrimoine-ledger.js).
 import {
   ACCOUNT_KINDS, accountList, benchAu, benchDans, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, CRYPTO_BENCHMARK, groupKeys, isBondKey, isCryptoKey, isEquityKey, isScpiKey, ledger, ledgerFor, orderGroups, PERIODS, perfMovements,
-  performance, positionKey, priceIndex, saleTax, saleTaxSummary,
+  performance, positionKey, priceIndex, saleTaxes, saleTaxSummary,
 } from '/patrimoine-ledger.js';
 import { isLongTerm, positionValue, totals } from '/patrimoine-model.js';
 import {
@@ -335,7 +335,7 @@ function detailSheet() {
       ${srow(tr('Gain difference', 'Écart de plus-value'), signedEuro(b.diff), cls(b.diff))}
       ${srow(tr('Index gain', 'Plus-value de l’indice'), signedEuro(b.gain), cls(b.gain))}
       ${srow(tr('Index IRR per year', 'TRI de l’indice par an'), r.irrShort ? ns : perfPct(b.irr), r.irrShort ? 'muted' : cls(b.irr))}
-      ${srow(tr('Index over the period', 'Indice sur la période'), perfPct(b.twr), cls(b.twr))}` : ''}
+      ${srow(tr('Index over the period', 'Indice sur la période'), perfPct(b.twr), cls(b.twr))}${b.asOf ? `<p class="note">${esc(tr(`Index stopped at the date of each line’s last price (${dayText(b.asOf)} for the oldest), to compare the same days.`, `Indice arrêté à la date du dernier cours de chaque ligne (${dayText(b.asOf)} pour la plus ancienne), pour comparer les mêmes jours.`))}</p>` : ''}` : ''}
     ${x.chartable ? `<button type="button" class="btn block primary" data-pe-chart>${local.chart?.id === x.id ? tr('Curve shown', 'Courbe affichée') : tr('Show its curve', 'Afficher sa courbe')}</button>` : `<p class="note">${tr('Curve only for equity funds, crypto, and REITs/SCPI (one family at a time).', 'Courbe réservée aux fonds actions, aux cryptos et aux SCPI (une seule famille à la fois).')}</p>`}
     ${(r.warnings || []).map((w) => `<p class="note">${esc(w)}</p>`).join('')}`;
 }
@@ -343,10 +343,11 @@ function detailSheet() {
 // ------------------------------------------------------------------ fiscalité
 
 export function taxHtml() {
+  loadPrices(); // valeur des enveloppes aux dates de retrait
   const d = state.data;
   const list = accountList({ positions: d.positions, movements: movements(), accounts: d.accounts || [] });
   const allowance = Number(d.settings?.rente?.avAllowance) || 4600;
-  const results = list.map((a) => saleTax({ account: a, positions: d.positions.filter((p) => (p.envelope || 'Sans enveloppe') === a.name), movements: movements(), avAllowance: allowance }));
+  const results = saleTaxes({ accounts: list, positions: d.positions, movements: movements(), prices: local.index || [], avAllowance: allowance });
   const totalValue = totals(d.positions).total;
   const s = saleTaxSummary(results, totalValue);
   const notes = [...new Set(results.flatMap((r) => r.notes.map((n) => `${r.name} : ${n}`)))];

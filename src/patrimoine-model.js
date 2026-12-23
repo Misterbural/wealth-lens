@@ -474,6 +474,17 @@ export function contributionFor(settings, m) {
 }
 
 /**
+ * Montant du prochain versement à répartir : celui saisi dans « Répartir un versement », sinon le
+ * palier d'apport mensuel du mois. Sans les apports annuels (primes) : lissés dans la courbe, ils
+ * ne sont pas versés chaque mois. Même montant partout : conseils, simulateur, bilan, connecteur.
+ */
+export function nextContribution(settings, m = currentMonth()) {
+  const saved = num(settings?.contribution?.amount);
+  if (saved > 0) return saved;
+  return Math.max(0, Math.round((contributionFor(settings, m) - num(settings?.projection?.extraYearly) / 12) * 100) / 100);
+}
+
+/**
  * Courbe attendue mois par mois depuis le point de départ, et projection depuis
  * le dernier relevé réel (mêmes apports, même rendement).
  * history : [{ month, total }] ; renvoie { annualReturn, rows: [{ month, contribution, theoretical, real, projection }] }.
@@ -677,7 +688,6 @@ export function simulateRente(rente, options) {
   const ageAt = (m) => (isMonth(r.birthMonth) ? monthsBetween(r.birthMonth, m) / 12 : null);
   const ageAtFi = ageAt(fiMonth);
   const grossYearly = (num(r.incomeMonthly) * 12) / (1 - tax);
-  const needed = withdrawal > 0 ? grossYearly / withdrawal : Infinity;
   const reserveTarget = grossYearly * num(r.reserveYears);
   const toNominal = (v, y) => v * (1 + inflation) ** y;
   const toToday = (v, y) => v / (1 + inflation) ** y;
@@ -685,12 +695,12 @@ export function simulateRente(rente, options) {
   const endAge = num(r.endAge) || startAge + 45;
 
   // Phase de rente : retrait fixe en début d'année, rendement réel sur le reste.
-  const drawdown = (start, gross) => {
+  const drawdown = (start, gross, from = startAge) => {
     const reserveFor = gross * num(r.reserveYears);
     const rows = [];
     let capital = start;
     let depleted = null;
-    for (let age = startAge; age < endAge; age++) {
+    for (let age = from; age < endAge; age++) {
       const begin = capital;
       const draw = Math.min(begin, gross);
       const rest = begin - draw;
@@ -705,7 +715,7 @@ export function simulateRente(rente, options) {
     }
     return { rows, depleted };
   };
-  const lasts = (start, gross) => drawdown(start, gross).depleted === null;
+  const lasts = (start, gross, from) => drawdown(start, gross, from).depleted === null;
   // Plus grand retrait brut annuel qui tient jusqu'à endAge (même calcul que la courbe).
   const sustainableGross = (start) => {
     if (!(start > 0)) return 0;
@@ -719,20 +729,28 @@ export function simulateRente(rente, options) {
     return lo;
   };
   // Capital qu'il faut au départ pour que le besoin brut tienne jusqu'à endAge.
-  let lastingCapital = null;
-  if (grossYearly > 0 && endAge > startAge) {
+  const lastingFrom = (age) => {
+    if (!(grossYearly > 0 && endAge > age)) return null;
     let lo = 0;
-    let hi = grossYearly * (endAge - startAge + 1);
+    let hi = grossYearly * (endAge - age + 1);
     // Rendement réel négatif (rendement saisi sous l'inflation) : n années de besoin ne
     // suffisent plus, la borne haute est agrandie jusqu'à un capital qui tient.
-    for (let i = 0; i < 20 && !lasts(hi, grossYearly); i++) hi *= 2;
+    for (let i = 0; i < 20 && !lasts(hi, grossYearly, age); i++) hi *= 2;
     for (let i = 0; i < 50; i++) {
       const mid = (lo + hi) / 2;
-      if (lasts(mid, grossYearly)) hi = mid;
+      if (lasts(mid, grossYearly, age)) hi = mid;
       else lo = mid;
     }
-    lastingCapital = hi;
-  }
+    return hi;
+  };
+  const lastingCapital = lastingFrom(startAge);
+  // Capital nécessaire : le plus grand des deux seuils, celui du taux de retrait choisi et celui qui
+  // tient vraiment jusqu'à endAge avec les rendements saisis. Un seul objectif partout : la date
+  // « objectif atteint » et la probabilité ne peuvent pas contredire le verdict de la simulation.
+  // Sans mois de naissance, la durée de la rente est inconnue : le taux de retrait décide seul.
+  const byRate = withdrawal > 0 ? grossYearly / withdrawal : Infinity;
+  const neededAt = (age) => (ageAtFi === null || !Number.isFinite(byRate) ? byRate : Math.max(byRate, lastingFrom(age) ?? 0));
+  const needed = neededAt(startAge);
 
   // Revenu net possible : ce que le capital permet de retirer chaque année jusqu'à endAge,
   // inflation comprise, avec les mêmes hypothèses que la courbe (rendements, réserve, impôt).
@@ -744,9 +762,12 @@ export function simulateRente(rente, options) {
 
   // Premier mois où la projection dépasse le capital nécessaire, inflation comprise.
   let reached = null;
+  const neededByAge = new Map(); // partir plus tôt, c'est tenir plus longtemps
   for (const row of options.projectionRows || []) {
     if (row.projection === null || row.projection === undefined) continue;
-    if (row.projection >= toNominal(needed, monthsBetween(today, row.month) / 12)) {
+    const age = ageAtFi === null ? startAge : Math.round(ageAt(row.month));
+    if (!neededByAge.has(age)) neededByAge.set(age, neededAt(age));
+    if (row.projection >= toNominal(neededByAge.get(age), monthsBetween(today, row.month) / 12)) {
       reached = { month: row.month, age: ageAt(row.month) };
       break;
     }
@@ -776,6 +797,7 @@ export function simulateRente(rente, options) {
     stableRate: stableRate * 100,
     grossYearly,
     needed,
+    neededByRate: byRate,
     neededNominal: toNominal(needed, years),
     reserve: reserveTarget,
     scenarios,
@@ -864,10 +886,24 @@ export function adviceFor({ positions, targets, history, todos, settings, today 
     }
     if (kind === 'pocket') {
       const c = settings?.contribution || {};
-      const monthly = num(c.amount) || contributionFor(settings, today) || 0;
-      if (c.envelope || c.mode === 'single') {
-        const plan = contributionPlan(positions, targets, { amount: monthly || 1, level: 'pocket', envelope: c.envelope, mode: c.mode });
-        const first = plan[0];
+      const monthly = nextContribution(settings, today);
+      // Même répartition que le simulateur (« Par support ») : d'abord entre classes d'actifs, puis
+      // entre poches actions. Si une autre classe est plus en retard, c'est elle qui est citée.
+      const plan = contributionBySupport(positions, targets, { amount: monthly || 1000, envelope: c.envelope, mode: c.mode });
+      const first = plan[0];
+      const other = first && first.assetClass !== 'Actions';
+      if (other) {
+        const row = allocation(positions, targets, 'class').rows.find((r) => r.name === first.name);
+        const lines = first.lines.length ? ` (${first.lines.join(', ')})` : '';
+        const all = c.mode === 'single';
+        out.push({
+          level: 'info',
+          title: ui('Prochain apport', 'Next contribution'),
+          text: ui(
+            `Classe d’actifs la plus en retard${c.envelope ? ` dans ${c.envelope}` : ''} : ${first.name}${lines}${row && row.gap > 0 ? `, ${fmt(row.gap)} sous la cible` : ''}. Le prochain versement${monthly ? ` de ${fmt(monthly)}` : ''} va ${all ? 'entièrement' : 'd’abord'} sur cette classe.`,
+            `Most underweight asset class${c.envelope ? ` in ${c.envelope}` : ''}: ${first.name}${lines}${row && row.gap > 0 ? `, ${fmt(row.gap)} below target` : ''}. The next contribution${monthly ? ` of ${fmt(monthly)}` : ''} goes ${all ? 'entirely' : 'first'} to this class.`),
+        });
+      } else if (c.envelope || c.mode === 'single') {
         const row = first && alloc.rows.find((r) => r.name === first.name);
         if (first) {
           out.push({
@@ -879,12 +915,12 @@ export function adviceFor({ positions, targets, history, todos, settings, today 
           });
         }
       } else {
-        const behind = alloc.rows.filter((r) => r.gap > 0).sort((a, b) => b.gap - a.gap)[0];
+        const behind = (first && alloc.rows.find((r) => r.name === first.name && r.gap > 0)) || alloc.rows.filter((r) => r.gap > 0).sort((a, b) => b.gap - a.gap)[0];
         if (behind) {
           out.push({
             level: 'info',
             title: ui('Prochain apport actions', 'Next equity contribution'),
-            text: ui(`La poche la plus en retard est ${behind.name} (${fmt(behind.gap)} sous la cible) : c’est là que va le prochain versement.`, `The most underweight sleeve is ${behind.name} (${fmt(behind.gap)} below target): the next contribution goes there.`),
+            text: ui(`La poche la plus en retard est ${behind.name} (${fmt(behind.gap)} sous la cible) : le prochain versement y va d’abord.`, `The most underweight sleeve is ${behind.name} (${fmt(behind.gap)} below target): the next contribution goes there first.`),
           });
         }
       }

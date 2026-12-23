@@ -216,14 +216,15 @@ export function goalAllocationAdvice(st, returns = {}) {
     const lo = allowed[i - 1];
     const hi = allowed[i];
     if (req > hi.ret || hi.ret <= lo.ret) continue;
-    let share = roundUp5(((req - lo.ret) / (hi.ret - lo.ret)) * 100);
-    if (hi.name === 'Actions') share = Math.min(share, cap);
+    const share = roundUp5(((req - lo.ret) / (hi.ret - lo.ret)) * 100);
+    // Part d'actions plafonnée par l'horizon : ce mélange ne donne plus le rendement nécessaire.
+    if (hi.name === 'Actions' && share > cap) break;
     const mix = [{ name: hi.name, pct: share }, { name: lo.name, pct: 100 - share }];
     return done(mix, hi.name === 'Actions' ? 'warn' : 'ok', ui(
       `Dosage le plus prudent qui vise ${fmt(req)} par an d’ici ${monthLabel(st.due)}.${hi.name === 'Actions' ? ` Les actions restent sous ${cap} % vu l’horizon : réduire leur part en approchant de l’échéance.` : ''}`,
       `Most prudent mix aiming for ${fmt(req)} a year until ${monthLabel(st.due)}.${hi.name === 'Actions' ? ` Equities stay under ${cap}% given the horizon: reduce their share as the due date approaches.` : ''}`));
   }
-  // Même au plafond d'actions le rendement ne suffit pas : on reste au plafond et on dit quoi verser.
+  // Au plafond d'actions, le rendement ne suffit pas : on reste au plafond et on dit quoi verser.
   const top = allowed.at(-1);
   const mix = top.name === 'Actions'
     ? [{ name: 'Actions', pct: cap }, { name: allowed.at(-2).name, pct: 100 - cap }]

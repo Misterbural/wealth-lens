@@ -105,10 +105,10 @@ test('récapitulatif de séance : une notification par jour, seulement si l’op
   assert.equal(store.read('bob').settings.alerts.closeSummary, false);
   store.write('alice', 'settings-patch', { alerts: { closeSummary: true } });
   assert.equal(store.read('alice').settings.alerts.closeSummary, true);
-  const at = new Date('2026-11-06T16:45:00Z'); // vendredi 17 h 45 à Paris
+  const at = new Date('2026-11-06T16:56:00Z'); // vendredi 17 h 56 à Paris
   const fetchQuotes = async (list) => list.map((p, index) => ({ index, symbol: 'X', price: 101, date: '2026-11-06', prev: 100 }));
   await runSchedule(store, { now: at, fetchQuotes, today, days: [] });
-  await runSchedule(store, { now: new Date('2026-11-06T16:50:00Z'), fetchQuotes, today, days: [] });
+  await runSchedule(store, { now: new Date('2026-11-06T17:01:00Z'), fetchQuotes, today, days: [] });
   assert.equal(sent.length, 1);
   assert.equal(sent[0][0], 'alice');
   assert.match(sent[0][1].title, /\+1,00 %/);
