@@ -226,6 +226,7 @@ async function loadToday() {
   }
   const box = $('#today-chip');
   if (box && state.tab === 'synthese') box.outerHTML = todayChip();
+  if (state.tab === 'portefeuille') portefeuille.dayLoaded();
 }
 
 async function refreshPrices(ifStale) {

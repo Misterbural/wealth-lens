@@ -691,7 +691,7 @@ export function setupPerf(ctx) {
           const gross = num(m.amount) ?? (num(m.quantity) !== null && num(m.price) !== null ? m.quantity * m.price : null);
           return `<tr><td>${frDate(m.date)}</td><td>${esc(labelMovementType(m.type))}</td><td>${esc(m.envelope || '')}</td><td class="mv-label">${esc(m.label || '—')}</td>
           <td class="num">${num(m.quantity) === null ? '' : esc(Number(m.quantity).toLocaleString(locale(), { maximumFractionDigits: 8 }))}</td><td class="num">${m.type === 'reprise' && m.quantity ? `<input type="number" class="money pru-input" step="any" min="0" data-mv-pru="${i}" value="${m.price ?? ''}" aria-label="${esc(tr(`Average cost of ${m.label}`, `PRU de ${m.label}`))}" title="${esc(tr('Average cost per unit shown by your broker', 'PRU (prix de revient unitaire) affiché par votre courtier'))}">` : m.price !== null && m.price !== undefined ? euro(m.price, 2) : ''}</td><td class="num">${gross !== null ? euro(gross, 2) : ''}</td>
-          <td class="num">${m.fees ? euro(m.fees, 2) : ''}</td><td class="small muted mv-note">${esc(m.note || '')}</td>
+          <td class="num">${m.fees ? euro(m.fees, 2) : ''}</td><td class="small muted mv-note">${esc(maskText(m.note || ''))}</td>
           <td><button type="button" class="icon-btn" data-del-mv="${i}" aria-label="${esc(tr('Delete this transaction', 'Supprimer ce mouvement'))}">✕</button></td></tr>`;
         })
         .join('') || `<tr><td colspan="10" class="muted">${tr('No transactions.', 'Aucun mouvement.')}</td></tr>`}</tbody>`;
@@ -961,7 +961,7 @@ export function setupPerf(ctx) {
       if (!from && period !== '1d') return null;
       const of = (keys) => {
         const args = { keys, positions: data().positions, movements: perfMs(), prices: local.index, cache: local.cache, asOf: todayIso };
-        const res = period === '1d' ? sessionPerformance(args) : performance({ ...args, from });
+        const res = period === '1d' ? sessionPerformance({ ...args, day: state.today }) : performance({ ...args, from });
         return res && Number.isFinite(res.twr) ? { pct: res.twr, gain: res.gain } : null;
       };
       try {

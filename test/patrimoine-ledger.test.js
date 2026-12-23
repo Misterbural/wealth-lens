@@ -725,6 +725,16 @@ test('période 1 jour : la dernière séance, y compris après minuit et le week
   near(run([kBtc]).gain, -10);
   near(run([kEtf, kBtc]).gain, 90);
   near(run([kEtf, kBtc]).twr, (10 * 1000 - 10 * 100) / 1100);
+
+  // Avec le détail « Aujourd'hui » : la crypto suit ses 24 dernières heures, comme dans ce détail.
+  const day = { lines: [{ name: 'Bitcoin', crypto: true, change: 20 }, { name: 'ETF', crypto: false, change: 3 }] };
+  const live = (keys, d = day) => sessionPerformance({ keys, positions, movements, prices, asOf, day: d });
+  near(live([kBtc]).gain, 15); // 90 € contre 75 € il y a 24 h
+  near(live([kBtc]).twr, 20);
+  near(live([kEtf]).gain, 100); // bourse : inchangé
+  near(live([kEtf, kBtc]).gain, 115);
+  near(live([kEtf, kBtc]).twr, (100 + 15) / (1000 + 75) * 100);
+  near(live([kBtc], { lines: [] }).gain, -10); // crypto absente du détail : depuis la veille
 });
 
 test('ligne achetée puis vendue le même jour : le rendement est celui de l’aller-retour', () => {

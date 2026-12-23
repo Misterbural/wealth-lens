@@ -7,7 +7,7 @@ import { buyPriceAt, contributionCeilings, costBasis, ledger, ledgerFor, marketP
 import { drawChart as drawPerfChart, invalidatePrices, loadedPrices, loadPrices, perfHtml, taxHtml } from '/mobile-perf.js';
 import {
   $, api, base, chev, cls, confirmTap, DAY, dayText, esc, euro, hooks, labelClass, labelScope, num, openSheet, pct, plural, pref, qty, refreshSheet, save, seg, setPref,
-  signedEuro, signedPct, srow, state, subtabs, toast, today, tr, labelMovementHelp, labelMovementType, locale,
+  signedEuro, signedPct, srow, state, subtabs, toast, today, tr, labelMovementHelp, labelMovementType, locale, maskText,
 } from '/mobile-core.js';
 
 const GROUPS = {
@@ -130,6 +130,11 @@ export function render() {
   if (local.sub === 'perf') drawPerfChart();
 }
 
+/** Détail « Aujourd'hui » reçu : la période 1J des cryptos en dépend. */
+export function dayLoaded() {
+  if (local.sub === 'positions' && local.period === '1d') render();
+}
+
 function positionsHtml() {
   const ps = state.data.positions;
   const open = ps.filter((p) => !isClosedLine(p));
@@ -168,7 +173,7 @@ function positionsHtml() {
   const perfOf = (keys) => {
     if (!prices || !keys.length) return null;
     const args = { keys, positions: ps, movements: pm, prices, cache };
-    const r = local.period === '1d' ? sessionPerformance(args) : performance({ ...args, from });
+    const r = local.period === '1d' ? sessionPerformance({ ...args, day: state.today }) : performance({ ...args, from });
     return r && !r.twrMissing && r.twr !== null && !r.warnings.length ? r : null;
   };
   const linePerf = new Map();
@@ -184,7 +189,8 @@ function positionsHtml() {
   const byClass = local.group === 'pocket';
   const groups = byClass ? sortPocketsByClass(sorted) : sorted;
   const classValue = (c) => groups.filter((g) => g.key !== '' && g.cls === c).reduce((s2, g) => s2 + g.value, 0);
-  const all = summed(ps.map((p, i) => [p, i]));
+  // Lignes vendues exclues, comme les blocs : le total du haut est la somme affichée dessous.
+  const all = summed(open.map((p) => [p]));
   const periodLabel = PF_PERIODS.find(([k]) => k === local.period)?.[1] || '';
   const mism = quantityMismatches();
   const gainChip = (g, c) => (g === null ? '' : `<span class="${cls(g)}">${signedEuro(g)}${c ? ` · ${signedPct((g / c) * 100)}` : ''}</span>`);
@@ -240,7 +246,7 @@ function positionsHtml() {
         }).join('')}</div>` : ''}
       </div>`;
     }).join('') || `<div class="card empty">${esc(tr('No positions yet.', 'Aucune position.'))}</div>`}
-    <p class="note">${esc(tr('Net worth is recorded automatically each trading day at market close. Quantities and cost basis derive from movements.', 'Le patrimoine est enregistré tout seul chaque jour de bourse à la clôture. Les quantités et le PRU découlent des mouvements.'))}</p>`;
+    <p class="note">${esc(tr('Net worth is recorded automatically each trading day at market close. Quantities and cost basis derive from movements. Gains cover the holdings shown; sold ones are in Perf.', 'Le patrimoine est enregistré tout seul chaque jour de bourse à la clôture. Les quantités et le PRU découlent des mouvements. Les gains portent sur les lignes affichées ; les lignes vendues sont dans Perf.'))}</p>`;
 }
 
 /** Jauge de remplissage du plafond de versements (PEA, PEA-PME) sous l'en-tête de l'enveloppe. */
@@ -490,7 +496,7 @@ function movementSheet() {
       : num(m.price) !== null ? srow(tr('Unit price', 'Prix unitaire'), euro(m.price, 2)) : ''}
     ${gross !== null ? srow(m.type === 'reprise' ? tr('Value on that day', 'Valeur ce jour-là') : tr('Amount', 'Montant'), euro(gross, 2)) : ''}
     ${m.fees ? srow(tr('Fees', 'Frais'), euro(m.fees, 2)) : ''}
-    ${m.note ? `<p class="note">${esc(m.note)}</p>` : ''}
+    ${m.note ? `<p class="note">${esc(maskText(m.note))}</p>` : ''}
     ${m.type === 'reprise' ? `<p class="note">${tr('Opening position: the average cost drives the unrealized gain and the tax (brokerage, crypto, REIT/SCPI). Performance starts from the value on the opening day.', 'Position de départ : le PRU sert à la plus-value latente et à l’impôt (compte-titres, crypto, SCPI). La performance part de la valeur du jour de départ.')}</p>` : ''}
     <button type="button" class="btn block ghost" data-pf-mvdel>${tr('Delete this movement', 'Supprimer ce mouvement')}</button>`;
 }

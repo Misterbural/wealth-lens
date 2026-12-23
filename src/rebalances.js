@@ -55,6 +55,8 @@ export const HISTORY_DIR = process.env.PORTFOLIO_INDEX_HISTORY || path.join(PROJ
 
 const DAILY_TURNOVER_THRESHOLD = 5; // % : au-delà, les poids ont été revus (pas seulement les cours)
 const NEGLIGIBLE_PCT = 0.001; // % : ligne ignorée en dessous (reliquat d'une radiation, droits, arrondis)
+const RESIDUE_FROM_PCT = 0.01; // % : poids à partir duquel une ligne peut laisser un reliquat (voir clearResidues)
+const RESIDUE_RATIO = 0.05; // part du poids d'origine au plus : un cours ne perd pas 95 % d'un relevé à l'autre
 const RENAME_TOLERANCE = 0.05; // écart relatif de poids d'une sortie et d'une entrée appariées (changement de nom ; le cours bouge d'un jour à l'autre)
 const RENAME_NAME_MAX_RATIO = 1.5; // poids d'une sortie et d'une entrée de noms voisins (« Shopify Subordinate Voting » / « Shopify ») : au plus ×1,5
 const MAX_OFF_REVIEW_MOVES = 8; // hors revue, au-delà : fichier source incomplet ou reformaté, pas un mouvement de l'indice
@@ -449,7 +451,21 @@ export function companyRows(before, rawAfter, { reference = sharedReference() } 
     { key: 'after', label: 'after', amount: 1 },
   ];
   const { rows } = computeBreakdown(positions, { before: toHoldings(before), after: toHoldings(after) }, reference);
-  return rows.map((r) => ({ company: r.company, beforePct: (r.byPosition.before || 0) * 100, afterPct: (r.byPosition.after || 0) * 100 }));
+  return clearResidues(rows.map((r) => ({ company: r.company, beforePct: (r.byPosition.before || 0) * 100, afterPct: (r.byPosition.after || 0) * 100 })));
+}
+
+/**
+ * Reliquat d'une radiation : le jour d'une revue, l'ETF garde souvent quelques titres de la société
+ * sortie (Nasdaq-100 du 22/12/2026 : CoreWeave 0,100 % → 0,0013 %). Un poids réduit à presque rien
+ * d'un relevé à l'autre vaut 0 : la société est sortie. Symétrique pour une entrée préparée la veille.
+ */
+function clearResidues(rows) {
+  const residue = (small, big) => small > 0 && big >= RESIDUE_FROM_PCT && small <= big * RESIDUE_RATIO;
+  return rows.map((r) => {
+    if (residue(r.afterPct, r.beforePct)) return { ...r, afterPct: 0, ...('diffPct' in r && { diffPct: -r.beforePct }) };
+    if (residue(r.beforePct, r.afterPct)) return { ...r, beforePct: 0, ...('diffPct' in r && { diffPct: r.afterPct }) };
+    return r;
+  });
 }
 
 /** Comparaison de deux relevés (mêmes chiffres que la page de détail). */
@@ -615,14 +631,14 @@ export async function rebalanceDetail(before, rawAfter, references = [], { prior
   const after = alignNamesByIsin(before, rawAfter);
   const label = after.label || after.index;
   const cmp = await compareIndices(asEntry('after', `${label} (après)`, after), asEntry('before', `${label} (avant)`, before), references);
-  const rows = cmp.companies.map((c) => ({
+  const rows = clearResidues(cmp.companies.map((c) => ({
     company: companyName(c.company),
     country: c.country,
     sector: c.sector,
     beforePct: c.bPct,
     afterPct: c.aPct,
     diffPct: c.diffPct,
-  }));
+  })));
   const sum = (list, f) => list.reduce((s, x) => s + x[f], 0);
   const review = reviewBetween(before.date, after.date, reviewFamily(after));
   const isFlicker = prior || next ? flickerTest(before, after, { prior, next }) : null;
@@ -635,8 +651,8 @@ export async function rebalanceDetail(before, rawAfter, references = [], { prior
     index: after.index,
     label,
     sourceLabel: after.source_label || before.source_label || null,
-    before: { date: before.date, role: before.role, count: cmp.b.count },
-    after: { date: after.date, role: after.role, count: cmp.a.count },
+    before: { date: before.date, role: before.role, count: rows.filter((r) => r.beforePct > 0).length },
+    after: { date: after.date, role: after.role, count: rows.filter((r) => r.afterPct > 0).length },
     // Rotation : part de l'indice entrée ou sortie (voir rotationOf) ; weightShiftPct : écart total des poids, cours compris.
     turnoverPct: rotationOf(kind, sum(entries, 'afterPct'), sum(exits, 'beforePct'), weightShiftPct),
     weightShiftPct,

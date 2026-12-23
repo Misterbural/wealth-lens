@@ -818,3 +818,18 @@ test('smart beta : un rebalancement exceptionnel hors calendrier est signalé, u
   assert.equal(diff('MSCI World Momentum', keep).suspect, true); // sorties seules : fichier incomplet
   assert.equal(diff('MSCI World', [...keep, ...fresh]).suspect, true); // indice large : inchangé
 });
+
+test('revue du Nasdaq : une société sortie dont l’ETF garde quelques titres est une sortie, pas une ligne conservée', async () => {
+  const row = (name, weight) => [name, weight, 'United States', 'Industrials'];
+  const base = [row('ALPHA', 45), row('BETA', 40), row('GAMMA', 14.72), row('TINY KEPT', 0.004)];
+  const before = { index: 'nasdaq_100', label: 'Nasdaq-100', date: '2026-12-18', source_label: 'ETF', constituents: [...base, row('OLD DOMINION FREIGHT LINE', 0.176), row('COREWEAVE', 0.1)] };
+  const after = { ...before, date: '2026-12-22', constituents: [...base, row('ANTHROPIC', 0.27), row('OLD DOMINION FREIGHT LINE', 0.0021), row('COREWEAVE', 0.0013)] };
+  const diff = quickDiff(before, after);
+  assert.deepEqual([diff.entries, diff.exits, diff.countBefore, diff.countAfter], [1, 2, 6, 5]);
+  const detail = await rebalanceDetail(before, after);
+  assert.deepEqual(detail.exits.map((r) => r.afterPct), [0, 0]);
+  assert.deepEqual([detail.entries.length, detail.kept, detail.before.count, detail.after.count], [1, 4, 6, 5]);
+  // Le reliquat vendu plus tard ne refait pas de sortie.
+  const later = quickDiff(after, { ...after, date: '2026-12-29', source_kind: 'etf', constituents: after.constituents.slice(0, 5) });
+  assert.equal(later.exits, 0);
+});

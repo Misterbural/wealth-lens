@@ -590,17 +590,31 @@ export function sessionStart(positions, asOf = today()) {
   return shiftDay(last || asOf, -1);
 }
 
+/** Variation sur 24 h (en %) d'une ligne crypto, lue dans le détail « Aujourd'hui » (/today) ; null si absente. */
+export const cryptoDayChange = (day, p) => {
+  const line = p.assetClass === 'Crypto' ? (day?.lines || []).find((l) => l.crypto && l.name === p.label) : null;
+  return Number.isFinite(line?.change) && line.change > -100 ? line.change : null;
+};
+
 /**
  * Performance de la dernière séance d'un ensemble de lignes : les supports cotés en bourse
- * partent de la veille de leur dernière séance, les cryptos (cotées en continu) de la veille.
+ * partent de la veille de leur dernière séance. Les cryptos, cotées en continu, suivent les
+ * 24 dernières heures comme « Aujourd'hui » (day : réponse de /today), sinon partent de la veille.
  * Mêmes arguments que performance() ; renvoie { gain, twr, twrMissing, warnings }.
  */
-export function sessionPerformance({ keys, positions, asOf = today(), ...rest }) {
+export function sessionPerformance({ keys, positions, asOf = today(), day = null, ...rest }) {
   const crypto = new Set((positions || []).filter((p) => p.assetClass === 'Crypto').map(positionKey));
+  const rolling = (positions || []).filter((p) => keys.includes(positionKey(p)) && positionValue(p) > 0 && cryptoDayChange(day, p) !== null);
+  const done = new Set(rolling.map(positionKey));
   const parts = [
     [keys.filter((k) => !crypto.has(k)), sessionStart(positions, asOf)],
-    [keys.filter((k) => crypto.has(k)), shiftDay(asOf, -1)],
+    [keys.filter((k) => crypto.has(k) && !done.has(k)), shiftDay(asOf, -1)],
   ].filter(([ks]) => ks.length).map(([ks, from]) => performance({ ...rest, keys: ks, positions, asOf, from }));
+  if (rolling.length) {
+    const startValue = rolling.reduce((s, p) => s + positionValue(p) / (1 + cryptoDayChange(day, p) / 100), 0);
+    const gain = rolling.reduce((s, p) => s + positionValue(p), 0) - startValue;
+    parts.push({ gain, startValue, twr: (gain / startValue) * 100, twrMissing: false, warnings: [] });
+  }
   if (!parts.length || parts.some((r) => !r)) return null;
   if (parts.length === 1) return parts[0];
   const base = (r) => r.startValue || r.invested || 0;
