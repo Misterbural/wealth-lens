@@ -357,8 +357,9 @@ function allocationTool(data) {
         ciblePct: r.targetPct,
         min: r.min,
         max: r.max,
-        ecartPoints: r2(r.gapPts),
-        ecartEuros: r0(r.gap),
+        // Même sens que les pages Répartition : actuel − cible.
+        ecartPoints: r.gapPts === null ? null : r2(-r.gapPts),
+        ecartEuros: r.gap === null ? null : r0(-r.gap),
         horsFourchette: (r.max !== null && r.pct > r.max) || (r.min !== null && r.pct < r.min),
         ...(r.indexKey && { indiceCible: r.indexKey }),
         ...(r.leverage && { levierCible: r.leverage }),
@@ -366,10 +367,10 @@ function allocationTool(data) {
       })),
     };
   }
-  const rules = ruleAlerts(data.positions, data.targets).map((a) => ({ niveau: a.kind, nom: a.name, pct: r2(a.pct), min: a.min, max: a.max, ciblePct: a.targetPct, sens: a.side === 'max' ? 'au-dessus du max' : 'sous le min', ecartEuros: r0(a.gap), enveloppes: a.envelopes }));
+  const rules = ruleAlerts(data.positions, data.targets).map((a) => ({ niveau: a.kind, nom: a.name, pct: r2(a.pct), min: a.min, max: a.max, ciblePct: a.targetPct, sens: a.side === 'max' ? 'au-dessus du max' : 'sous le min', ecartEuros: r0(-a.gap), enveloppes: a.envelopes }));
   return {
     personne: data.person,
-    note: 'Niveaux : class = classes d’actifs du portefeuille long terme ; pocket = poches de la partie actions ; bond = poche obligations. Écart positif = à acheter pour revenir à la cible.',
+    note: 'Niveaux : class = classes d’actifs du portefeuille long terme ; pocket = poches de la partie actions ; bond = poche obligations. Écart = actuel moins cible, comme dans l’appli : négatif = à renforcer, positif = en trop.',
     seuilDeDeriveEnPoints: data.settings?.driftThreshold ?? null,
     niveaux: levels,
     reglesNonRespectees: rules,

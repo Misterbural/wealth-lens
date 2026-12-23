@@ -2,7 +2,7 @@
 // « Fiscalité » (impôt estimé en cas de vente, enveloppe par enveloppe) de la
 // page /patrimoine. Les calculs sont dans src/patrimoine-ledger.js.
 import {
-  ACCOUNT_KINDS, accountList, benchAu, benchDans, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, CRYPTO_BENCHMARK, isBondKey, isCryptoKey, orderGroups, isScpiKey, isEquityKey, buyPriceAt, priceChanges, costBasis, FEE_KINDS, FEE_PERIODS, frDate, groupKeys, ledger, perfMovements, priceIndex, ledgerFor, marketPrice, MOVEMENT_TYPES, PERIODS, performance, positionKey, saleTaxes, saleTaxSummary, sessionPerformance, startingMovements,
+  ACCOUNT_KINDS, accountList, benchAu, benchDans, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, CRYPTO_BENCHMARK, isBondKey, isCryptoKey, orderGroups, isScpiKey, isEquityKey, buyPriceAt, priceChanges, costBasis, FEE_KINDS, FEE_PERIODS, frDate, gainStart, groupKeys, ledger, perfMovements, priceIndex, ledgerFor, marketPrice, MOVEMENT_TYPES, PERIODS, performance, positionKey, saleTaxes, saleTaxSummary, sessionPerformance, startingMovements,
 } from '/patrimoine-ledger.js';
 import { ASSET_CLASSES, isValueClass, isLongTerm, parisDate, positionValue, totals } from '/patrimoine-model.js';
 import { envelopeLogo, INSTITUTION_LIST, logoHtml } from '/brand-logos.js';
@@ -954,12 +954,7 @@ export function setupPerf(ctx) {
     periodReturn(list, period) {
       if (!local.prices?.length) return null;
       const todayIso = parisDate();
-      const shiftDays = (d) => {
-        const dt = new Date(`${todayIso}T12:00:00Z`);
-        dt.setUTCDate(dt.getUTCDate() - d);
-        return dt.toISOString().slice(0, 10);
-      };
-      const from = { '1w': shiftDays(7), '1m': shiftDays(30), ytd: `${todayIso.slice(0, 4)}-01-01`, '1y': shiftDays(365), '3y': shiftDays(1095) }[period];
+      const from = gainStart(period, todayIso);
       if (!from && period !== '1d') return null;
       const of = (keys) => {
         const args = { keys, positions: data().positions, movements: perfMs(), prices: local.index, cache: local.cache, asOf: todayIso };

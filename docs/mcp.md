@@ -131,7 +131,7 @@ Every tool takes an optional `personne` argument (the profile ID; defaults to th
 - `list_profiles` — Tracked profiles (one profile = one independent household) with their total and quote timestamp
 - `get_summary` — Net worth overview: totals, long-term portfolio vs savings, split by asset class / account / cash, effective equity exposure (leverage included), gap to the expected curve and projection to goal
 - `get_positions` — Holdings with account, ISIN, asset class, pocket, quantity, price, value, weight, plus cost basis and unrealized / realized gains from the ledger (optional filters)
-- `get_target_allocation` — Current vs target weights at three levels (asset classes, equity pockets, bond sleeve) with bands, drifts in points and euros, broken band rules, and planned target changes (`changementsProgrammes`: effective date or age, new weights and bands)
+- `get_target_allocation` — Current vs target weights at three levels (asset classes, equity pockets, bond sleeve) with bands, gaps in points and euros (actual minus target, as on the Allocation page: negative = to top up), broken band rules, and planned target changes (`changementsProgrammes`: effective date or age, new weights and bands)
 - `get_history` — Net worth history (monthly snapshots and daily closing points) by day, week, or month
 - `get_movements` — Transaction ledger (buys, sells, contributions, dividends, fees…), newest first, with filters
 - `get_daily_change` — Today's (or last session's) move of listed holdings, per line and in total

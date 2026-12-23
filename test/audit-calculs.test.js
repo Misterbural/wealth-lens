@@ -9,7 +9,7 @@ import {
 import { openBudgetEngine } from '../src/budget-engine.js';
 import { openBudgetStore } from '../src/budget-store.js';
 import { goalAllocationAdvice } from '../src/patrimoine-goals.js';
-import { performance, positionKey, remainingContributions, saleTax, saleTaxes, saleTaxSummary } from '../src/patrimoine-ledger.js';
+import { gainStart, performance, positionKey, remainingContributions, saleTax, saleTaxes, saleTaxSummary, sessionPerformance } from '../src/patrimoine-ledger.js';
 import { contributionTool } from '../src/patrimoine-mcp-calc.js';
 import { adviceFor, contributionBySupport, nextContribution, RENTE_DEFAULTS, renteVerdict, simulateRente } from '../src/patrimoine-model.js';
 import { monthlyReport } from '../src/patrimoine-report.js';
@@ -188,6 +188,36 @@ test('récapitulatif de séance : une ligne sans cours du jour n’entre pas dan
   assert.equal(moves.gain, 0);
   assert.equal(moves.lines.length, 2); // toujours affichée, avec sa date
   assert.equal(closePayload(moves, '2026-12-21').body, 'A 0,00 %');
+});
+
+test('« Aujourd’hui » : des parts achetées ou vendues pendant la séance ne gagnent que depuis ou jusqu’à leur prix', () => {
+  const line = { envelope: 'PEA', label: 'A', isin: 'FRA', pocket: 'A', assetClass: 'Actions', price: 102, priceDate: '2026-12-21' };
+  const start = { id: 1, date: '2026-11-02', type: 'achat', envelope: 'PEA', label: 'A', isin: 'FRA', quantity: 100, price: 90 };
+  const trade = (type, quantity, price) => ({ ...start, id: 2, date: '2026-12-21', type, quantity, price });
+  const key = positionKey(line);
+  const prices = [{ key, date: '2026-12-18', price: 100 }, { key, date: '2026-12-21', price: 102 }];
+  for (const [movement, quantity, gain] of [
+    [trade('achat', 50, 101), 150, 250], // 100 × 2 € + 50 × 1 €, et non 150 × 2 €
+    [trade('vente', 50, 101), 50, 150], // 50 × 2 € + 50 × 1 €, et non 50 × 2 €
+  ]) {
+    const positions = [{ ...line, quantity }];
+    const movements = [start, movement];
+    const day = dayMoves(positions, [{ key, price: 102, prev: 100, date: '2026-12-21' }], '2026-12-21', { amounts: true, movements });
+    near(day.gain, gain);
+    near(day.lines[0].gain, gain);
+    assert.equal(day.lines[0].change, 2); // le cours, lui, a pris 2 %
+    near(sessionPerformance({ keys: [key], positions, movements, prices, asOf: '2026-12-21' }).gain, gain);
+  }
+});
+
+test('périodes de la page Positions : mêmes dates sur ordinateur, mobile et page Performance', () => {
+  assert.equal(gainStart('1w', '2027-01-03'), '2026-12-27');
+  assert.equal(gainStart('1m', '2027-01-23'), '2026-12-23'); // 30 jours donnaient le 24
+  assert.equal(gainStart('1m', '2027-03-31'), '2027-02-28'); // le mobile partait du 3 mars
+  assert.equal(gainStart('3y', '2026-12-23'), '2023-12-23'); // 1 095 jours donnaient le 24 (année bissextile)
+  assert.equal(gainStart('1y', '2028-02-29'), '2027-02-28');
+  assert.equal(gainStart('ytd', '2026-12-23'), '2026-01-01');
+  assert.equal(gainStart('all'), null);
 });
 
 // ------------------------------------------------------------------ budget

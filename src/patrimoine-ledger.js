@@ -577,6 +577,23 @@ const shiftDay = (date, delta) => {
   return d.toISOString().slice(0, 10);
 };
 
+const GAIN_MONTHS = { '1m': 1, '3m': 3, '6m': 6, '1y': 12, '3y': 36, '5y': 60 };
+
+/**
+ * Début d'une période de la page Positions (ordinateur et mobile) : 7 jours, année en cours ou
+ * mois pleins, ramené à la fin du mois si le jour n'existe pas (31 mars − 1 mois = 28 février).
+ * null pour une période inconnue ; « 1 jour » : voir sessionStart.
+ */
+export function gainStart(period, end = today()) {
+  if (period === 'ytd') return periodStart(period, end);
+  if (period === '1w' || period === '7d') return shiftDay(end, -7);
+  const months = GAIN_MONTHS[period];
+  if (!months) return null;
+  const [y, m, d] = end.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m - months, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 - months, Math.min(d, last))).toISOString().slice(0, 10);
+}
+
 /** Jours d'ancienneté au-delà desquels le dernier cours n'est plus « la dernière séance ». */
 const SESSION_MAX_AGE = 5;
 
