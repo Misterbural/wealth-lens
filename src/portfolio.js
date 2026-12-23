@@ -37,7 +37,7 @@ const SECTORS_FR = {
 
 // Secteur absent du fichier de l'émetteur, écrit en toutes lettres : traité comme vide (complété
 // par la copie de référence, sinon « Non renseigné »).
-const NO_SECTOR = /^(unknown|unclassified|undefined|not available|none|n\/?a|-+)$/i;
+const NO_SECTOR = /^(unknown|unassigned|unclassified|undefined|not available|none|n\/?a|-+)$/i;
 
 export function normalizeSector(value) {
   if (!value) return null;

@@ -378,6 +378,6 @@ test('complément pays : noms MSCI abrégés, suffixes de classe, sigles connus'
 });
 
 test('normalizeSector : un secteur inconnu du fournisseur vaut « non renseigné »', () => {
-  for (const v of ['unknown', 'Unclassified', 'N/A', '-', '', null]) assert.equal(normalizeSector(v), null, String(v));
+  for (const v of ['unknown', 'Unassigned', 'Unclassified', 'N/A', '-', '', null]) assert.equal(normalizeSector(v), null, String(v));
   assert.ok(normalizeSector('Information Technology'));
 });
