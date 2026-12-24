@@ -71,6 +71,7 @@ export const MERCHANT_RULES = [
   [['leboncoin'], { img: 'marques/leboncoin' }],
   [['lucya'], { img: 'marques/lucya' }], // Lucya CNP, contrat d'Assurancevie.com
   [['saxo'], { img: 'etablissements/saxo' }],
+  [['iroko'], { img: 'etablissements/iroko' }],
   [['mutuelle generation'], { img: 'marques/generation' }],
   [['cpam', 'ameli'], { img: 'marques/ameli' }],
   [['impots', 'dgfip'], { img: 'marques/dgfip' }],

@@ -46,6 +46,7 @@ test('merchantLogo reconnaît les enseignes des opérations', () => {
   assert.equal(img('McDonald’s'), 'marques/mcdonalds');
   assert.equal(img('Prélèvement Lucya CNP'), 'marques/lucya');
   assert.equal(img('Prime parrainage Lucya'), 'marques/lucya');
+  assert.equal(img('Dividende Iroko Atlas'), 'etablissements/iroko');
   assert.equal(img('Mutuelle Génération'), 'marques/generation');
   assert.equal(img('Impôts (DGFiP)'), 'marques/dgfip');
   assert.equal(img('Navigo Liberté+'), 'marques/idfm');
