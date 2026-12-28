@@ -5,8 +5,8 @@
 // Sources :
 // - indices MSCI : niveaux « net » (dividendes nets réinvestis) en euros, outil public MSCI
 //   (app2.msci.com getLevelDataForGraph, fréquence quotidienne). MSCI peut refuser un serveur (HTTP 403) :
-//   la série en euros garde alors ses derniers points, et ses niveaux en dollars viennent de la fiche de
-//   l'ETF Xtrackers qui suit le même indice (niveaux officiels, à la même base) ;
+//   la série se prolonge alors avec les niveaux officiels en dollars de la fiche de l'ETF Xtrackers qui suit
+//   le même indice (même base, une semaine de retard environ), convertis au change du fixing de MSCI ;
 // - Nasdaq-100 et S&P 500 (indices hors MSCI) : Yahoo Finance en dollars, dividendes nets (S&P 500 :
 //   cours + 70 % du dividende du rendement global ; Nasdaq-100 : cours + dividende net estimé par
 //   année), convertis en euros au change implicite de MSCI (fixing de 16 h à Londres, celui des
@@ -54,6 +54,8 @@ export const SERIES = [
   // Dividende net = 70 % du dividende (retenue de 30 % de l'indice S&P 500 Net TR, que suivent les ETF).
   { id: 'sp500', label: 'S&P 500', kind: 'yahoo', total: '^SP500TR', price: '^GSPC', keep: 0.7 },
 ];
+// ETF Xtrackers sur le MSCI ACWI ×2 « Select » en euros : son indice donne le change du fixing (xtrackersFixing).
+const ACWI_X2 = { isin: 'LU3386643970', index: /^MSCI ACWI Leveraged 2x Select Index Daily \(EUR\)/ };
 export const RATE = { id: 'eur_rate', label: 'Taux au jour le jour en euros (EONIA puis €STR)', kind: 'rate' };
 export const USD_RATE = { id: 'usd_rate', label: 'Taux au jour le jour en dollars (Fed funds puis SOFR)', kind: 'rate' };
 
@@ -408,29 +410,83 @@ async function msciNet(spec, from, currency, first) {
 }
 
 /**
- * Complète les niveaux en dollars d'une série MSCI déjà enregistrée, aux dates où ils manquent : niveaux officiels
- * publiés par Xtrackers, et avant le premier (`usdEstimatedBefore`), niveaux en euros au cours BCE remis à la même
- * échelle. Renvoie le nombre de niveaux ajoutés.
+ * Niveaux en euros d'un indice d'après ceux de sa version ×2 « Select » de MSCI (règle : leveragedSeries dans
+ * tracking-difference.js), résolue jour par jour. known : Map des niveaux en euros déjà connus, deux séances au
+ * moins au début de `x2` ; rate : €STR [{ date, level }]. Renvoie une Map, dates de x2.
  */
-async function xtrackersUsd(spec, old, dir) {
-  if (!spec.xtrackers || old.dates.every((_, i) => old.usd?.[i] > 0)) return 0;
-  const official = new Map((await xtrackersIndex(spec.xtrackers.isin, spec.xtrackers.index)).map((p) => [p.date, p.level]));
+export function unlever(x2, known, rate, leverage = 2) {
+  const out = new Map();
+  let rf = rate[0]?.level ?? 0;
+  let j = 0;
+  for (let i = 0; i < x2.length; i++) {
+    const { date, level } = x2[i];
+    const [p, q] = [x2[i - 1], x2[i - 2]];
+    if (p) while (j < rate.length && rate[j].date < p.date) rf = rate[j++].level;
+    if (known.get(date) > 0) {
+      out.set(date, known.get(date));
+      continue;
+    }
+    if (!(out.get(p?.date) > 0 && out.get(q?.date) > 0)) continue;
+    const g = (leverage * out.get(p.date)) / out.get(q.date) / (p.level / q.level);
+    const cost = ((1 - g) * (rf / 100) * (Date.parse(date) - Date.parse(p.date))) / 86400000 / 360;
+    out.set(date, out.get(p.date) * (1 + (level / p.level - 1 - cost) / g));
+  }
+  return out;
+}
+
+/**
+ * Euros pour un dollar au fixing de MSCI (à une constante près), jour par jour : MSCI ACWI en euros, tiré de sa
+ * version ×2 en euros, sur MSCI ACWI en dollars. Les deux sont publiés par Xtrackers.
+ */
+async function xtrackersFixing(dir, charts) {
+  const acwi = SERIES.find((s) => s.id === 'msci_acwi');
+  const old = readSeries(acwi.id, dir);
+  if (!old) return new Map();
+  const [x2, usd, rate] = await Promise.all([charts(ACWI_X2), charts(acwi.xtrackers), eurRate(addDays(old.dates.at(-1), -60))]);
+  const eur = unlever(x2, new Map(old.dates.map((d, i) => [d, old.levels[i]])), rate);
+  return new Map(usd.filter((p) => eur.has(p.date)).map((p) => [p.date, eur.get(p.date) / p.level]));
+}
+
+/**
+ * MSCI refuse ce serveur : série MSCI déjà enregistrée, complétée avec les niveaux officiels en dollars que publie
+ * Xtrackers. Aux dates connues, ils remplissent `usd` (avant le premier, `usdEstimatedBefore` : niveaux en euros au
+ * cours BCE, remis à la même échelle) ; aux dates suivantes, ils prolongent la série (`extendedFrom`), convertis au
+ * change du fixing. Renvoie la série, ou null s'il n'y a rien de nouveau.
+ */
+async function xtrackersUpdate(spec, old, dir, charts, fixing) {
+  const points = await charts(spec.xtrackers);
+  if (!points.length) throw new Error(`indice absent de la fiche Xtrackers ${spec.xtrackers.isin}`);
+  const official = new Map(points.map((p) => [p.date, p.level]));
   const usd = old.dates.map((d, i) => (old.usd?.[i] > 0 ? old.usd[i] : official.has(d) ? round(official.get(d), 6) : null));
+  const out = { ...old, dates: [...old.dates], levels: [...old.levels], usd };
+  const median = (xs) => xs.filter((x) => x > 0).sort((x, y) => x - y)[xs.filter((x) => x > 0).length >> 1];
   const first = usd.findIndex((v) => v > 0);
-  if (first < 0) return 0;
-  let estimated = null;
   if (first > 0) {
     const ecbRates = asOf(await ecb('EXR/D.USD.EUR.SP00.A', addDays(old.dates[0], -10)), old.dates);
-    const ratios = usd.map((v, i) => (v > 0 && ecbRates[i] > 0 ? v / (old.levels[i] * ecbRates[i]) : null)).filter(Boolean).sort((x, y) => x - y);
-    const k = ratios[ratios.length >> 1];
+    const k = median(usd.map((v, i) => (v > 0 && ecbRates[i] > 0 ? v / (old.levels[i] * ecbRates[i]) : 0)));
     if (k) {
-      estimated = old.dates[first];
+      out.usdEstimatedBefore = old.dates[first];
       for (let i = 0; i < first; i++) if (ecbRates[i] > 0) usd[i] = round(old.levels[i] * ecbRates[i] * k, 6);
     }
   }
-  const added = usd.filter((v, i) => v > 0 && !(old.usd?.[i] > 0)).length;
-  if (added) fs.writeFileSync(filePath(spec.id, dir), `${JSON.stringify({ ...old, ...(estimated && { usdEstimatedBefore: estimated }), usd })}\n`);
-  return added;
+  const last = old.dates.at(-1);
+  const news = points.filter((p) => p.date > last);
+  if (news.length) {
+    const fx = await fixing();
+    const k = median(old.dates.map((d, i) => (usd[i] > 0 && fx.has(d) ? old.levels[i] / usd[i] / fx.get(d) : 0)));
+    for (const p of k ? news : []) {
+      if (!fx.has(p.date)) break; // pas de trou : la suite à la prochaine mise à jour
+      out.dates.push(p.date);
+      out.levels.push(round(p.level * fx.get(p.date) * k, 6));
+      usd.push(round(p.level, 6));
+    }
+  }
+  const added = out.dates.length - old.dates.length;
+  if (added) {
+    out.updated = today();
+    if (!old.extendedFrom) Object.assign(out, { extendedFrom: out.dates[old.dates.length], source: `${old.source || 'MSCI'} ; depuis le ${out.dates[old.dates.length]}, niveaux officiels publiés par Xtrackers` });
+  }
+  return added || usd.some((v, i) => v > 0 && !(old.usd?.[i] > 0)) ? out : null;
 }
 
 /**
@@ -441,6 +497,10 @@ export async function updateBacktestData({ dir = defaultBacktestDir(), only = nu
   if (!dryRun) fs.mkdirSync(dir, { recursive: true });
   const results = [];
   let msciRefused = null; // MSCI refuse ce serveur : une seule demande, pas une par série
+  const memo = new Map(); // fiches Xtrackers et change du fixing : une fois par mise à jour
+  const once = (key, fn) => memo.get(key) || memo.set(key, fn()).get(key);
+  const charts = (x) => once(x.isin, () => xtrackersIndex(x.isin, x.index));
+  const fixing = () => once('fixing', () => xtrackersFixing(dir, charts));
   for (const spec of [...SERIES, RATE, USD_RATE]) {
     if (only && !only.includes(spec.id)) continue;
     const old = full ? null : readSeries(spec.id, dir);
@@ -450,7 +510,7 @@ export async function updateBacktestData({ dir = defaultBacktestDir(), only = nu
     const prevCount = oldPoints.length;
     // MSCI et Yahoo révisent parfois les derniers jours : on reprend deux semaines.
     const resume = (points) => (points.length ? addDays(points[points.length - 1].date, -14) : FIRST_DATE);
-    const from = resume(oldPoints);
+    const from = old?.extendedFrom ? addDays(old.extendedFrom, -14) : resume(oldPoints);
     try {
       let extra;
       let fresh;
@@ -464,14 +524,19 @@ export async function updateBacktestData({ dir = defaultBacktestDir(), only = nu
           if (!old && eur.estimatedBefore) extra.variant += `, avant le ${eur.estimatedBefore} : indice de cours + dividende net estimé à ${String(spec.yield || 1).replace('.', ',')} %/an`;
         } catch (e) {
           if (e.status === 403) msciRefused = e;
-          // La série reste telle quelle ; ses niveaux en dollars, s'ils manquent, viennent d'Xtrackers.
-          const added = old && !dryRun ? await xtrackersUsd(spec, old, dir).catch(() => 0) : 0;
-          if (added) log(`${spec.label} : ${added} niveaux en dollars repris chez Xtrackers`);
-          throw e;
+          if (!old || !spec.xtrackers || full) throw e;
+          const next = await xtrackersUpdate(spec, old, dir, charts, fixing).catch((x) => {
+            throw Object.assign(new Error(`${e.message} ; Xtrackers : ${x.message}`), { status: e.status });
+          });
+          if (next && !dryRun) fs.writeFileSync(filePath(spec.id, dir), `${JSON.stringify(next)}\n`);
+          const now = next || old;
+          results.push({ id: spec.id, label: spec.label, status: 'ok', via: 'xtrackers', first: now.dates[0], last: now.dates.at(-1), count: now.dates.length, added: now.dates.length - prevCount });
+          log(`${spec.label} : MSCI refuse (${e.message}), série suivie chez Xtrackers jusqu'au ${now.dates.at(-1)} (+${now.dates.length - prevCount})`);
+          continue;
         }
         // Niveaux en dollars : indices à levier en dollars, et change du fixing. Un échec ne perd pas la série en euros.
         try {
-          usd = mergePoints(oldUsd, (await msciNet(spec, resume(oldUsd), 'USD', !oldUsd.length)).points);
+          usd = mergePoints(oldUsd, (await msciNet(spec, old?.extendedFrom && oldUsd.length ? from : resume(oldUsd), 'USD', !oldUsd.length)).points);
         } catch (e) {
           usd = oldUsd;
           log(`${spec.label} : niveaux en dollars indisponibles (${e.message})`);

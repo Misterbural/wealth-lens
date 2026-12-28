@@ -261,9 +261,12 @@ fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tr
 - **Indice** : la série quotidienne du backtest, dividendes nets réinvestis, avec son niveau en euros et en dollars. Les
   indices MSCI viennent de MSCI dans les deux devises. S&P 500 : cours plus 70 % du dividende (la retenue de 30 % de
   l'indice net que suivent les ETF européens). Nasdaq-100 : cours plus dividende net estimé année par année (signalé :
-  juste à environ 0,05 point par an). Si MSCI refuse le serveur (HTTP 403, vu en décembre 2026), la série en euros garde
-  ses derniers points, ses niveaux en dollars manquants viennent de l'ETF Xtrackers du même indice (niveaux officiels,
-  même base ; cours de référence BCE avant le premier), et le panneau dit où la série s'arrête. Les deux sont convertis au change que donnent les deux niveaux de MSCI, le fixing de
+  juste à environ 0,05 point par an). Si MSCI refuse le serveur (HTTP 403, vu en décembre 2026), les séries World,
+  ACWI, USA, Emerging Markets et World Momentum se prolongent avec les niveaux officiels en dollars que publie l'ETF
+  Xtrackers du même indice (même base, avec une semaine de retard environ). Le change du fixing vient du MSCI ACWI :
+  en dollars chez Xtrackers, et en euros par calcul inverse de sa version ×2 (SC2X). Vérifié sur sept semaines : à
+  0,0001 % des niveaux de MSCI. Europe et World Quality gardent leurs derniers points. Une série en retard de plus de
+  trois semaines est signalée dans le panneau. Dès que MSCI répond, ses niveaux remplacent les autres. Les deux sont convertis au change que donnent les deux niveaux de MSCI, le fixing de
   16 h à Londres, celui des ETF aussi ; cours de référence BCE si MSCI manque.
 - **ETF à levier** : l'indice est reconstitué jour par jour, `L × rendement de l'indice − (L − 1) × taux au jour le jour ×
   jours/360`, dans la devise où son indice à levier est calculé : en euros avec l'€STR (CL2), ou en dollars avec les Fed

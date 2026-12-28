@@ -234,9 +234,12 @@ shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
 - **Index**: the daily backtest series, net dividends reinvested, with its level in euros and in dollars. MSCI indices
   come from MSCI in both currencies. S&P 500: price plus 70 % of the dividend (the 30 % withholding tax of the net
   index European ETFs track). Nasdaq-100: price plus a net dividend estimated year by year (flagged: right to about
-  0.05 points a year). If MSCI refuses the server (HTTP 403, seen in December 2026), the euro series keeps its last
-  points, its missing dollar levels come from the Xtrackers ETF on the same index (official levels, same base; ECB
-  reference rate before the first one), and the panel says where the series stops. Both are converted at the exchange rate implied by MSCI's two levels, the 4 pm London fixing ETFs
+  0.05 points a year). If MSCI refuses the server (HTTP 403, seen in December 2026), the World, ACWI,
+  USA, Emerging Markets and World Momentum series go on with the official dollar levels published by the Xtrackers ETF on
+  the same index (same base, about a week late). The fixing rate comes from the MSCI ACWI: in dollars at Xtrackers, and in
+  euros by solving its ×2 version (SC2X) backwards. Checked over seven weeks: within 0.0001 % of MSCI's levels. Europe and
+  World Quality keep their last points. The panel flags a series more than three weeks late. As soon as MSCI answers, its
+  levels replace the others. Both are converted at the exchange rate implied by MSCI's two levels, the 4 pm London fixing ETFs
   use too; ECB reference rate if MSCI is missing.
 - **Leveraged ETFs**: the index is rebuilt day by day, `L × index return − (L − 1) × overnight rate × days/360`, in the
   currency its leveraged index is computed in: euros with the €STR (CL2), or dollars with the Fed funds rate then the
