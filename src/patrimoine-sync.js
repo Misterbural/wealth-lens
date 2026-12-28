@@ -17,6 +17,9 @@
 //   (mouvement « frais » par ligne, quantité de la position diminuée d'autant).
 // Aucune action n'est demandée : le planificateur tourne dans le serveur.
 
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { recordIndexEvent } from './index-source-status.js';
 import { ALL_BENCHMARKS, benchmarkKey, BENCHMARKS, BOND_BENCHMARKS, CRYPTO_BENCHMARK, ledger, positionKey } from './patrimoine-ledger.js';
 import { r2ConfigFromEnv, uploadBackup } from './r2-backup.js';
@@ -474,25 +477,30 @@ export async function runSchedule(store, { days = SNAPSHOT_DAYS, now = new Date(
  * getBank : soldes bancaires par open banking (voir patrimoine-bank.js), facultatif.
  * getToday : récapitulatif de séance en notification (voir patrimoine-today.js), facultatif.
  */
-const offsite = { date: null, done: false, tries: 0 };
+const offsite = { date: null, sent: new Set(), tries: 0 };
 /**
- * Envoie la sauvegarde du jour dans le bucket R2 (voir r2-backup.js). Une fois par jour ;
- * en cas d'échec, nouvel essai aux passages suivants, 6 au plus. Renvoie le nom envoyé ou null.
+ * Envoie dans le bucket R2 (voir r2-backup.js) la sauvegarde du jour et, si elle est là, la copie de
+ * l'historique des indices (voir indices-backup.js). Chacune une fois par jour ; en cas d'échec, nouvel
+ * essai aux passages suivants, 6 au plus. Renvoie les noms envoyés ou null.
  */
 export async function offsiteBackup(store, date, log = console.log, { config = r2ConfigFromEnv(), upload = uploadBackup } = {}) {
   if (!config) return null;
-  if (offsite.date !== date) Object.assign(offsite, { date, done: false, tries: 0 });
+  if (offsite.date !== date) Object.assign(offsite, { date, sent: new Set(), tries: 0 });
   const file = store.backupFile?.(date);
-  if (offsite.done || offsite.tries >= 6 || !file) return null;
-  offsite.tries++;
+  if (offsite.tries >= 6 || !file) return null;
+  const indices = path.join(path.dirname(file), `indices-${date}.json.gz`);
+  const keys = [];
   try {
-    const key = await upload(file, config);
-    offsite.done = true;
-    return key;
+    for (const f of [file, indices]) {
+      if (offsite.sent.has(f) || (f === indices && !fs.existsSync(f))) continue;
+      keys.push(await upload(f, config));
+      offsite.sent.add(f);
+    }
   } catch (e) {
+    offsite.tries++;
     log(`patrimoine : sauvegarde hors serveur en échec, essai ${offsite.tries}/6 (${e.message})`);
-    return null;
   }
+  return keys.join(', ') || null;
 }
 
 const periodicState = { rebalanceDate: null, rebalanceSlot: null, indexRefreshDate: null, backtestWeek: null, activeFundsDate: null, updateCheckDate: null };
@@ -642,7 +650,7 @@ export async function runPeriodicJobs(
 
 export function startScheduler(
   getStore,
-  { log = console.log, getAlerts = null, notify = null, getReports = null, getBank = null, getToday = null, getRebalances = null, getIndicesData = null, afterIndicesRefresh = null, getUpdates = null, getPush = null, refreshBacktest = null, refreshActiveFunds = null, warmIndexPages = null } = {},
+  { log = console.log, getAlerts = null, notify = null, getReports = null, getBank = null, getToday = null, getRebalances = null, getIndicesData = null, afterIndicesRefresh = null, getUpdates = null, getPush = null, refreshBacktest = null, refreshActiveFunds = null, warmIndexPages = null, backupIndices = null } = {},
 ) {
   const days = String(process.env.WEALTH_LENS_SNAPSHOT_DAYS || process.env.PATRIMOINE_SNAPSHOT_DAYS || SNAPSHOT_DAYS.join(','))
     .split(',')
@@ -662,6 +670,12 @@ export function startScheduler(
 
       const saved = store.backup?.({ date: now.date });
       if (saved) done.push(`backup ${saved}`);
+      try {
+        const copy = backupIndices?.(now.date);
+        if (copy) done.push(`index history backup ${copy}`);
+      } catch (e) {
+        log(`wealth-lens: index history backup failed (${e.message})`);
+      }
       const sent = await offsiteBackup(store, now.date, log);
       if (sent) done.push(`off-site backup uploaded (${sent})`);
       if (done.length) log(`wealth-lens: ${done.join('; ')}`);

@@ -14,6 +14,7 @@ import { backtestNeedsUpgrade, isBacktestHydrated, readSeries, SERIES, RATE, upd
 import { loadCatalog } from './catalog.js';
 import { defaultBacktestDir, defaultDataDir, defaultSnapshotPath } from './data-dir.js';
 import { hasAnyActiveFundReports, updateFunds } from './fund-update.js';
+import { backupIndices, restoreIndices } from './indices-backup.js';
 import { isEquityRow } from './normalize.js';
 import { loadSnapshot, SNAPSHOT_VERSION, writeSnapshot } from './reference.js';
 import { describeSource, fetchRaw } from './sources.js';
@@ -84,6 +85,7 @@ export function createHydrator({
   dataDir = defaultDataDir(),
   backtestDir = dataDir ? path.join(dataDir, 'backtest') : defaultBacktestDir(),
   snapshotPath = dataDir ? path.join(dataDir, 'reference-snapshot.json.gz') : defaultSnapshotPath(),
+  backupsDir = dataDir ? path.join(dataDir, 'backups') : null,
   backtestUpdater = null,
   referenceUpdater = null,
   activeFundsUpdater = null,
@@ -129,6 +131,14 @@ export function createHydrator({
 
   async function hydrateBacktest({ force = false } = {}) {
     if (!backtestDir) return { skipped: true, reason: 'no-data-dir', added: 0 };
+    if (!inFlight.backtest) {
+      try {
+        const restored = restoreIndices({ dir: backtestDir, backupsDir });
+        if (restored.length) log(`wealth-lens: backtest series restored from backup (${restored.join(', ')})`);
+      } catch (e) {
+        log(`wealth-lens: backtest series restore failed (${e.message})`);
+      }
+    }
     // Séries d'une version antérieure (sans niveaux ni taux en dollars) : complétées, elles restent lisibles entre-temps.
     if (!force && isBacktestHydrated(backtestDir) && !backtestNeedsUpgrade(backtestDir)) return { skipped: true, reason: 'already-ready', added: 0 };
     if (inFlight.backtest) return inFlight.backtest;
@@ -262,9 +272,13 @@ export function createHydrator({
     return { backtest, reference, activeFunds };
   }
 
+  /** Copie du jour de l'historique des indices ; pas pendant un import, qui la rendrait incomplète. */
+  const backupBacktest = (date) => (state.backtest.loading ? null : backupIndices({ dir: backtestDir, backupsDir, date }));
+
   return {
     dataDir,
     backtestDir,
+    backupBacktest,
     snapshotPath,
     status,
     hydrateBacktest,

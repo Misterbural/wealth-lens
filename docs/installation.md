@@ -224,7 +224,7 @@ When both are set, Wealth Lens cryptographically verifies the `Cf-Access-Jwt-Ass
 
 ## Automated SQLite Backups to Cloudflare R2
 
-Wealth Lens can push encrypted / private off-site SQLite snapshots directly to **Cloudflare R2** (free tier includes 10 GB/month) by setting `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` in `.env`, or you can mirror local SQLite backups with `rclone`:
+Wealth Lens can push private off-site copies of the database and index history directly to **Cloudflare R2** (free tier includes 10 GB/month) by setting `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` in `.env`, or you can mirror local SQLite backups with `rclone`:
 
 1. Create a private R2 bucket (e.g. `wealth-lens-backups`) and an R2 API token with Object Read & Write permissions on that bucket.
 2. Either set the `R2_*` variables in `.env` or configure `rclone` (`rclone config` → S3 → Cloudflare R2) with remote name `r2` and a daily cron job:
@@ -234,6 +234,8 @@ Wealth Lens can push encrypted / private off-site SQLite snapshots directly to *
 ```
 
 To restore a backup, stop Wealth Lens and copy any backup file back over `wealth-lens.db` (or restore a JSON export from **Backup & data import**).
+
+The index history (tracking gaps, backtest) is copied every day next to the database, in `backups/indices-YYYY-MM-DD.json.gz` (14 copies kept), and sent to R2 with it: MSCI refuses some servers, so these series cannot always be downloaded again. To restore it on a new server, put the latest `indices-….json.gz` file in the `backups` folder next to `wealth-lens.db`, then start Wealth Lens: missing or unreadable series are put back, those already there are left alone.
 
 ---
 

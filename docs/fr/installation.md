@@ -224,7 +224,7 @@ Lorsque les deux variables sont définies, Wealth Lens vérifie cryptographiquem
 
 ## Sauvegardes SQLite automatiques vers Cloudflare R2
 
-Wealth Lens peut envoyer des copies SQLite hors site vers **Cloudflare R2** (10 Go gratuits/mois) en renseignant `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` et `R2_SECRET_ACCESS_KEY` dans `.env`, ou via `rclone` :
+Wealth Lens peut envoyer des copies de la base et de l’historique des indices hors site vers **Cloudflare R2** (10 Go gratuits/mois) en renseignant `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` et `R2_SECRET_ACCESS_KEY` dans `.env`, ou via `rclone` :
 
 1. Créez un bucket R2 privé (ex. `wealth-lens-backups`) et un jeton API R2 avec accès lecture/écriture sur ce bucket.
 2. Renseignez les variables `R2_*` dans `.env`, ou configurez `rclone` (`rclone config` → S3 → Cloudflare R2) sous le nom `r2` avec une tâche cron quotidienne :
@@ -234,6 +234,8 @@ Wealth Lens peut envoyer des copies SQLite hors site vers **Cloudflare R2** (10 
 ```
 
 Pour restaurer, arrêtez Wealth Lens et remplacez `wealth-lens.db` par l’une des sauvegardes (ou importez une sauvegarde JSON depuis **Sauvegarde et import des données**).
+
+L’historique des indices (écarts de suivi, backtest) est copié chaque jour à côté de la base, dans `backups/indices-AAAA-MM-JJ.json.gz` (14 copies gardées), et envoyé vers R2 avec elle : MSCI refuse certains serveurs, ces séries ne se retéléchargent donc pas toujours. Pour le restaurer sur un nouveau serveur, placez le dernier fichier `indices-….json.gz` dans le dossier `backups`, à côté de `wealth-lens.db`, puis démarrez Wealth Lens : les séries absentes ou illisibles sont remises, celles déjà en place ne changent pas.
 
 ---
 
