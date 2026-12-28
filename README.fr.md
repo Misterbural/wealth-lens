@@ -77,7 +77,7 @@ Visualisez précisément vos flux financiers grâce au diagramme Sankey interact
 </table>
 
 ### 6. Backtest historique de stratégies
-Comparez deux stratégies Actions rejouées jour par jour depuis 1999 (en EUR dividendes nets réinvestis), avec prise en charge des ETF à levier journalier (coût de financement €STR), des versements programmés (DCA), des bandes de rééquilibrage, du rééquilibrage calendaire et des frais de courtage.
+Comparez deux stratégies Actions rejouées jour par jour depuis 1999 (en EUR dividendes nets réinvestis), avec prise en charge des ETF à levier journalier (coût de financement €STR ou SOFR), des versements programmés (DCA), des bandes de rééquilibrage, du rééquilibrage calendaire et des frais de courtage.
 
 Au lancement de l’application et à chaque changement de profil, le **capital de départ est automatiquement initialisé sur le montant de la poche Actions long terme de votre patrimoine** (modifiable librement durant la session avec réinitialisation en un clic), et la stratégie A est synchronisée avec votre cible Actions.
 

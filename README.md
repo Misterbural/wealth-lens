@@ -77,7 +77,7 @@ Understand where every euro goes with interactive Sankey cashflow charts (net or
 </table>
 
 ### 6. Historical Strategy Backtester
-Compare two daily-replayed equity strategies going back to 1999 in EUR net total return — complete with daily leveraged ETFs (€STR financing), recurring DCA contributions, rebalancing bands, calendar rebalancing, and brokerage fees.
+Compare two daily-replayed equity strategies going back to 1999 in EUR net total return — complete with daily leveraged ETFs (€STR or SOFR financing), recurring DCA contributions, rebalancing bands, calendar rebalancing, and brokerage fees.
 
 On launch and on profile switch, **Starting Capital automatically defaults to your profile's long-term equity sleeve** (editable for the session with a one-click reset), and Strategy A syncs directly with your target equity allocation.
 

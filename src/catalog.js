@@ -20,6 +20,9 @@ function trackingList(list) {
       leverage: [2, 3].includes(Number(x.leverage)) ? Number(x.leverage) : 1,
       leverageBase: x.leverage_base === 'USD' || x.leverage_base === 'EUR' ? x.leverage_base : null,
       ter: Number.isFinite(Number(x.ter)) && x.ter !== undefined ? Number(x.ter) : null,
+      // Date d'où partent des données comparables, et particularité à signaler ({ fr, en }).
+      since: /^\d{4}-\d{2}-\d{2}$/.test(String(x.since || '')) ? String(x.since) : null,
+      note: x.note?.fr && x.note?.en ? { fr: String(x.note.fr), en: String(x.note.en) } : null,
     }));
 }
 

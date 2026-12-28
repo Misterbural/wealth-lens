@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { RATE, SERIES, writeManifest } from '../../src/backtest-data.js';
+import { RATE, SERIES, writeManifest, USD_RATE } from '../../src/backtest-data.js';
 import { writeReport } from '../../src/fund-update.js';
 import { targetReportDir } from '../../src/report.js';
 
@@ -45,20 +45,14 @@ export function writeSyntheticBacktest(dir, { from = '1998-12-31', to = '2026-11
     if (y < 2022) return -0.4;
     return 3.0;
   });
-  fs.writeFileSync(
-    path.join(dir, `${RATE.id}.json`),
-    `${JSON.stringify({
-      id: RATE.id,
-      label: RATE.label,
-      kind: 'rate',
-      currency: 'EUR',
-      variant: 'synthetic test rate',
-      source: 'synthetic fixture',
-      updated: to,
-      dates,
-      levels: rateLevels,
-    })}\n`,
-  );
+  for (const [spec, currency, levels] of [[RATE, 'EUR', rateLevels], [USD_RATE, 'USD', rateLevels.map((v) => v + 1)]]) {
+    fs.writeFileSync(
+      path.join(dir, `${spec.id}.json`),
+      `${JSON.stringify({ id: spec.id, label: spec.label, kind: 'rate', currency, variant: 'synthetic test rate', source: 'synthetic fixture', updated: to, dates, levels })}\n`,
+    );
+  }
+  // Synthetic EUR/USD: slow waves around 1.15 dollar per euro.
+  const eurusd = dates.map((_, i) => 1.15 + 0.12 * Math.sin(i / 260));
 
   // Synthetic equity indices with realistic drift (~7%/yr), ~14% annualized vol, and drawdown cycles.
   SERIES.forEach((spec, idx) => {
@@ -88,6 +82,7 @@ export function writeSyntheticBacktest(dir, { from = '1998-12-31', to = '2026-11
         updated: to,
         dates,
         levels,
+        usd: levels.map((v, i) => Math.round(v * eurusd[i] * 1e6) / 1e6),
       })}\n`,
     );
   });

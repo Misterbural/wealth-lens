@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { isBacktestHydrated, readSeries, SERIES, RATE, updateBacktestData } from './backtest-data.js';
+import { backtestNeedsUpgrade, isBacktestHydrated, readSeries, SERIES, RATE, updateBacktestData } from './backtest-data.js';
 import { loadCatalog } from './catalog.js';
 import { defaultBacktestDir, defaultDataDir, defaultSnapshotPath } from './data-dir.js';
 import { hasAnyActiveFundReports, updateFunds } from './fund-update.js';
@@ -129,7 +129,8 @@ export function createHydrator({
 
   async function hydrateBacktest({ force = false } = {}) {
     if (!backtestDir) return { skipped: true, reason: 'no-data-dir', added: 0 };
-    if (!force && isBacktestHydrated(backtestDir)) return { skipped: true, reason: 'already-ready', added: 0 };
+    // Séries d'une version antérieure (sans niveaux ni taux en dollars) : complétées, elles restent lisibles entre-temps.
+    if (!force && isBacktestHydrated(backtestDir) && !backtestNeedsUpgrade(backtestDir)) return { skipped: true, reason: 'already-ready', added: 0 };
     if (inFlight.backtest) return inFlight.backtest;
 
     state.backtest.loading = true;

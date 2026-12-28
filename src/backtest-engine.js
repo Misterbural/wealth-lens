@@ -7,6 +7,9 @@
 //   rendement du jour = L × rendement de l'indice en euros
 //                     − (L − 1) × taux au jour le jour (EONIA puis €STR) × jours / 360
 //                     − écart de suivi annuel (« tracking difference ») × jours / 365
+// Indice à levier en dollars (LEVERAGE_BASE : MSCI World ×2, Nasdaq-100 ×2) : même calcul sur l'indice en
+// dollars, financé au taux en dollars (Fed funds puis SOFR), puis une seule conversion en euros. C'est la
+// référence face à laquelle la fiche « ETF qui répliquent » mesure l'écart de suivi.
 // L'écart de suivi est le retard réel du fonds sur son indice (ou, pour un levier, sur L × indice
 // moins le financement), tel que publié dans les reportings : il regroupe déjà les frais courants,
 // le spread du swap, le prêt de titres, la fiscalité des dividendes... Une seule valeur par ligne,
@@ -16,13 +19,18 @@ export const DAY = 86400000;
 const isoDay = (t) => new Date(t).toISOString().slice(0, 10);
 const tOf = (iso) => Date.parse(`${iso}T00:00:00Z`);
 
+// Devise dans laquelle l'indice à levier est calculé, selon l'indice de base (`leverage_base` de
+// catalog.yaml, test à l'appui). Les autres : en euros.
+export const LEVERAGE_BASE = { msci_world: 'USD', nasdaq100: 'USD' };
+
 /**
  * Calendrier commun : toutes les dates de bourse des séries demandées entre from et to,
  * chaque niveau reporté au dernier connu (jour férié sur une place). Les dates avant que
  * toutes les séries aient un premier point sont écartées.
- * series : { id: { dates, levels } }, rate : { dates, levels } (taux en %).
+ * series : { id: { dates, levels, usd? } }, rate et usdRate : { dates, levels } (taux en %, en euros et en
+ * dollars). usd[id] : l'indice en dollars, null si la série ne l'a pas.
  */
-export function alignSeries(series, ids, rate, from = '0000', to = '9999') {
+export function alignSeries(series, ids, rate, from = '0000', to = '9999', usdRate = null) {
   const used = [...new Set(ids)];
   const missing = used.filter((id) => !series[id]?.dates?.length);
   if (missing.length) throw new Error(`Série absente : ${missing.join(', ')}`);
@@ -31,28 +39,26 @@ export function alignSeries(series, ids, rate, from = '0000', to = '9999') {
   const set = new Set();
   for (const id of used) for (const d of series[id].dates) if (d >= start && d <= to) set.add(d);
   const dates = [...set].sort();
-  const levels = {};
-  for (const id of used) {
-    const s = series[id];
+  const carry = (sDates, values, first) => {
     const out = new Float64Array(dates.length);
     let j = 0;
-    let last = NaN;
+    let last = first;
     for (let i = 0; i < dates.length; i++) {
-      while (j < s.dates.length && s.dates[j] <= dates[i]) last = s.levels[j++];
+      for (; j < sDates.length && sDates[j] <= dates[i]; j++) if (values[j] !== null) last = values[j];
       out[i] = last;
     }
-    levels[id] = out;
+    return out;
+  };
+  const levels = {};
+  const usd = {};
+  for (const id of used) {
+    const s = series[id];
+    levels[id] = carry(s.dates, s.levels, NaN);
+    const dollars = s.usd?.length === s.dates.length ? carry(s.dates, s.usd, NaN) : null;
+    usd[id] = dollars && dollars[0] > 0 ? dollars : null;
   }
-  const rates = new Float64Array(dates.length);
-  if (rate?.dates?.length) {
-    let j = 0;
-    let last = rate.levels[0];
-    for (let i = 0; i < dates.length; i++) {
-      while (j < rate.dates.length && rate.dates[j] <= dates[i]) last = rate.levels[j++];
-      rates[i] = last;
-    }
-  }
-  return { dates, times: dates.map(tOf), levels, rates };
+  const ratesOf = (r) => (r?.dates?.length ? carry(r.dates, r.levels, r.levels[0]) : null);
+  return { dates, times: dates.map(tOf), levels, usd, rates: ratesOf(rate) || new Float64Array(dates.length), usdRates: ratesOf(usdRate) };
 }
 
 /** Frais d'un ordre : commission (en % avec un minimum en euros) + demi-écart achat-vente estimé. */
@@ -95,6 +101,8 @@ export function simulate(strategy, market, opts) {
   const fees = opts.fees || {};
   const rebal = strategy.rebalance || {};
   const drag = lines.map(lineDrag);
+  // Lignes à levier dont l'indice est en dollars (repli en euros si les données en dollars manquent).
+  const dollars = lines.map((l) => (Number(l.leverage) > 1 && LEVERAGE_BASE[l.index] === 'USD' && market.usdRates ? market.usd?.[l.index] || null : null));
 
   const value = new Float64Array(n);
   const invested = new Float64Array(n);
@@ -139,10 +147,15 @@ export function simulate(strategy, market, opts) {
       const rf = (rates[i - 1] / 100) * (days / 360);
       for (let j = 0; j < k; j++) {
         const L = Number(lines[j].leverage) || 1;
-        const r = levels[lines[j].index][i] / levels[lines[j].index][i - 1] - 1;
+        const eur = levels[lines[j].index][i] / levels[lines[j].index][i - 1];
         const fee = (drag[j] / 100) * (days / 365);
-        const fin = (L - 1) * rf;
-        let rl = L * r - fin - fee;
+        const usd = dollars[j];
+        const fin = (L - 1) * (usd ? (market.usdRates[i - 1] / 100) * (days / 360) : rf);
+        let rl;
+        if (usd) {
+          const own = usd[i] / usd[i - 1]; // variation de l'indice en dollars ; eur / own : celle du change
+          rl = (1 + L * (own - 1) - fin) * (eur / own) - 1 - fee;
+        } else rl = L * (eur - 1) - fin - fee;
         if (rl < -0.95) rl = -0.95; // un ETF à levier ne perd jamais plus que sa valeur (coupe-circuit)
         financing += holdings[j] * fin;
         holdings[j] *= 1 + rl;
@@ -511,11 +524,11 @@ export function correlation(ma, mb) {
 
 /**
  * Backtest complet de plusieurs stratégies sur un même calendrier.
- * config : { start, end, initial, monthly, fees, strategies: [...] } ; data : { series: { id: {dates, levels} }, rate }.
+ * config : { start, end, initial, monthly, fees, strategies: [...] } ; data : { series: { id: {dates, levels, usd} }, rate, usdRate }.
  */
 export function runBacktest(config, data) {
   const ids = config.strategies.flatMap((s) => s.lines.map((l) => l.index));
-  const market = alignSeries(data.series, ids, data.rate, config.start || '0000', config.end || '9999');
+  const market = alignSeries(data.series, ids, data.rate, config.start || '0000', config.end || '9999', data.usdRate);
   if (market.dates.length < 30) throw new Error('Période trop courte : choisissez au moins quelques mois.');
   const opts = { ...config, fees: cleanFees(config.fees), initial: Math.max(0, Number(config.initial) || 0), monthly: Math.max(0, Number(config.monthly) || 0) };
   const results = config.strategies.map((s) => {

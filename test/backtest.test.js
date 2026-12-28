@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { alignSeries, annualReturns, computeMetrics, drawdowns, maxDrawdown, cleanFees, lineDrag, migrateLine, runBacktest, simulate, strategyFromTargets, tradeCost, twrIndex, xirr } from '../src/backtest-engine.js';
-import { asOf, mergePoints, parseEcbCsv, parseMsciLevels, splice, withYield } from '../src/backtest-data.js';
+import { asOf, impliedFx, mergePoints, netOfTax, parseNyFed, parseEcbCsv, parseMsciLevels, splice, withYield } from '../src/backtest-data.js';
 
 // Calendrier fictif : jours ouvrés à partir d'une date, niveaux donnés par une fonction.
 function fake(from, n, level) {
@@ -152,6 +152,41 @@ test('lecture des sources : MSCI, BCE, raccord et dividende estimé', () => {
   assert.deepEqual(mergePoints([{ date: 'a', level: 1 }, { date: 'b', level: 2 }], [{ date: 'b', level: 3 }]), [{ date: 'a', level: 1 }, { date: 'b', level: 3 }]);
   const y = withYield([{ date: '2000-01-01', level: 100 }, { date: '2001-01-01', level: 100 }], 1);
   assert.ok(Math.abs(y[1].level - 101) < 0.01);
+});
+
+test('dividende net, change implicite et taux en dollars', () => {
+  // Dividende net connu par année, taux par défaut sinon.
+  const y = withYield([{ date: '2000-01-01', level: 100 }, { date: '2001-01-01', level: 100 }, { date: '2002-01-01', level: 100 }], 1, { 2002: 3 });
+  assert.ok(Math.abs(y[1].level - 101) < 0.01 && Math.abs(y[2].level - 101 * 1.03) < 0.01);
+  // Rendement global net : cours + 70 % du dividende (cours +1 % ; rendement global +2 %).
+  const net = netOfTax([{ date: 'a', level: 200 }, { date: 'b', level: 204 }], [{ date: 'a', level: 100 }, { date: 'b', level: 101 }], 0.7);
+  assert.ok(Math.abs(net[1].level / net[0].level - 1.017) < 1e-12);
+  // Euros pour un dollar : rapport des niveaux dans les deux devises, au niveau du cours BCE.
+  const dates = ['2024-01-02', '2024-01-03', '2024-01-04'];
+  const fx = impliedFx({ dates, levels: [90, 91, 92], usd: [100, 100, null] }, [{ date: '2024-01-02', value: 1.25 }, { date: '2024-01-03', value: 1.25 }]);
+  assert.equal(fx.length, 2);
+  assert.ok(Math.abs(fx[1].value / fx[0].value - 91 / 90) < 1e-12 && Math.abs(fx[0].value - 0.8) < 1e-9);
+  assert.equal(impliedFx({ dates, levels: [1, 2, 3] }, []), null);
+  assert.deepEqual(parseNyFed({ refRates: [{ effectiveDate: '2026-12-24', percentRate: 3.6 }, { effectiveDate: '2026-12-23', percentRate: '3.61' }, { effectiveDate: 'x' }] }), [{ date: '2026-12-23', level: 3.61 }, { date: '2026-12-24', level: 3.6 }]);
+  assert.deepEqual(parseNyFed(null), []);
+});
+
+test('levier en dollars (MSCI World ×2) : indice en dollars, taux en dollars, puis conversion', () => {
+  // Indice immobile en dollars, euro qui perd 10 % puis les reprend : le change n'est pas doublé.
+  const usd = fake('2024-01-01', 60, () => 100);
+  const eur = usd.dates.map((_, i) => (i >= 20 && i < 40 ? 100 / 0.9 : 100));
+  const world = { dates: usd.dates, levels: eur, usd: usd.levels };
+  const run = (index, data) => {
+    const market = alignSeries({ [index]: data }, [index], flatRate(usd, 0), '0000', '9999', flatRate(usd, 3.6));
+    return simulate({ lines: [{ index, leverage: 2, weight: 100, td: 0 }], rebalance: {} }, market, { initial: 1000, monthly: 0, fees: noFees }).value;
+  };
+  const w = run('msci_world', world);
+  const days = (i) => (Date.parse(usd.dates[i]) - Date.parse(usd.dates[0])) / 86400000;
+  assert.ok(Math.abs(w[30] - (1000 / 0.9) * (1 - 0.036 * days(30) / 360)) < 0.05, String(w[30]));
+  // Indice à levier en euros (MSCI USA ×2) : le change est doublé, au taux en euros.
+  assert.ok(Math.abs(run('msci_usa', world)[30] - 1000 * (1 + 2 * (1 / 0.9 - 1))) < 0.01);
+  // Séries d'une version précédente, sans niveaux en dollars : calcul en euros comme avant.
+  assert.ok(Math.abs(run('msci_world', { dates: usd.dates, levels: eur })[30] - 1000 * (1 + 2 * (1 / 0.9 - 1))) < 0.01);
 });
 
 test('stratégie tirée de la cible : une ligne par poche, levier et fourchette repris', () => {

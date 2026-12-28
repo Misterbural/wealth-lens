@@ -1,27 +1,32 @@
 // Écart de suivi réel (tracking difference) de plusieurs ETF répliquant le même indice,
 // mesuré sur leur période commune, frais compris.
 //
-// - ETF : cours ajustés des distributions (Yahoo Finance, ou justETF), en euros, donc nets
-//   de tous les frais du fonds (frais courants, coûts de swap ou de prêt de titres, fiscalité
-//   des dividendes...).
-// - Indice : la série quotidienne du backtest (niveaux « net » en euros, dividendes nets
+// - ETF : valeurs liquidatives officielles d'Amundi pour ses ETF capitalisants (10 ans, puis cours de
+//   bourse avant) ; sinon cours de clôture ajustés des distributions (Yahoo Finance, ou justETF), en euros.
+//   Dans les deux cas, nets de tous les frais du fonds (frais courants, coûts de swap ou de prêt de titres,
+//   fiscalité des dividendes...).
+// - Indice : la série quotidienne du backtest (niveaux « net » en euros et en dollars, dividendes nets
 //   réinvestis), mise à jour chaque semaine. Pour un ETF à levier journalier, l'indice de
 //   référence est reconstitué jour par jour comme dans le backtest : L × rendement de l'indice
-//   − (L − 1) × taux au jour le jour en euros (€STR), base 360. L'écart mesuré se reporte donc
-//   tel quel dans le champ « écart de suivi » du backtest.
-// - Indice sans série (EURO STOXX 50, STOXX Europe 600, fonds actifs...) : les ETF sont
-//   comparés à celui qui a l'historique le plus long.
+//   − (L − 1) × taux au jour le jour, base 360, en euros (€STR) ou en dollars (Fed funds puis SOFR)
+//   selon la devise de l'indice à levier. L'écart mesuré se reporte donc tel quel dans le champ
+//   « écart de suivi » du backtest.
+// - Change : jamais un cours de marché de plus. Un indice a ses deux niveaux officiels, en euros et en
+//   dollars ; leur rapport est le change du fixing de l'indice (16 h à Londres), celui des ETF.
+// - Indice sans série (EURO STOXX 50, STOXX Europe 600, fonds actifs...) : les ETF sont comparés à l'un
+//   d'eux (capitalisant, sans levier, le plus gros avec au moins 3 ans d'historique).
 // - ETF comparés : mes lignes reliées à l'indice, la liste par défaut de l'indice (catalog.yaml
 //   `tracking_etfs`, ou l'ETF source d'un indice ajouté), puis les ISIN ajoutés à la main.
 //   Un ETF de la liste par défaut peut être masqué.
 // - Périodes : 1, 3, 5 et 10 ans et depuis le lancement, propres à chaque ETF.
 //
-// Écart annuel = rendement annualisé de l'ETF − rendement annualisé de l'indice (négatif :
-// l'ETF fait moins bien). Écart de suivi du backtest (coût, positif, retiré chaque jour) :
+// Tout part du rapport ETF / indice : écart total = rapport de fin ÷ rapport de début − 1 ; écart par an =
+// (1 + écart total)^(1/années) − 1, donc (1 + écart par an)^années redonne l'écart total (négatif : l'ETF
+// fait moins bien). Écart de suivi du backtest (coût, positif, retiré chaque jour) :
 // `drag` = −ln(écart cumulé)/années.
 
-import { readSeries, RATE, SERIES } from './backtest-data.js';
-import { fetchHistory as defaultFetchHistory, justEtfTotalReturn, yahooRawHistory, yahooSearchIsin } from './quotes.js';
+import { readSeries, RATE, SERIES, USD_RATE } from './backtest-data.js';
+import { amundiEtfNav, fetchHistory as defaultFetchHistory, justEtfTotalReturn, yahooRawHistory, yahooSearchIsin } from './quotes.js';
 
 export const ISIN_RE = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
 
@@ -55,14 +60,12 @@ const parisDay = (now = new Date()) => new Date(now.toLocaleString('en-US', { ti
 
 /** Séries d'indices disponibles pour la comparaison (identifiant = clé de l'indice). */
 export const BENCHMARK_IDS = SERIES.map((s) => s.id);
-// Indices dont la série n'est pas un vrai rendement global : écart seulement indicatif.
+// Indice dont la série n'est pas un vrai rendement global : écart à quelques centièmes près.
 const APPROX = {
-  nasdaq100: 'Nasdaq-100 : cours de l’indice + dividende net estimé (pas d’indice rendement global sur Yahoo).',
-  sp500: 'S&P 500 : indice rendement global brut (dividendes sans retenue à la source), alors que les ETF européens suivent la version nette. L’écart affiché est donc plus défavorable d’environ 0,2 à 0,3 %/an que celui publié par l’émetteur. Pour le backtest, qui utilise ce même indice brut, il est juste tel quel.',
+  nasdaq100: 'Nasdaq-100 : cours de l’indice + dividende net estimé année par année (pas d’indice rendement global gratuit). L’écart annuel est juste à environ 0,05 point près.',
 };
 const APPROX_EN = {
-  nasdaq100: 'Nasdaq-100: index price + estimated net dividend (no total-return index on Yahoo).',
-  sp500: 'S&P 500: gross total-return index (dividends without withholding tax), while European ETFs track the net version. The gap shown is therefore about 0.2 to 0.3 %/yr worse than the one the issuer publishes. For the backtest, which uses the same gross index, it is right as it is.',
+  nasdaq100: 'Nasdaq-100: index price + net dividend estimated year by year (no free total-return index). The yearly gap is right to about 0.05 points.',
 };
 
 /** Dernière valeur connue au plus tard à la date d (dates triées), ou null. */
@@ -104,13 +107,34 @@ export function leveragedSeries(series, leverage, rate = null) {
 }
 
 /**
- * Indice à levier calculé en dollars puis converti en euros (ETF dont l'indice à levier est en
- * dollars, comme l'Amundi MSCI World 2x) : chaque jour L × rendement en dollars − (L − 1) × taux
- * en dollars (bons du Trésor à 13 semaines), base 360, puis conversion au cours EUR/USD.
- * fx : dollars pour un euro.
+ * Dollars pour un euro au fixing de l'indice, d'après ses niveaux officiels en euros et en dollars
+ * (à une constante près : les deux bases MSCI diffèrent). null sans niveaux en dollars.
  */
-export function usdLeveragedSeries(series, leverage, usdRate, fx) {
-  const fxAt = (d) => valueAt(fx.dates, fx.levels, d);
+export function fixingFx(series) {
+  if (!series?.usd?.length) return null;
+  const keep = series.dates.map((_, i) => i).filter((i) => series.usd[i] > 0 && series.levels[i] > 0);
+  return keep.length >= 2 ? { dates: keep.map((i) => series.dates[i]), levels: keep.map((i) => series.usd[i] / series.levels[i]) } : null;
+}
+
+/** Série de change `fx` (quotidienne, à une constante près) remise à l'échelle de `scale` (rapport médian). */
+export function rescaleFx(fx, scale) {
+  if (!fx?.dates?.length || !scale?.dates?.length) return null;
+  const ratios = fx.dates.map((d, i) => valueAt(scale.dates, scale.levels, d) / fx.levels[i]).filter((x) => x > 0).sort((x, y) => x - y);
+  if (!ratios.length) return null;
+  const k = ratios[ratios.length >> 1];
+  return { dates: fx.dates, levels: fx.levels.map((v) => v * k) };
+}
+
+/**
+ * Indice à levier calculé en dollars puis converti en euros (ETF dont l'indice à levier est en
+ * dollars, comme l'Amundi MSCI World 2x) : chaque jour L × rendement en dollars − (L − 1) × taux au jour le
+ * jour en dollars, base 360. Le rendement en dollars et la conversion viennent des niveaux officiels de
+ * l'indice dans les deux devises (`series.usd`) ; `fx` (dollars pour un euro) ne sert que sans eux.
+ */
+export function usdLeveragedSeries(series, leverage, usdRate, fx = null) {
+  const change = fixingFx(series) || fx;
+  if (!change?.dates?.length) return null;
+  const fxAt = (d) => valueAt(change.dates, change.levels, d);
   const keep = series.dates.map((d, i) => (fxAt(d) > 0 ? i : -1)).filter((i) => i >= 0);
   if (keep.length < 2) return null;
   const dates = keep.map((i) => series.dates[i]);
@@ -196,6 +220,15 @@ function stdev(xs) {
   return Math.sqrt(xs.reduce((s, x) => s + (x - mean) ** 2, 0) / (xs.length - 1));
 }
 
+// Regroupements et divisions de parts : des rapports ronds.
+const SPLITS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 60, 75, 80, 100, 120, 125, 150, 200, 250, 300, 400, 500, 1000];
+/** Log d'un saut ramené au rapport de parts rond le plus proche s'il en est à moins de 1 % (298,7 → 300), sinon tel quel. */
+export function snapSplit(log) {
+  const ratio = Math.exp(Math.abs(log));
+  const n = SPLITS.find((x) => Math.abs(ratio / x - 1) < 0.01);
+  return n ? Math.sign(log) * Math.log(n) : log;
+}
+
 /**
  * Cours aberrants, sans toucher aux vrais décalages d'horaire (l'ETF coté à Paris à 17 h 30 rattrape
  * le lendemain un indice clos à New York à 22 h : le 9 avril 2025, plus de 10 % d'écart d'un jour) :
@@ -203,11 +236,14 @@ function stdev(xs) {
  *   en 3 séances au plus est retiré (cours isolé aberrant, ou décalage d'horaire : sans effet sur
  *   l'écart, seul compte le rapport ETF / indice des jours voisins) ;
  * - un saut d'un facteur 2,5 au moins qui ne se résorbe pas (unité qui change sur Yahoo, regroupement
- *   de parts mal ajusté), ou égal au cours EUR/USD du jour (cotation passée du dollar à l'euro sans
- *   conversion, comme plusieurs ETF iShares de Xetra le 1er novembre 2010) est corrigé pour la suite,
- *   d'après le rapport ETF / indice médian des 5 séances avant et après (un premier cours faux dans
- *   la nouvelle unité ne fausse pas tout le reste). Rien d'autre n'est corrigé : un écart
- *   plus modéré peut être un vrai décalage d'horaire qui met plusieurs jours à se résorber.
+ *   de parts mal ajusté) est corrigé pour la suite, d'après le rapport ETF / indice médian des 5 séances
+ *   avant et après (un premier cours faux dans la nouvelle unité ne fausse pas tout le reste), ramené au
+ *   rapport de parts rond le plus proche (300 pour 1) ;
+ * - un saut égal au cours EUR/USD du jour (cotation passée du dollar à l'euro sans conversion, comme
+ *   plusieurs ETF iShares et Invesco de Xetra, qui alternent même entre les deux de 2008 à début 2011) :
+ *   tout ce qui précède est abandonné, on ne sait pas dans quelle devise était chaque cours.
+ * Rien d'autre n'est corrigé : un écart plus modéré peut être un vrai décalage d'horaire qui met
+ * plusieurs jours à se résorber.
  * Renvoie { dates, levels, repaired }.
  */
 export function repairJumps(s, ref, leverage = 1, fx = null) {
@@ -237,10 +273,10 @@ export function repairJumps(s, ref, leverage = 1, fx = null) {
     const after = median(Array.from({ length: Math.min(5, n - i) }, (_, k) => logRel(i + k)));
     const robust = before !== null && after !== null ? after - before : null;
     // Garde-fou : l'estimation robuste doit rester proche du saut du jour (même changement d'unité).
-    return robust !== null && Math.abs(robust - lq[i]) < 0.15 ? robust : lq[i];
+    return snapSplit(robust !== null && Math.abs(robust - lq[i]) < 0.15 ? robust : lq[i]);
   };
-  const dates = [];
-  const levels = [];
+  let dates = [];
+  let levels = [];
   let factor = 1;
   let repaired = 0;
   for (let i = 0; i < n; i++) {
@@ -263,8 +299,12 @@ export function repairJumps(s, ref, leverage = 1, fx = null) {
       }
       // Changement de devise de cotation non converti (dollars → euros : saut égal au cours EUR/USD).
       const rate = fx ? valueAt(fx.dates, fx.levels, s.dates[i]) : null;
-      const currencySwitch = !lev && rate > 0 && Math.abs(lq[i]) > 0.18 && Math.min(Math.abs(lq[i] - Math.log(rate)), Math.abs(lq[i] + Math.log(rate))) < 0.03;
-      if (Math.abs(lq[i]) > hard || currencySwitch) {
+      if (!lev && rate > 0 && Math.abs(lq[i]) > 0.18 && Math.abs(Math.abs(lq[i]) - Math.abs(Math.log(rate))) < 0.07) {
+        dates = [];
+        levels = [];
+        factor = 1;
+        repaired += 1;
+      } else if (Math.abs(lq[i]) > hard) {
         factor /= Math.exp(jumpSize(i));
         repaired += 1;
       }
@@ -275,10 +315,86 @@ export function repairJumps(s, ref, leverage = 1, fx = null) {
   return { dates, levels, repaired };
 }
 
-// Lissage des extrémités : rapport ETF / indice en moyenne (géométrique) sur les 5 dernières séances.
-// Les cours de clôture de Paris (17 h 30) et l'indice (clôture de chaque marché, New York compris)
-// ne sont pas pris au même moment : un seul jour peut décaler l'écart de plusieurs dixièmes.
-const SMOOTH = 5;
+/**
+ * Valeurs liquidatives officielles d'un ETF → série en euros. Une valeur en dollars est convertie au change
+ * du fixing de l'indice ; une division ou un regroupement de parts (saut de plus de 35 % face à l'indice)
+ * est corrigé au rapport rond. rows : [{ date, price, currency }]. null si une valeur n'est pas convertible.
+ */
+export function navSeries(rows, ref, fx = null) {
+  const s = { dates: [], levels: [] };
+  for (const r of rows || []) {
+    const rate = r.currency === 'EUR' ? 1 : r.currency === 'USD' && fx ? valueAt(fx.dates, fx.levels, r.date) : null;
+    if (!(rate > 0)) return null;
+    s.dates.push(r.date);
+    s.levels.push(r.price / rate);
+  }
+  if (s.dates.length < 2) return null;
+  const rel = s.dates.map((d, i) => {
+    const v = valueAt(ref.dates, ref.levels, d);
+    return v > 0 ? s.levels[i] / v : null;
+  });
+  const levels = [];
+  let factor = 1;
+  for (let i = 0; i < s.dates.length; i++) {
+    if (i && rel[i] > 0 && rel[i - 1] > 0) {
+      const jump = Math.log(rel[i] / rel[i - 1]);
+      if (Math.abs(jump) > 0.3) factor /= Math.exp(snapSplit(jump));
+    }
+    levels.push(s.levels[i] * factor);
+  }
+  return { dates: s.dates, levels };
+}
+
+/** Moyenne tronquée : sans le cinquième le plus haut ni le cinquième le plus bas (cours isolés aberrants). */
+function trimmedMean(values) {
+  const xs = [...values].sort((x, y) => x - y);
+  const cut = Math.floor(xs.length / 5);
+  const kept = xs.slice(cut, xs.length - cut);
+  return kept.reduce((x, y) => x + y, 0) / kept.length;
+}
+
+/**
+ * Cours de bourse avant la première valeur liquidative, valeurs liquidatives ensuite. Le raccord se fait sur
+ * le rapport moyen des deux séries sur 40 séances communes. `navFrom` : première valeur liquidative.
+ */
+export function spliceNav(market, nav) {
+  const navFrom = nav.dates[0];
+  const k = market?.dates?.findIndex((d) => d >= navFrom) ?? -1;
+  const own = { ...nav, navFrom };
+  if (k < 1) return own;
+  const common = [];
+  for (let i = k; i < market.dates.length && common.length < 40; i++) common.push(Math.log(market.levels[i] / valueAt(nav.dates, nav.levels, market.dates[i])));
+  if (common.length < 20) return own;
+  const scale = Math.exp(trimmedMean(common));
+  return { dates: [...market.dates.slice(0, k), ...nav.dates], levels: [...market.levels.slice(0, k).map((v) => v / scale), ...nav.levels], navFrom, ...(market.repaired && { repaired: market.repaired }) };
+}
+
+// Lissage : le cours de clôture (17 h 30 à Paris) et l'indice (clôture de chaque marché, New York compris, au
+// change de 16 h à Londres) ne sont pas pris au même moment. D'un jour à l'autre, leur rapport varie de
+// 0,3 à 0,5 % sans que l'ETF y soit pour rien. On prend donc la moyenne tronquée du rapport sur 20 séances,
+// la même fenêtre au début et à la fin : l'erreur sur un an passe de 0,3 à 0,1 point environ (mesurée face
+// aux valeurs liquidatives officielles). Une valeur liquidative est, elle, calculée sur les mêmes cours et
+// le même change que l'indice : aucun lissage.
+const SMOOTH = 20;
+/** Sans valeurs liquidatives : deux fenêtres de lissage entières, une au départ et une à l'arrivée. */
+const MIN_SESSIONS = 2 * SMOOTH;
+/** Fenêtre de lissage d'une série de cours : 20 séances, un tiers de l'historique au plus pour un ETF récent. */
+const smoothWindow = (s) => Math.max(1, Math.min(SMOOTH, Math.floor(s.dates.length / 3)));
+/** Position de la dernière séance au plus tard à la date d, ou −1. */
+function indexAt(dates, d) {
+  let lo = 0;
+  let hi = dates.length - 1;
+  if (hi < 0 || dates[0] > d) return -1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (dates[mid] <= d) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+/** Une date où les deux séries sont prises aux mêmes cours : valeur liquidative face à l'indice, ou face à une autre. */
+const isExact = (a, b, d) => a.navFrom <= d && (b.official || b.navFrom <= d);
+
 const logRatios = new WeakMap();
 function smoothedRatio(a, b, d) {
   let byRef = logRatios.get(a);
@@ -291,18 +407,33 @@ function smoothedRatio(a, b, d) {
     });
     byRef.set(b, lr);
   }
-  let lo = 0;
-  let hi = a.dates.length - 1;
-  if (hi < 0 || a.dates[0] > d) return null;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (a.dates[mid] <= d) lo = mid;
-    else hi = mid - 1;
-  }
+  const last = indexAt(a.dates, d);
+  if (last < 0) return null;
+  const n = isExact(a, b, a.dates[last]) ? 1 : smoothWindow(a);
   const xs = [];
-  const n = a.smooth || SMOOTH;
-  for (let k = lo; k >= 0 && xs.length < n; k--) if (lr[k] !== null) xs.push(lr[k]);
-  return xs.length ? Math.exp(xs.reduce((x, y) => x + y, 0) / xs.length) : null;
+  for (let k = last; k >= 0 && xs.length < n; k--) if (lr[k] !== null) xs.push(lr[k]);
+  return xs.length ? Math.exp(trimmedMean(xs)) : null;
+}
+
+/**
+ * Première date mesurable d'un ETF face à sa référence : toute la fenêtre de lissage derrière elle, pour que
+ * le rapport de départ soit aussi sûr que celui d'arrivée.
+ */
+function firstMeasurable(a, b) {
+  const first = Math.max(0, a.dates.findIndex((d) => d >= b.dates[0]));
+  if (isExact(a, b, a.dates[first])) return a.dates[first];
+  const market = a.dates[Math.min(first + smoothWindow(a) - 1, a.dates.length - 1)];
+  // Série de cours très courte avant les valeurs liquidatives : partir de la première d'entre elles.
+  return a.navFrom && a.navFrom < market && isExact(a, b, a.navFrom) ? a.navFrom : market;
+}
+
+/** Dernière séance où chaque ETF est réellement coté, au plus tard à la dernière date de sa référence. */
+function lastCommon(pairs) {
+  const max = pairs.map(([a, b]) => [a.dates.at(-1), b.dates.at(-1)].sort()[0]).sort()[0];
+  const sets = pairs.map(([a]) => new Set(a.dates.slice(-400)));
+  const dates = pairs[0][0].dates;
+  for (let i = indexAt(dates, max); i >= 0; i--) if (sets.every((x) => x.has(dates[i]))) return dates[i];
+  return max;
 }
 
 /**
@@ -330,7 +461,7 @@ function compare(a, b, start, end) {
   const r0 = smoothedRatio(a, b, start);
   const r1 = smoothedRatio(a, b, end);
   if (!(b0 > 0 && b1 > 0 && r0 > 0 && r1 > 0) || !(years > 0)) return null;
-  const ratio = r1 / r0; // écart cumulé (1 = aucun écart)
+  const ratio = r1 / r0; // écart cumulé (1 = aucun écart), mêmes fenêtres au départ et à l'arrivée
   const grid = monthGrid(start, end);
   const gap = grid.map((d) => {
     const r = smoothedRatio(a, b, d);
@@ -353,7 +484,7 @@ function compare(a, b, start, end) {
     const rb = (at(b, to) / at(b, from) - 1) * 100;
     const g = smoothedRatio(a, b, to) / smoothedRatio(a, b, from);
     const ra = ((at(b, to) / at(b, from)) * g - 1) * 100;
-    yearly.push({ year: y, from, to, partial: from !== `${y - 1}-12-31` || to !== `${y}-12-31`, etf: round(ra, 3), index: round(rb, 3), diff: round(ra - rb, 3) });
+    yearly.push({ year: y, from, to, partial: from !== `${y - 1}-12-31` || to !== `${y}-12-31`, etf: round(ra, 3), index: round(rb, 3), diff: round((g - 1) * 100, 3) });
   }
   const indexRatio = b1 / b0;
   const annualA = annualize(indexRatio * ratio, years);
@@ -368,10 +499,12 @@ function compare(a, b, start, end) {
     indexTotal: round((indexRatio - 1) * 100, 3),
     // Écart cumulé sur la période (%), rapport ETF / indice : −1 = 1 % de moins que l'indice.
     gapTotal: round((ratio - 1) * 100, 3),
+    // Écart par an, composé : (1 + diff)^années = écart cumulé. La différence des deux rendements
+    // annualisés dépendrait du niveau de l'indice (presque double à +20 %/an) et ne redonnerait pas l'écart total.
     // Moins de 6 mois : pas d'écart annualisé (quelques jours d'écart, annualisés, ne veulent rien dire).
-    diff: years >= 0.5 && annualA !== null && annualB !== null ? round(annualA - annualB, 3) : null,
+    diff: years >= 0.5 ? round(annualize(ratio, years), 3) : null,
     // Retard continu (%/an) : −ln(écart cumulé)/années, la forme du champ « écart de suivi » du backtest
-    // (frais retirés jour après jour) ; ≈ écart annuel ÷ (1 + rendement de l'indice).
+    // (frais retirés jour après jour) ; à peine différent de l'écart par an.
     drag: years >= 0.5 ? round((-Math.log(ratio) / years) * 100, 3) : null,
     trackingError: sd === null ? null : round(sd * Math.sqrt(12) * 100, 3),
     yearly,
@@ -403,32 +536,52 @@ const minusYears = (iso, n) => `${Number(iso.slice(0, 4)) - n}${iso.slice(4)}`;
 const covers = (first, start) => (tOf(first) - tOf(start)) / DAY <= 7;
 const pickOf = (c) => (c ? { start: c.start, end: c.end, years: c.years, annual: c.annual, indexAnnual: c.indexAnnual, diff: c.diff, drag: c.drag, trackingError: c.trackingError } : null);
 
+/** Lignes { date, price } propres à la mesure : triées, sans doublon, sans la séance du jour ni ce qui précède `since`. */
+function cleanRows(rows, { since = null, today = null, weekdays = false } = {}) {
+  const out = [];
+  const sorted = (rows || []).filter((r) => r && r.price > 0 && /^\d{4}-\d{2}-\d{2}$/.test(r.date)).sort((x, y) => (x.date < y.date ? -1 : 1));
+  for (const r of sorted) {
+    if ((since && r.date < since) || (today && r.date >= today)) continue;
+    // justETF répète le dernier cours le week-end.
+    if (weekdays && [0, 6].includes(new Date(tOf(r.date)).getUTCDay())) continue;
+    if (out.at(-1)?.date === r.date) out[out.length - 1] = r;
+    else out.push(r);
+  }
+  return out;
+}
+
 /**
- * etfs : [{ id, label, isin, leverage, rows: [{ date, price }], error? }] ; benchmark : { id, label, dates, levels } ou null ;
- * rate : { dates, levels } (€STR, %/an) pour les ETF à levier. Renvoie le tableau de comparaison.
+ * etfs : [{ id, label, isin, leverage, rows: [{ date, price }], nav?: [{ date, price, currency }], since?, note?, error? }]
+ * (rows : cours de bourse en euros ; nav : valeurs liquidatives officielles, préférées aux cours ; since : date
+ * avant laquelle les données ne valent rien) ; benchmark : { id, label, dates, levels, usd? } ou null ;
+ * rate : { dates, levels } (€STR, %/an) et usd : { rate, fx } (taux en dollars, dollars pour un euro) pour les ETF à
+ * levier et les cotations en dollars ; today : jour en cours, dont la séance n'est pas finie.
+ * Renvoie le tableau de comparaison.
  *
  * Chaque ETF est mesuré sur ses propres périodes, face à l'indice (à levier si besoin) :
  * 1, 3, 5 et 10 ans jusqu'à sa dernière date, et depuis son lancement. Les ETF d'une même période
  * se comparent donc entre eux, sans qu'un ETF récent raccourcisse la période des autres.
  * Sans série pour l'indice, la référence est l'ETF qui a l'historique le plus long.
  */
-export function trackingReport({ etfs, benchmark = null, rate = null, usd = null, selected = null, lang = 'fr' }) {
+export function trackingReport({ etfs, benchmark = null, rate = null, usd = null, selected = null, lang = 'fr', today = null }) {
   const en = lang === 'en';
   const warnings = [];
+  const fx = usd?.fx?.dates?.length ? usd.fx : null;
   const series = etfs.map((e) => {
-    const rows = (e.rows || []).filter((r) => r && r.price > 0 && /^\d{4}-\d{2}-\d{2}$/.test(r.date)).sort((x, y) => (x.date < y.date ? -1 : 1));
-    const dedup = [];
-    for (const r of rows) if (dedup.at(-1)?.date === r.date) dedup[dedup.length - 1] = r; else dedup.push(r);
-    const fresh = dropStale({ dates: dedup.map((r) => r.date), levels: dedup.map((r) => r.price) });
-    return { ...e, s: fresh, stale: fresh.stale };
+    const justetf = e.source === 'justetf';
+    const all = cleanRows(e.rows);
+    const rows = cleanRows(e.rows, { since: e.since, today, weekdays: justetf });
+    // justETF complète les jours sans cotation par le cours de la veille : deux cours égaux suffisent.
+    const s = dropStale({ dates: rows.map((r) => r.date), levels: rows.map((r) => r.price) }, justetf ? 2 : 5);
+    return { ...e, s, price: all.at(-1)?.price ?? null, stale: justetf ? 0 : s.stale, nav: cleanRows(e.nav, { since: e.since, today }) };
   });
   const ok = series.filter((e) => e.s.dates.length >= 2);
-  const bench = benchmark?.dates?.length >= 2 ? benchmark : null;
+  const bench = benchmark?.dates?.length >= 2 ? { ...benchmark, official: true } : null;
   // Sans série d'indice : la référence est un ETF capitalisant (les cours ajustés de Yahoo oublient
   // souvent les dividendes d'un ETF européen distribuant), sans levier, d'au moins 3 ans d'historique,
-  // le plus gros possible ; à défaut, celui qui a l'historique le plus long.
-  const yearsOf = (e) => (tOf(e.s.dates.at(-1)) - tOf(e.s.dates[0])) / (365.25 * DAY);
-  const refScore = (e) => [/^Capitalisation$/i.test(e.distribution || '') ? 0 : 1, (Number(e.leverage) || 1) === 1 ? 0 : 1, yearsOf(e) >= 3 ? 0 : 1, -(e.aum ?? 0), e.s.dates[0]];
+  // dont les valeurs liquidatives sont connues si possible, puis l'historique le plus long (10 ans suffisent) et le plus gros ; à défaut, celui qui a l'historique le plus long.
+  const yearsOf = (e) => (tOf(e.s.dates.at(-1)) - tOf([e.s.dates[0], e.nav[0]?.date || e.s.dates[0]].sort()[0])) / (365.25 * DAY);
+  const refScore = (e) => [/^Capitalisation$/i.test(e.distribution || '') ? 0 : 1, (Number(e.leverage) || 1) === 1 ? 0 : 1, yearsOf(e) >= 3 ? 0 : 1, e.nav.length ? 0 : 1, -Math.min(10, Math.floor(yearsOf(e))), -(e.aum ?? 0), e.s.dates[0]];
   const cmp = (x, y) => {
     const a = refScore(x);
     const b = refScore(y);
@@ -436,13 +589,19 @@ export function trackingReport({ etfs, benchmark = null, rate = null, usd = null
     return 0;
   };
   const reference = bench ? null : [...ok].sort(cmp)[0] || null;
+  /** Valeurs liquidatives d'un ETF (si connues), précédées de ses cours de bourse. */
+  const withNav = (e, market, ref) => {
+    const nav = e.nav.length ? navSeries(e.nav, ref, fx) : null;
+    return nav ? spliceNav(market, nav) : market;
+  };
+  if (reference) reference.s = withNav(reference, denseStart(reference.s), reference.s);
   const levCache = new Map();
   const leveraged = (L, base) => {
     const key = `${L}|${base}`;
-    if (!levCache.has(key)) levCache.set(key, base === 'USD' ? usdLeveragedSeries(bench, L, usd.rate, usd.fx) : leveragedSeries(bench, L, rate));
+    if (!levCache.has(key)) levCache.set(key, { ...(base === 'USD' ? usdLeveragedSeries(bench, L, usd.rate, fx) : leveragedSeries(bench, L, rate)), official: true });
     return levCache.get(key);
   };
-  const canUsd = !!(usd?.rate?.dates?.length && usd?.fx?.dates?.length);
+  const canUsd = !!(usd?.rate?.dates?.length && (fx || bench?.usd?.length));
   /** Référence d'un ETF : l'indice, à levier si besoin (en euros ou en dollars : celui qui colle le mieux, sauf base imposée). */
   const refFor = (e) => {
     if (!bench) return { ref: reference.s, base: null };
@@ -472,37 +631,38 @@ export function trackingReport({ etfs, benchmark = null, rate = null, usd = null
       aum: Number.isFinite(e.aum) ? e.aum : null, launch: e.launch || null, replication: e.replication || null, distribution: e.distribution || null,
       ...(e.stale ? { staleDays: e.stale } : {}),
     };
-    if (e.s.dates.length >= 2) base.price = round(e.s.levels.at(-1), 4);
+    if (e.price > 0) base.price = round(e.price, 4);
     if (e.error && e.s.dates.length < 2) return { ...base, error: e.error };
     if (e.s.dates.length < 2) return { ...base, error: en ? 'No price history.' : 'Pas d’historique de cours.' };
-    const first = e.s.dates[0];
-    const last = e.s.dates.at(-1);
-    const out = { ...base, first, last, periods: {} };
+    const out = { ...base, first: e.s.dates[0], last: e.s.dates.at(-1), basis: 'market', periods: {} };
     if (!bench && e === reference) {
-      const r = { ...out, reference: true };
+      const r = { ...out, ...(e.s.navFrom && { basis: 'nav', navFrom: e.s.navFrom }), reference: true };
       Object.defineProperty(r, '_s', { value: e.s, enumerable: false });
       Object.defineProperty(r, '_ref', { value: e.s, enumerable: false });
       return r;
     }
     const { ref, base: levBase } = refFor(e);
     if (levBase) out.leverageBase = levBase;
-    const fixed = repairJumps(denseStart(e.s), ref, e.leverage, usd?.fx || null);
+    const fixed = withNav(e, repairJumps(denseStart(e.s), ref, e.leverage, fx), ref);
     e.s = fixed;
+    // Cours de bourse seuls et cotation trop récente : le bruit d'un jour dépasse de loin l'écart à mesurer.
+    if (fixed.dates.length < (fixed.navFrom ? 2 : MIN_SESSIONS)) return { ...out, error: en ? `Fewer than ${MIN_SESSIONS} trading days of prices: too early to measure.` : `Moins de ${MIN_SESSIONS} séances de cours : trop tôt pour mesurer.` };
     // Premier cours retenu pour l'analyse (première cotation connue, après nettoyage).
-    out.first = fixed.dates[0] || null;
+    out.first = fixed.dates[0];
+    out.last = fixed.dates.at(-1);
+    if (fixed.navFrom) Object.assign(out, { basis: 'nav', navFrom: fixed.navFrom });
     if (fixed.repaired) out.repaired = fixed.repaired;
-    // Lissage plus long à levier : le décalage d'horaire est multiplié par le levier.
-    fixed.smooth = e.leverage > 1 ? 10 : SMOOTH;
     Object.defineProperty(out, '_s', { value: fixed, enumerable: false });
     Object.defineProperty(out, '_ref', { value: ref, enumerable: false });
-    const start = [fixed.dates[0], ref.dates[0]].sort().at(-1);
-    const end = [fixed.dates.at(-1), ref.dates.at(-1)].sort()[0];
+    if (!(fixed.dates.at(-1) > ref.dates[0] && ref.dates.at(-1) > fixed.dates[0])) return { ...out, error: en ? 'No period in common with the index.' : 'Aucune période commune avec l’indice.' };
+    const start = firstMeasurable(fixed, ref);
+    const end = lastCommon([[fixed, ref]]);
     if (!(start < end)) return { ...out, error: en ? 'No period in common with the index.' : 'Aucune période commune avec l’indice.' };
     const own = compare(e.s, ref, start, end);
     if (own) out.own = own;
     for (const n of PERIODS) {
       const from = minusYears(end, n);
-      if (covers(start, from)) out.periods[n] = pickOf(compare(e.s, ref, from, end));
+      if (covers(start, from)) out.periods[n] = pickOf(compare(e.s, ref, [from, start].sort().at(-1), end));
     }
     return out;
   });
@@ -530,8 +690,9 @@ export function trackingReport({ etfs, benchmark = null, rate = null, usd = null
   const sel = valid.filter((r) => ids.includes(r.id));
   let selection = { ids, start: null, end: null, years: null, rows: [] };
   if (sel.length) {
-    const start = sel.map((r) => [r._s.dates[0], r._ref.dates[0]].sort().at(-1)).sort().at(-1);
-    const end = sel.map((r) => [r._s.dates.at(-1), r._ref.dates.at(-1)].sort()[0]).sort()[0];
+    // Seule, la référence n'a rien à mesurer ; avec d'autres, elle ne limite pas leur départ plus que ses cours.
+    const start = sel.map((r) => (r.reference ? r._s.dates[0] : firstMeasurable(r._s, r._ref))).sort().at(-1);
+    const end = lastCommon(sel.map((r) => [r._s, r._ref]));
     if (start < end) {
       selection = {
         ids,
@@ -546,6 +707,11 @@ export function trackingReport({ etfs, benchmark = null, rate = null, usd = null
     } else {
       selection.error = en ? 'These ETFs have no period in common.' : 'Ces ETF n’ont pas de période commune.';
     }
+  }
+  // Particularité d'un ETF (indice suivi qui a changé...) : dite quand il est sélectionné.
+  for (const r of sel) {
+    const note = etfs.find((e) => e.id === r.id)?.note;
+    if (note) warnings.push(en ? note.en : note.fr);
   }
   const ends = rows.map((r) => r.own?.end).filter(Boolean).sort();
   return {
@@ -595,6 +761,7 @@ export function openTracking({
   fetchHistory = defaultFetchHistory,
   fetchRaw = yahooRawHistory,
   fetchTotalReturn = justEtfTotalReturn,
+  fetchNav = amundiEtfNav,
   searchIsin = yahooSearchIsin,
   etfInfo = null,
   justetfList = null,
@@ -709,14 +876,40 @@ export function openTracking({
     return { symbol: symbols[0] || null, source: null, rows: [] };
   }
 
-  async function usdData() {
+  /**
+   * Valeurs liquidatives officielles d'un ETF Amundi capitalisant (une part distribuante perd ses dividendes),
+   * ou null. Le service muet : celles de la veille si on les a, et nouvel essai après une demi-heure.
+   */
+  const navCache = new Map(); // isin → { day, retryAt, rows }
+  async function officialNav(isin, names, distribution) {
+    if (!isin || !/amundi|lyxor/i.test(names)) return null;
+    const day = parisDay(now());
+    const hit = navCache.get(isin);
+    if (hit && (hit.day === day || now().getTime() < hit.retryAt)) return hit.rows;
     try {
-      const [fx, rate] = await Promise.all([daily('raw:EURUSD=X', () => fetchRaw('EURUSD=X', '1999-01-01')), daily('raw:^IRX', () => fetchRaw('^IRX', '1999-01-01'))]);
-      if (!fx?.length || !rate?.length) return null;
-      return { fx: { dates: fx.map((r) => r.date), levels: fx.map((r) => r.price) }, rate: { dates: rate.map((r) => r.date), levels: rate.map((r) => r.price) } };
+      const nav = await fetchNav(isin);
+      const ok = nav?.rows?.length >= 2 && (nav.accumulating ?? /^Capitalisation$/i.test(distribution || ''));
+      const rows = ok ? nav.rows : null;
+      navCache.set(isin, { day, retryAt: 0, rows });
+      return rows;
     } catch {
-      return null;
+      navCache.set(isin, { day: hit?.day ?? null, retryAt: now().getTime() + 30 * 60000, rows: hit?.rows ?? null });
+      return hit?.rows ?? null;
     }
+  }
+
+  const yahooSeries = async (symbol) => {
+    const rows = await daily(`raw:${symbol}`, () => fetchRaw(symbol, '1999-01-01')).catch(() => null);
+    return rows?.length ? { dates: rows.map((r) => r.date), levels: rows.map((r) => r.price) } : null;
+  };
+  /**
+   * Taux au jour le jour en dollars et EUR/USD : ceux des séries du backtest (change du fixing MSCI, au
+   * niveau que donne le S&P 500, dont les deux séries sont à la même base) ; Yahoo sans elles.
+   */
+  async function usdData() {
+    const own = rescaleFx(fixingFx(readBench('msci_usa')), fixingFx(readBench('sp500')));
+    const [fx, rate] = await Promise.all([own || yahooSeries('EURUSD=X'), readBench(USD_RATE.id) || yahooSeries('^IRX')]);
+    return fx || rate ? { fx, rate } : null;
   }
 
   /** Mes lignes reliées à l'indice (une par ISIN), la liste de l'indice, puis les ISIN ajoutés. */
@@ -766,11 +959,11 @@ export function openTracking({
     for (const x of await defaults(indexKey)) {
       const row = out.find((r) => r.id === x.isin);
       if (row) {
-        Object.assign(row, { listed: true, yahoo: x.yahoo || null, pea: x.pea ?? null, ter: x.ter ?? null, leverageBase: x.leverageBase || null });
+        Object.assign(row, { listed: true, yahoo: x.yahoo || null, pea: x.pea ?? null, ter: x.ter ?? null, leverageBase: x.leverageBase || null, since: x.since || null, note: x.note || null });
         continue;
       }
       seen.add(x.isin);
-      out.push({ id: x.isin, isin: x.isin, label: x.name || x.isin, symbol: null, yahoo: x.yahoo || null, pea: x.pea ?? null, ter: x.ter ?? null, leverage: Number(x.leverage) || 1, leverageBase: x.leverageBase || null, listed: true, envelopes: [] });
+      out.push({ id: x.isin, isin: x.isin, label: x.name || x.isin, symbol: null, yahoo: x.yahoo || null, pea: x.pea ?? null, ter: x.ter ?? null, leverage: Number(x.leverage) || 1, leverageBase: x.leverageBase || null, since: x.since || null, note: x.note || null, listed: true, envelopes: [] });
     }
     for (const x of extras(indexKey)) {
       // Un ETF de la liste ajouté par l'utilisateur : épinglé (toujours affiché).
@@ -806,14 +999,15 @@ export function openTracking({
         };
         // Levier : celui de la ligne ou du catalogue, sinon celui du nom de l'ETF.
         const leverage = e.leverage !== 1 ? e.leverage : info?.leverage || 1;
-        // Base du levier : celle du catalogue, sinon la devise du fonds (indice à levier en dollars).
-        const leverageBase = e.leverageBase || (leverage !== 1 && (info?.currency === 'USD' || info?.currency === 'EUR') ? info.currency : null);
+        // Base du levier : celle du catalogue, sinon celle qui colle le mieux au jour le jour. Pas la devise
+        // du fonds : la part LQQ est en euros, son indice à levier en dollars.
+        const leverageBase = e.leverageBase || null;
         const label = e.extra && info?.name && e.label === e.isin ? info.name : e.label;
         try {
-          const got = await prices(e, info);
+          const [got, nav] = await Promise.all([prices(e, info), officialNav(e.isin, `${e.label} ${info?.name || ''}`, info?.distribution)]);
           if (!got.rows.length) return { ...e, ...card, label, leverage, leverageBase, symbol: got.symbol, rows: [], error: lang === 'en' ? 'No price history.' : 'Pas d’historique de cours.' };
           const currency = info?.listings?.find((l) => l.yahoo === got.symbol)?.currency || (got.source === 'justetf' ? 'EUR' : quoteCurrency(got.symbol));
-          return { ...e, ...card, label, leverage, leverageBase, symbol: got.symbol, source: got.source, currency, rows: got.rows };
+          return { ...e, ...card, label, leverage, leverageBase, symbol: got.symbol, source: got.source, currency, rows: got.rows, nav };
         } catch (err) {
           return { ...e, ...card, label, leverage, leverageBase, rows: [], error: err.message };
         }
@@ -825,11 +1019,11 @@ export function openTracking({
       const benchKey = lev?.base || indexKey;
       const meta = SERIES.find((s) => s.id === benchKey);
       const raw = meta ? readBench(benchKey) : null;
-      const benchmark = raw ? { id: benchKey, label: meta.label, dates: raw.dates, levels: raw.levels } : null;
+      const benchmark = raw ? { id: benchKey, label: meta.label, dates: raw.dates, levels: raw.levels, usd: raw.usd || null } : null;
       const rate = readBench(RATE.id);
-      // EUR/USD (et taux US) : indices à levier en dollars, et cotations passées du dollar à l'euro.
+      // EUR/USD et taux en dollars : indices à levier en dollars, cotations et valeurs liquidatives en dollars.
       const usd = await usdData();
-      return { indexKey, benchmarkKey: benchKey, ...(lev && { leveraged: { base: lev.base, leverage: lev.leverage } }), hasSeries: !!meta, ...trackingReport({ etfs, benchmark, rate, usd, selected, lang }) };
+      return { indexKey, benchmarkKey: benchKey, ...(lev && { leveraged: { base: lev.base, leverage: lev.leverage } }), hasSeries: !!meta, ...trackingReport({ etfs, benchmark, rate, usd, selected, lang, today: parisDay(now()) }) };
     },
     /** Liste complète des ETF de l'indice (justETF), pour en ajouter un. */
     async universe(indexKey) {

@@ -34,6 +34,7 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
     manifest: null,
     series: {},
     rate: null,
+    usdRate: null,
     loading: false,
     error: null,
     result: null,
@@ -153,6 +154,7 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
           local.error = null;
           local.manifest = null;
           local.rate = null;
+          local.usdRate = null;
           local.series = {};
           await loadData();
           return;
@@ -192,6 +194,7 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
         local.hydrating = false;
         local.manifest = null;
         local.rate = null;
+        local.usdRate = null;
         local.series = {};
         await loadData();
         return;
@@ -210,6 +213,8 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
     try {
       local.manifest ||= await getJson('/data/backtest/index.json');
       local.rate ||= await getJson('/data/backtest/eur_rate.json');
+      // Taux en dollars (indices à levier en dollars) : absent avant la première mise à jour des séries.
+      if (!local.usdRate && local.manifest.series?.some((s) => s.id === 'usd_rate')) local.usdRate = await getJson('/data/backtest/usd_rate.json').catch(() => null);
       const list = needed || strategies().flatMap((s) => s.lines.map((l) => l.index));
       await Promise.all(
         [...new Set(list)]
@@ -268,7 +273,7 @@ export function setupBacktest({ state, esc, euro, isMasked }) {
         fees: cleanFees(c.fees),
         strategies: strats,
       },
-      { series: local.series, rate: local.rate },
+      { series: local.series, rate: local.rate, usdRate: local.usdRate },
     );
     local.key = key;
     return local.result;
