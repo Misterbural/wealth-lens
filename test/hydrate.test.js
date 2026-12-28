@@ -84,6 +84,17 @@ test('createHydrator deduplicates concurrent imports, skips already-ready datase
     assert.equal(r1.ok, true);
     assert.equal(r2.ok, true);
 
+    // Series written by an older version (no USD levels) are completed once.
+    const old = path.join(dir, 'backtest', 'msci_world.json');
+    const current = fs.readFileSync(old, 'utf8');
+    const { usd, ...withoutUsd } = JSON.parse(current);
+    assert.ok(usd.length > 0);
+    fs.writeFileSync(old, JSON.stringify(withoutUsd));
+    assert.equal(hydrator.status().backtest.ready, true, 'still usable meanwhile');
+    assert.equal((await hydrator.hydrateBacktest()).ok, true);
+    assert.equal(btCalls, 2);
+    btCalls = 1;
+
     // hydrateAll skips already-ready backtest, tolerates reference 403, and hydrates activeFunds into dataDir.
     const all = await hydrator.hydrateAll();
     assert.equal(all.backtest.skipped, true);

@@ -173,8 +173,8 @@ shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
   selected), the index's list, then ETFs added on the card. Only ETFs: a line of the profile that is not one (an
   employee-savings fund with a French `QS…` code, or an ISIN justETF does not know, remembered a week in
   `etf_info`) is left out, even when linked to the index. Comparing an active fund is for the Performance tab. The list is `tracking_etfs` in
-  [`catalog.yaml`](../catalog.yaml) for a default index (ISIN, name, PEA eligibility, Yahoo symbol, leverage, and
-  the leveraged index's currency when it is not the euro), or the ETF of the composition source for an index you
+  [`catalog.yaml`](../catalog.yaml) for a default index (ISIN, name, PEA eligibility, Yahoo symbol, leverage and
+  the leveraged index's currency, `since` when earlier data is unusable, `note` for a peculiarity shown on selection), or the ETF of the composition source for an index you
   added (ISIN read from its URL). Assets under management and fees are market data, read live (below), not stored
   in the repository; a fee is written in the catalog only for an ETF justETF does not list yet.
 - **Cards**: one full-width line per ETF (ticker, name, ISIN, first price used for the measure, assets, unit price with its currency, fees, PEA and
@@ -203,32 +203,55 @@ shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
   fund size, launch date, replication, distribution, fund currency and listings (exchange, currency, ticker →
   Yahoo symbol). Cached a week in the SQLite table `etf_info` (stale copy kept when justETF does not answer); the
   index list page is cached a week in `meta` (`justetf-list:<page>`).
-- **Prices**: Yahoo Finance daily prices adjusted for distributions (cached for the day): the line's symbol, the
-  catalog symbol, then the euro listings of the profile, then a Yahoo search by ISIN. A series must be up to date
-  (last price within 10 days, not frozen) to be used; otherwise justETF's total-return series is used for the
-  measure only (never for valuations: it is forward-adjusted and rounded). Yahoo is preferred because its closes
-  are raw values with full history; justETF covers ETFs Yahoo freezes or lacks. Cleaning before measuring:
-  runs of 5 or more identical prices keep only the first; the first sparse weeks of a listing are skipped; one-day
-  spikes that come back within 3 sessions are dropped; a jump of ×2.5 or more (unit change) and an unconverted
-  dollar → euro quote switch are rescaled. The size of such a jump is the median ETF / index ratio over the 5
-  sessions after minus the 5 sessions before, so one wrong first print in the new unit does not shift every
-  later price (CL2.PA on 2 January 2012 had made 2012 look 5 points worse). Endpoints use the geometric mean of the ETF / index ratio over the
-  last 5 sessions (10 for a leveraged ETF), because Paris and the index do not close at the same time.
-  Distributing share classes may still lose dividends on Yahoo: prefer accumulating classes.
-- **Index**: the daily backtest series (MSCI net in euros, S&P 500 gross total return, Nasdaq-100 price plus
-  estimated dividend). S&P 500 and Nasdaq-100 are flagged: European ETFs track the net S&P 500, so the gap shown
-  is about 0.2 to 0.3 %/yr worse than the issuer's, but right for the backtest, which uses the same gross series.
-  For a daily leveraged ETF the index is rebuilt day by day: in euros, `L × index return − (L − 1) × €STR ×
-  days/360`; for an ETF whose leveraged index is in dollars (e.g. Amundi PEA MSCI World 2x), the index is
-  converted to dollars (EURUSD=X), leveraged with the 13-week T-bill rate (^IRX) and converted back. The currency
-  comes from the catalog (`leverage_base`) or the fund currency on justETF, else from the one that fits the ETF
-  day by day best. An index without a series (EURO STOXX 50, STOXX Europe 600, FTSE Global All Cap, active funds)
-  compares the ETFs with a reference: the largest accumulating, non-leveraged ETF with 3 years of history.
-- **Figures**: gap = ETF annualised return − index annualised return (negative: the ETF did worse); no gap per
-  year under 6 months, only the total; tracking error = standard deviation of monthly gaps × √12 (6 months
-  minimum).
+- **Net asset values first**: for an accumulating Amundi (or former Lyxor) ETF, the measure uses its official net
+  asset values, from the public service behind Amundi's fund pages (`amundiEtfNav` in
+  [`src/quotes.js`](../src/quotes.js): POST, no key, about 10 years, cached for the day; no answer: market prices,
+  new try after 30 minutes). They are struck on the same closes and the same exchange rate as the index, so the gap
+  is right to a few hundredths of a point without any smoothing. A value in dollars is converted at the index's own
+  rate (below), a share consolidation (CL2, 300 for 1, October 2023) is undone, and market prices take over before
+  the first value. The catalog's `since` drops the years when a class now accumulating still paid dividends
+  (UST until July 2019, MSE until December 2020). The panel says which basis each figure uses.
+- **Market prices otherwise**: Yahoo Finance daily prices adjusted for distributions (cached for the day): the line's
+  symbol, the catalog symbol, then the euro listings of the profile, then a Yahoo search by ISIN. A series must be up
+  to date (last price within 10 days, not frozen) to be used; otherwise justETF's total-return series is used for the
+  measure only (never for valuations: it is forward-adjusted and rounded; its weekend and holiday copies of the last
+  price are dropped). Cleaning before measuring: runs of 5 or more identical prices keep only the first; the first 20
+  sessions of a listing are skipped; one-day spikes that come back within 3 sessions are dropped; a jump of ×2.5 or
+  more (unit change) is rescaled, to the nearest round split ratio when it is within 1 %. The size of such a jump is
+  the median ETF / index ratio over the 5 sessions after minus the 5 sessions before, so one wrong first print does
+  not shift every later price. When a listing switched between dollars and euros without conversion (several iShares
+  and Invesco ETFs on Xetra from 2008 to early 2011), everything before the last switch is dropped.
+- **Smoothing**: Paris closes at 17:30, the index uses each market's close and the 4 pm London exchange rate. On market
+  prices the ETF / index ratio therefore moves by 0.3 to 0.5 % from one day to the next for no reason of the fund's.
+  Both ends use the trimmed mean of the ratio over the last 20 sessions (without the 4 highest and the 4 lowest): the
+  **same window at the start and at the end**, so the first measurable date is the 20th usable session. Checked
+  against official net asset values, the error over one year falls from about 0.3 to 0.12 points (0.4 for emerging
+  markets, whose exchanges close hours earlier). Under 40 sessions of market prices, nothing is shown.
+- **Period**: the end is the last session on which every selected ETF really has a price, no later than the index's
+  last date; today's unfinished session is never used.
+- **Index**: the daily backtest series, net dividends reinvested, with its level in euros and in dollars. MSCI indices
+  come from MSCI in both currencies. S&P 500: price plus 70 % of the dividend (the 30 % withholding tax of the net
+  index European ETFs track). Nasdaq-100: price plus a net dividend estimated year by year (flagged: right to about
+  0.05 points a year). Both are converted at the exchange rate implied by MSCI's two levels, the 4 pm London fixing ETFs
+  use too; ECB reference rate if MSCI is missing.
+- **Leveraged ETFs**: the index is rebuilt day by day, `L × index return − (L − 1) × overnight rate × days/360`, in the
+  currency its leveraged index is computed in: euros with the €STR (CL2), or dollars with the Fed funds rate then the
+  SOFR, converted to euros once (LWLD, LQQ). Return and conversion both come from the index's two official levels, so
+  no market exchange rate comes in. The rate series (`usd_rate`) comes from the New York Fed, else Yahoo's 13-week T-bill
+  (^IRX), up to 0.4 points a year apart in 2022. The currency comes from the catalog (`leverage_base`, checked against net
+  asset values), else from the one that fits the ETF best day by day (not the fund's currency: LQQ is a euro class
+  on a dollar index). The backtest does the same (`LEVERAGE_BASE` in
+  [`src/backtest-engine.js`](../src/backtest-engine.js)).
+- **Without an index series** (EURO STOXX 50, STOXX Europe 600, FTSE Global All Cap, active funds) the ETFs are compared
+  with one of them: accumulating, non-leveraged, at least 3 years of history, with official net asset values if
+  possible, then the longest history and the largest. Such a gap says which ETF did better, not how far each is
+  from the index.
+- **Figures**: everything comes from the ETF / index ratio. Total gap = end ratio ÷ start ratio − 1. Gap per year =
+  (1 + total gap)^(1/years) − 1, so compounding it over the period gives the total gap back (negative: the ETF did
+  worse); subtracting the two annualised returns would depend on the index level and would not. No gap per year under
+  6 months, only the total; tracking error = standard deviation of monthly gaps × √12 (6 months minimum).
 - **Use in the backtest**: saves the 5-year gap (else 3 years, else since launch if at least one year) as the
   tracking difference of the "My target" strategy for this index and leverage (profile setting `backtestTd`, key
   `index|leverage`). The value saved is the continuous lag `−ln(cumulative ratio) / years`, the form the backtest
-  removes day by day, which is the yearly gap divided by (1 + index return). The backtest still rebuilds leveraged
-  indices in euros.
+  removes day by day (barely different from the yearly gap). A saved value does not change by itself: press the
+  button again to refresh it.

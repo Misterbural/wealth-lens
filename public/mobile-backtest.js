@@ -45,7 +45,7 @@ const local = {
   })(),
   initialCustom: false,
   monthlyCustom: false,
-  manifest: null, series: {}, rate: null, loading: false, error: null, result: null, key: '', unit: 'eur', roll: 5, edit: 0, substitutes: [],
+  manifest: null, series: {}, rate: null, usdRate: null, loading: false, error: null, result: null, key: '', unit: 'eur', roll: 5, edit: 0, substitutes: [],
 };
 const saveCfg = () => {
   const { start, fees, fromTarget, strategies: strats } = local.cfg;
@@ -127,6 +127,7 @@ function schedulePoll() {
         local.error = null;
         local.manifest = null;
         local.rate = null;
+        local.usdRate = null;
         local.series = {};
         await load();
         return;
@@ -165,6 +166,7 @@ async function triggerImport() {
       local.hydrating = false;
       local.manifest = null;
       local.rate = null;
+      local.usdRate = null;
       local.series = {};
       await load();
       return;
@@ -182,6 +184,8 @@ async function load(needed) {
   try {
     local.manifest ||= await getJson('/data/backtest/index.json');
     local.rate ||= await getJson('/data/backtest/eur_rate.json');
+    // Taux en dollars (indices à levier en dollars) : absent avant la première mise à jour des séries.
+    if (!local.usdRate && local.manifest.series?.some((s) => s.id === 'usd_rate')) local.usdRate = await getJson('/data/backtest/usd_rate.json').catch(() => null);
     const list = needed || strategies().flatMap((s) => s.lines.map((l) => l.index));
     await Promise.all([...new Set(list)].filter((id) => !local.series[id]).map(async (id) => {
       local.series[id] = await getJson(`/data/backtest/${id}.json`);
@@ -228,7 +232,7 @@ function compute() {
   const key = JSON.stringify([strats, c.start, c.initial, c.monthly, c.fees]);
   if (key === local.key && local.result) return local.result;
   if (strats.some((s) => !s.lines.length)) throw new Error(tr('Each strategy needs at least one line with positive weight.', 'Chaque stratégie doit avoir au moins une ligne avec un poids.'));
-  local.result = runBacktest({ start: `${c.start}-01`, initial: c.initial, monthly: c.monthly, fees: c.fees, strategies: strats }, { series: local.series, rate: local.rate });
+  local.result = runBacktest({ start: `${c.start}-01`, initial: c.initial, monthly: c.monthly, fees: c.fees, strategies: strats }, { series: local.series, rate: local.rate, usdRate: local.usdRate });
   local.key = key;
   return local.result;
 }

@@ -193,7 +193,8 @@ fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tr
   de justETF, retenu une semaine dans `etf_info`) est écartée, même reliée à l'indice. Comparer un fonds actif
   relève de l'onglet Performance. La liste est
   `tracking_etfs` dans [`catalog.yaml`](../../catalog.yaml) pour un indice par défaut (ISIN, nom, éligibilité PEA,
-  symbole Yahoo, levier, et devise de l'indice à levier quand ce n'est pas l'euro), ou l'ETF de la source de
+  symbole Yahoo, levier et devise de l'indice à levier, `since` quand les données d'avant sont inutilisables, `note`
+  pour une particularité dite à la sélection), ou l'ETF de la source de
   composition pour un indice que vous avez ajouté (ISIN lu dans son adresse). Encours et frais sont des données de
   marché, lues en direct (plus bas), pas enregistrées dans le dépôt ; des frais ne sont écrits dans le catalogue que
   pour un ETF que justETF ne référence pas encore.
@@ -226,34 +227,59 @@ fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tr
   du fonds, date de lancement, réplication, distribution, devise du fonds et cotations (place, devise, ticker →
   symbole Yahoo). En cache une semaine dans la table SQLite `etf_info` (l'ancienne copie reste servie si justETF ne
   répond pas) ; la page de liste de l'indice est en cache une semaine dans `meta` (`justetf-list:<page>`).
-- **Cours** : cours quotidiens Yahoo Finance ajustés des distributions (en cache pour la journée) : le symbole de
-  la ligne, celui du catalogue, puis les cotations en euros de la fiche, puis une recherche Yahoo par ISIN. Une
-  série doit être à jour (dernier cours à moins de 10 jours, non figé) ; sinon la série de rendement global de
-  justETF sert à la mesure seulement (jamais aux valorisations : elle est ajustée vers l'avant et arrondie). Yahoo
-  passe d'abord car ses clôtures sont brutes, avec tout l'historique ; justETF couvre les ETF que Yahoo fige ou
-  n'a pas. Nettoyage avant la mesure : à partir de 5 cours identiques d'affilée, seul le premier est gardé ; les
-  premières semaines clairsemées d'une cotation sont écartées ; un pic d'un jour qui revient en 3 séances est
-  écarté ; un saut de ×2,5 ou plus (changement d'unité) et un passage du dollar à l'euro non converti sont remis à
-  l'échelle. La taille d'un tel saut est le rapport ETF / indice médian des 5 séances d'après moins celui des 5
-  d'avant : un premier cours faux dans la nouvelle unité ne décale plus tous les suivants (CL2.PA le 2 janvier
-  2012 noircissait 2012 de 5 points). Les extrémités prennent la moyenne géométrique du rapport ETF / indice sur les 5 dernières séances
-  (10 à levier), car Paris et l'indice ne clôturent pas au même moment. Les parts distribuantes peuvent encore
-  perdre des dividendes chez Yahoo : préférez les parts capitalisantes.
-- **Indice** : la série quotidienne du backtest (MSCI net en euros, S&P 500 rendement global brut, Nasdaq-100
-  cours plus dividende estimé). S&P 500 et Nasdaq-100 sont signalés : les ETF européens suivent le S&P 500 net,
-  donc l'écart affiché est plus défavorable d'environ 0,2 à 0,3 %/an que celui de l'émetteur, mais juste pour le
-  backtest, qui utilise la même série brute. Pour un ETF à levier journalier, l'indice est reconstitué jour par
-  jour : en euros, `L × rendement de l'indice − (L − 1) × €STR × jours/360` ; pour un ETF dont l'indice à levier
-  est en dollars (Amundi PEA MSCI World 2x par ex.), l'indice est converti en dollars (EURUSD=X), mis à levier avec
-  le taux des bons du Trésor à 13 semaines (^IRX), puis reconverti. La devise vient du catalogue (`leverage_base`)
-  ou de la devise du fonds sur justETF, sinon de celle qui colle le mieux à l'ETF au jour le jour. Un indice sans
-  série (EURO STOXX 50, STOXX Europe 600, FTSE Global All Cap, fonds actifs) compare les ETF à une référence : le
-  plus gros ETF capitalisant sans levier qui a 3 ans d'historique.
-- **Chiffres** : écart = rendement annualisé de l'ETF − rendement annualisé de l'indice (négatif : l'ETF a fait
-  moins bien) ; pas d'écart par an sous 6 mois, seulement le total ; tracking error = écart-type des écarts
-  mensuels × √12 (6 mois minimum).
+- **Valeurs liquidatives d'abord** : pour un ETF Amundi (ou ex-Lyxor) capitalisant, la mesure prend ses valeurs
+  liquidatives officielles, au service public qui alimente les fiches de fonds d'Amundi (`amundiEtfNav` dans
+  [`src/quotes.js`](../../src/quotes.js) : POST, sans clé, 10 ans environ, en cache pour la journée ; sans réponse :
+  cours de bourse, nouvel essai après 30 minutes). Elles sont calculées sur les mêmes clôtures et au même change que
+  l'indice : l'écart est juste à quelques centièmes de point près, sans aucun lissage. Une valeur en dollars est
+  convertie au change de l'indice lui-même (plus bas), un regroupement de parts (CL2, 300 pour 1, octobre 2023) est
+  annulé, et les cours de bourse prennent le relais avant la première valeur. `since`, dans le catalogue, écarte les
+  années où une part aujourd'hui capitalisante versait encore des dividendes (UST jusqu'en juillet 2019, MSE jusqu'en
+  décembre 2020). Le panneau dit sur quoi repose chaque chiffre.
+- **Cours de bourse sinon** : cours quotidiens Yahoo Finance ajustés des distributions (en cache pour la journée) : le
+  symbole de la ligne, celui du catalogue, puis les cotations en euros de la fiche, puis une recherche Yahoo par ISIN.
+  Une série doit être à jour (dernier cours à moins de 10 jours, non figé) ; sinon la série de rendement global de
+  justETF sert à la mesure seulement (jamais aux valorisations : elle est ajustée vers l'avant et arrondie ; ses
+  copies du dernier cours les week-ends et jours fériés sont retirées). Nettoyage avant la mesure : à partir de 5 cours
+  identiques d'affilée, seul le premier est gardé ; les 20 premières séances d'une cotation sont écartées ; un pic d'un
+  jour qui revient en 3 séances est écarté ; un saut de ×2,5 ou plus (changement d'unité) est remis à l'échelle, au
+  rapport de parts rond le plus proche s'il en est à moins de 1 %. La taille d'un tel saut est le rapport ETF / indice
+  médian des 5 séances d'après moins celui des 5 d'avant : un premier cours faux ne décale pas tous les suivants. Quand
+  une cotation est passée du dollar à l'euro sans conversion (plusieurs ETF iShares et Invesco de Xetra, de 2008 à début
+  2011), tout ce qui précède le dernier passage est abandonné.
+- **Lissage** : Paris clôture à 17 h 30, l'indice prend la clôture de chaque marché et le change de 16 h à Londres. Sur des
+  cours de bourse, le rapport ETF / indice varie donc de 0,3 à 0,5 % d'un jour à l'autre sans que le fonds y soit pour
+  rien. Les deux extrémités prennent la moyenne tronquée du rapport sur les 20 dernières séances (sans les 4 plus hautes
+  ni les 4 plus basses) : la **même fenêtre au départ et à l'arrivée**, si bien que la première date mesurable est la
+  20e séance utilisable. Vérifiée face aux valeurs liquidatives officielles, l'erreur sur un an passe de 0,3 à 0,12 point
+  environ (0,4 pour les pays émergents, dont les bourses ferment des heures plus tôt). Sous 40 séances de cours de
+  bourse, rien n'est affiché.
+- **Période** : la fin est la dernière séance où chaque ETF sélectionné a réellement un cours, au plus tard à la dernière
+  date de l'indice ; la séance du jour, inachevée, n'est jamais prise.
+- **Indice** : la série quotidienne du backtest, dividendes nets réinvestis, avec son niveau en euros et en dollars. Les
+  indices MSCI viennent de MSCI dans les deux devises. S&P 500 : cours plus 70 % du dividende (la retenue de 30 % de
+  l'indice net que suivent les ETF européens). Nasdaq-100 : cours plus dividende net estimé année par année (signalé :
+  juste à environ 0,05 point par an). Les deux sont convertis au change que donnent les deux niveaux de MSCI, le fixing de
+  16 h à Londres, celui des ETF aussi ; cours de référence BCE si MSCI manque.
+- **ETF à levier** : l'indice est reconstitué jour par jour, `L × rendement de l'indice − (L − 1) × taux au jour le jour ×
+  jours/360`, dans la devise où son indice à levier est calculé : en euros avec l'€STR (CL2), ou en dollars avec les Fed
+  funds puis le SOFR, converti en euros une seule fois (LWLD, LQQ). Le rendement et la conversion viennent des deux
+  niveaux officiels de l'indice : aucun change de marché n'intervient. Le taux (`usd_rate`) vient de la Fed de New York,
+  sinon des bons du Trésor à 13 semaines de Yahoo (^IRX), jusqu'à 0,4 point par an de différence en 2022. La devise vient du
+  catalogue (`leverage_base`, vérifiée sur les valeurs liquidatives), sinon de celle qui colle le mieux à l'ETF au jour
+  le jour (pas de la devise du fonds : LQQ est une part en euros d'un indice en dollars). Le backtest fait de même
+  (`LEVERAGE_BASE` dans [`src/backtest-engine.js`](../../src/backtest-engine.js)).
+- **Sans série d'indice** (EURO STOXX 50, STOXX Europe 600, FTSE Global All Cap, fonds actifs), les ETF sont comparés à
+  l'un d'eux : capitalisant, sans levier, au moins 3 ans d'historique, avec ses valeurs liquidatives officielles si
+  possible, puis l'historique le plus long et le plus gros. Un tel écart dit quel ETF a fait mieux, pas à quelle
+  distance chacun est de l'indice.
+- **Chiffres** : tout part du rapport ETF / indice. Écart total = rapport de fin ÷ rapport de départ − 1. Écart par an =
+  (1 + écart total)^(1/années) − 1 : composé sur la période, il redonne l'écart total (négatif : l'ETF a fait moins
+  bien) ; soustraire les deux rendements annualisés dépendrait du niveau de l'indice et ne le redonnerait pas. Pas
+  d'écart par an sous 6 mois, seulement le total ; tracking error = écart-type des écarts mensuels × √12 (6 mois
+  minimum).
 - **Utiliser dans le backtest** : enregistre l'écart sur 5 ans (sinon 3 ans, sinon depuis le lancement s'il a au
   moins un an) comme écart de suivi de la stratégie « Ma cible » pour cet indice et ce levier (réglage du profil
   `backtestTd`, clé `indice|levier`). La valeur enregistrée est le retard continu `−ln(écart cumulé) / années`, la
-  forme que le backtest retire jour après jour, soit l'écart annuel divisé par (1 + rendement de l'indice). Le
-  backtest reconstitue encore les indices à levier en euros.
+  forme que le backtest retire jour après jour (à peine différente de l'écart par an). Une valeur enregistrée ne change
+  pas toute seule : touchez de nouveau le bouton pour la mettre à jour.

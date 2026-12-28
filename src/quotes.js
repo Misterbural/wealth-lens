@@ -202,8 +202,8 @@ async function justEtfQuote(isin) {
 // Codes absents de chez Amundi (fonds d'un autre gérant) : pas redemandés avant le lendemain.
 const notAtAmundi = new Map();
 
-/** Part d'un fonds chez Amundi (champs demandés), ou null si le code y est inconnu ou n'est pas en euros. */
-async function amundiShare(code, fields, timeout) {
+/** Part d'un fonds chez Amundi (champs demandés), ou null si le code y est inconnu ou n'est pas en euros (sauf anyCurrency). */
+async function amundiShare(code, fields, timeout, { anyCurrency = false } = {}) {
   const today = new Date().toISOString().slice(0, 10);
   if (!/^[A-Z0-9]{12}$/.test(code) || notAtAmundi.get(code) === today) return null;
   const res = await fetch(`${AMUNDI}/${code}`, {
@@ -217,7 +217,7 @@ async function amundiShare(code, fields, timeout) {
   if (!Array.isArray(data)) throw new Error('Format non reconnu (www.amundi-ee.com)');
   if (!data.length) notAtAmundi.set(code, today);
   const share = data.find((x) => x?.isin === code);
-  return share?.currency?.iso3Code === 'EUR' ? share : null;
+  return share && (anyCurrency || share.currency?.iso3Code === 'EUR') ? share : null;
 }
 
 /** Dernière valeur liquidative chez Amundi : { price, date, prev? } ou null. */
@@ -236,6 +236,27 @@ async function amundiHistory(code, from) {
     .filter((x) => DATE_RE.test(x?.date || '') && x.date >= from && Number(x.value) > 0)
     .map((x) => ({ date: x.date, price: Number(x.value) }))
     .sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+/**
+ * Valeurs liquidatives officielles d'un ETF Amundi (ou ex-Lyxor), 10 ans au plus, chacune dans sa devise
+ * d'origine (une part peut en changer) : { accumulating, rows: [{ date, price, currency }] }, ou null si
+ * Amundi ne connaît pas l'ISIN. accumulating : true (part capitalisante), false (distribuante), null (les
+ * deux sont permis). Le service laisse parfois une demande sans réponse : un second essai.
+ */
+export async function amundiEtfNav(isin) {
+  const fields = ['shareType.key', 'navHistory.date', 'navHistory.value', 'navHistory.currency.iso3Code'];
+  const read = () => amundiShare(isin, fields, 12000, { anyCurrency: true });
+  const share = await read().catch(read);
+  if (!share) return null;
+  const type = String(share.shareType?.key || '');
+  return {
+    accumulating: /\.c$/.test(type) ? true : /part\.d$/.test(type) ? false : null,
+    rows: (share.navHistory || [])
+      .filter((x) => DATE_RE.test(x?.date || '') && Number(x.value) > 0)
+      .map((x) => ({ date: x.date, price: Number(x.value), currency: x.currency?.iso3Code || share.currency?.iso3Code || 'EUR' }))
+      .sort((a, b) => (a.date < b.date ? -1 : 1)),
+  };
 }
 
 /**

@@ -4,8 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { dropStale, isinChecksumOk, isUcitsIsin, leveragedSeries, openTracking, repairJumps, smoothCurve, sourceEtfIsins, trackingReport, usdLeveragedSeries, valueAt } from '../src/tracking-difference.js';
+import { dropStale, fixingFx, isinChecksumOk, isUcitsIsin, leveragedSeries, navSeries, openTracking, repairJumps, rescaleFx, smoothCurve, snapSplit, sourceEtfIsins, spliceNav, trackingReport, usdLeveragedSeries, valueAt } from '../src/tracking-difference.js';
 import { leverageOf, openEtfInfo, parseIndexList, parseProfile } from '../src/etf-info.js';
+import { LEVERAGE_BASE } from '../src/backtest-engine.js';
 import { loadCatalog } from '../src/catalog.js';
 import { openStore } from '../src/patrimoine-store.js';
 import { createAppServer, warmIndexPages } from '../src/server.js';
@@ -48,8 +49,9 @@ test('valueAt : dernière valeur connue au plus tard à la date', () => {
 
 test('écart annualisé sur 1, 3, 5, 10 ans et depuis le lancement, propre à chaque ETF', () => {
   const bench = { id: 'msci_world', label: 'MSCI World', ...series('2012-01-01', '2025-12-31', 8) };
-  const old = rowsOf(series('2013-01-01', '2025-12-31', 7.7)); // −0,3 pt/an
-  const young = rowsOf(series('2023-06-01', '2025-12-31', 7.9)); // −0,1 pt/an, lancé il y a 2,5 ans
+  const old = rowsOf(series('2013-01-01', '2025-12-31', 7.7)); // 1,077 / 1,08 : −0,28 %/an
+  const young = rowsOf(series('2023-06-01', '2025-12-31', 7.9)); // −0,09 %/an, lancé il y a 2,5 ans
+  const gap = (etf) => ((1 + etf / 100) / 1.08 - 1) * 100;
   const r = trackingReport({ etfs: [{ id: 'A', label: 'Vieux', rows: old }, { id: 'B', label: 'Jeune', rows: young }], benchmark: bench });
   assert.equal(r.relative, false);
   assert.deepEqual(r.periods, [1, 3, 5, 10]);
@@ -60,18 +62,20 @@ test('écart annualisé sur 1, 3, 5, 10 ans et depuis le lancement, propre à ch
   assert.deepEqual(Object.keys(a.periods).map(Number), [1, 3, 5, 10]);
   assert.deepEqual(Object.keys(b.periods).map(Number), [1]);
   assert.equal(a.periods[10].start, '2015-12-31');
-  for (const n of [1, 3, 5, 10]) assert.ok(Math.abs(a.periods[n].diff - -0.3) < 0.02, `A ${n} ans ${a.periods[n].diff}`);
-  assert.ok(Math.abs(b.periods[1].diff - -0.1) < 0.02, `B ${b.periods[1].diff}`);
+  for (const n of [1, 3, 5, 10]) assert.ok(Math.abs(a.periods[n].diff - gap(7.7)) < 0.005, `A ${n} ans ${a.periods[n].diff}`);
+  assert.ok(Math.abs(b.periods[1].diff - gap(7.9)) < 0.005, `B ${b.periods[1].diff}`);
   // Les premières séances d'une cotation sont écartées (cours souvent aberrants au lancement).
-  assert.ok(a.own.start > '2013-01-01' && a.own.start < '2013-02-15', a.own.start);
-  assert.ok(b.own.start > '2023-06-01' && b.own.start < '2023-07-15', b.own.start);
-  assert.ok(Math.abs(a.own.diff - -0.3) < 0.02);
+  assert.ok(a.own.start > '2013-01-01' && a.own.start < '2013-03-15', a.own.start);
+  assert.ok(b.own.start > '2023-06-01' && b.own.start < '2023-08-15', b.own.start);
+  assert.ok(Math.abs(a.own.diff - gap(7.7)) < 0.005);
+  // L'écart par an, composé sur la période, redonne l'écart total.
+  for (const c of [a.own, b.own, r.selection.rows[0]]) assert.ok(Math.abs(((1 + c.diff / 100) ** c.years - 1) * 100 - c.gapTotal) < 0.02, `${c.diff} sur ${c.years} ans, total ${c.gapTotal}`);
   // Sélection par défaut (aucune ligne détenue) : le premier ETF seulement.
   assert.deepEqual(r.selection.ids, ['A']);
-  // Par année : années partielles marquées, écart ≈ −0,3 sur une année pleine.
+  // Par année : années partielles marquées, même écart sur une année pleine.
   const y2021 = a.own.yearly.find((y) => y.year === 2021);
   assert.equal(y2021.partial, false);
-  assert.ok(Math.abs(y2021.diff - -0.3 * 1.08) < 0.05, `${y2021.diff}`);
+  assert.ok(Math.abs(y2021.diff - gap(7.7)) < 0.005, `${y2021.diff}`);
   assert.equal(b.own.yearly[0].partial, true);
   // Écart cumulé : 0 au départ, de plus en plus négatif ; suivi régulier : tracking error quasi nulle.
   assert.equal(a.own.gap[0], 0);
@@ -87,8 +91,7 @@ test('ETF à levier : comparé à l’indice à levier journalier reconstitué (
   // ETF = indice à levier moins 0,5 %/an.
   const etf = lev.dates.map((date, i) => ({ date, price: lev.levels[i] * (1 - 0.005) ** ((Date.parse(date) - Date.parse(lev.dates[0])) / (365.25 * DAY)) }));
   const r = trackingReport({ etfs: [{ id: 'X', label: 'USA x2', leverage: 2, rows: etf }], benchmark: bench, rate });
-  const growth = (1 + r.etfs[0].periods[3].indexAnnual / 100);
-  assert.ok(Math.abs(r.etfs[0].periods[3].diff - -0.5 * growth) < 0.05, `${r.etfs[0].periods[3].diff}`);
+  assert.ok(Math.abs(r.etfs[0].periods[3].diff - -0.5) < 0.005, `${r.etfs[0].periods[3].diff}`);
   assert.equal(r.etfs[0].leverage, 2);
   // Sans €STR : avertissement.
   const r2 = trackingReport({ etfs: [{ id: 'X', label: 'USA x2', leverage: 2, rows: etf }], benchmark: bench, rate: null });
@@ -140,7 +143,17 @@ test('ISIN : clé de contrôle, ISIN des sources d’un indice ajouté, liste du
     ['msci_usa_x2', 'msci_usa', 2, ['FR0010755611']],
     ['nasdaq100_x2', 'nasdaq100', 2, ['FR0010342592']],
   ]);
-  assert.ok(leveraged.msci_world_x2.trackingEtfs.every((x) => x.leverage === 2 && x.leverageBase === 'USD'));
+  // Devise de l'indice à levier, vérifiée sur les valeurs liquidatives ; le backtest prend la même.
+  assert.deepEqual(Object.values(leveraged).map((d) => [d.key, d.leverageBase]), [['msci_world_x2', 'USD'], ['msci_usa_x2', 'EUR'], ['nasdaq100_x2', 'USD']]);
+  for (const d of Object.values(leveraged)) {
+    assert.equal(LEVERAGE_BASE[d.base] || 'EUR', d.leverageBase, `${d.key} : même devise dans le backtest`);
+    assert.ok(d.trackingEtfs.every((x) => x.leverage === 2 && x.leverageBase === d.leverageBase));
+  }
+  // Début des données utilisables et particularités.
+  const listed = (key, isin) => indices[key].trackingEtfs.find((x) => x.isin === isin);
+  assert.equal(listed('euro_stoxx_50', 'FR0007054358').since, '2020-12-10');
+  assert.equal(listed('msci_world', 'IE00B4L5Y983').since, null);
+  assert.match(listed('msci_em', 'FR0013412020').note.fr, /ESG Transition/);
   for (const e of Object.values(indices)) assert.ok(e.trackingEtfs.every((x) => x.leverage === 1), `${e.key} : pas d'ETF à levier`);
 });
 
@@ -160,11 +173,11 @@ test('mise en avant : 3 plus gros PEA + 3 plus gros hors PEA + levier ; sélecti
   // Plusieurs ETF cochés : la plus longue période commune (le plus jeune fixe le départ).
   const s = trackingReport({ etfs, benchmark: bench, selected: ['P1', 'P3', 'inconnu'] }).selection;
   assert.deepEqual(s.ids, ['P1', 'P3']);
-  assert.ok(s.start >= '2019-01-01' && s.start < '2019-02-15', s.start);
+  assert.ok(s.start >= '2019-01-01' && s.start < '2019-03-15', s.start);
   assert.equal(s.end, '2026-12-01');
   const [p1, p3] = s.rows;
   assert.equal(p1.start, p3.start);
-  assert.ok(Math.abs(p1.diff - -0.2) < 0.03 && Math.abs(p3.diff - -0.1) < 0.03, `${p1.diff} ${p3.diff}`);
+  assert.ok(Math.abs(p1.diff - (1.078 / 1.08 - 1) * 100) < 0.01 && Math.abs(p3.diff - (1.079 / 1.08 - 1) * 100) < 0.01, `${p1.diff} ${p3.diff}`);
   // Écart total cohérent avec l'écart annuel sur la période : (1 + r_etf)^n / (1 + r_idx)^n − 1.
   const expected = ((1.078 / 1.08) ** s.years - 1) * 100;
   assert.ok(Math.abs(p1.gapTotal - expected) < 0.1, `${p1.gapTotal} vs ${expected}`);
@@ -192,7 +205,7 @@ test('ETF à levier sur un indice en dollars : reconstitué en USD (taux US) pui
   const r = trackingReport({ etfs: [{ id: 'W2', label: 'World x2', leverage: 2, rows: etf }], benchmark: bench, rate: eurRate, usd: { fx, rate: usdRate } });
   const row = r.etfs[0];
   assert.equal(row.leverageBase, 'USD', 'base détectée : celle qui colle au jour le jour');
-  assert.ok(Math.abs(row.periods[3].diff - -0.6 * (1 + row.periods[3].indexAnnual / 100)) < 0.1, `${row.periods[3].diff}`);
+  assert.ok(Math.abs(row.periods[3].diff - -0.6) < 0.05, `${row.periods[3].diff}`);
   // Base imposée en euros : écart faussé (le levier en dollars n'est pas celui en euros).
   const forced = trackingReport({ etfs: [{ id: 'W2', label: 'World x2', leverage: 2, leverageBase: 'EUR', rows: etf }], benchmark: bench, rate: eurRate, usd: { fx, rate: usdRate } }).etfs[0];
   assert.equal(forced.leverageBase, 'EUR');
@@ -221,6 +234,149 @@ test('nettoyage des cours : cours figés, aller-retour d’un jour, changement d
   // Vrai mouvement de 9 % qui ne revient pas : gardé tel quel.
   const real = repairJumps({ dates: ref.dates, levels: flat.map((v, i) => (i >= 30 ? v * 1.09 : v)) }, ref);
   assert.equal(real.repaired, 0);
+});
+
+/** Bruit reproductible entre −1 et 1. */
+const wobble = (i) => Math.sin(i * 12.9898) * Math.cos(i * 78.233);
+
+test('même lissage au départ et à l’arrivée : le décalage d’horaire des cours de bourse ne fait pas l’écart', () => {
+  const bench = { id: 'msci_world', label: 'MSCI World', ...series('2018-01-01', '2025-12-31', 8) };
+  // ETF sans aucun écart, vu à travers des cours pris à une autre heure (±0,8 % d'un jour à l'autre).
+  const noisy = bench.dates.map((date, i) => ({ date, price: bench.levels[i] * (1 + 0.008 * wobble(i)) }));
+  // Un cours aberrant de 5 % en pleine fenêtre d'arrivée, trop petit pour être retiré comme anomalie.
+  noisy.at(-4).price *= 1.05;
+  const own = trackingReport({ etfs: [{ id: 'A', label: 'A', rows: noisy }], benchmark: bench }).etfs[0];
+  for (const n of [1, 3, 5]) assert.ok(Math.abs(own.periods[n].diff) < 0.12, `${n} ans : ${own.periods[n].diff}`);
+  // Le départ laisse derrière lui les 20 séances de la fenêtre (après les 20 premières séances écartées).
+  assert.equal(own.first, bench.dates[20]);
+  assert.equal(own.own.start, bench.dates[39]);
+  // Cotation trop récente : pas de mesure plutôt qu'une mesure fausse, le cours reste affiché.
+  const recent = trackingReport({ etfs: [{ id: 'A', label: 'A', rows: noisy.slice(-15) }], benchmark: bench }).etfs[0];
+  assert.match(recent.error, /trop tôt/);
+  assert.equal(recent.own, undefined);
+  assert.ok(recent.price > 0);
+});
+
+test('fin de période : dernière séance où l’ETF est coté, sans la séance du jour ni les jours sans cours', () => {
+  const bench = { id: 'msci_world', label: 'MSCI World', ...series('2023-01-02', '2026-12-25', 8) };
+  const a = rowsOf(series('2023-01-02', '2026-12-28', 8));
+  const b = a.filter((r) => r.date !== '2026-12-25' && r.date !== '2026-12-24');
+  const r = trackingReport({ etfs: [{ id: 'A', label: 'A', rows: a.filter((x) => x.date !== '2026-12-25') }, { id: 'B', label: 'B', rows: b }], benchmark: bench, selected: ['A', 'B'], today: '2026-12-28' });
+  const own = Object.fromEntries(r.etfs.map((e) => [e.id, e]));
+  assert.equal(own.A.own.end, '2026-12-24');
+  assert.equal(own.B.own.end, '2026-12-23');
+  assert.equal(r.selection.end, '2026-12-23', 'séance commune aux ETF comparés');
+  assert.ok(own.A.last < '2026-12-28', 'séance du jour écartée de la mesure');
+  assert.equal(own.A.price, Math.round(a.at(-1).price * 1e4) / 1e4, 'mais dernier cours affiché');
+});
+
+test('levier en dollars : le change vient des deux niveaux officiels de l’indice, pas d’un cours de marché', () => {
+  const usd = series('2020-01-01', '2024-12-31', 9);
+  const eurusd = usd.dates.map((_, i) => 1.1 + 0.1 * Math.sin(i / 60));
+  // Niveaux en euros à une autre base que ceux en dollars (comme chez MSCI).
+  const idx = { id: 'msci_world', label: 'MSCI World', dates: usd.dates, levels: usd.levels.map((v, i) => (0.7 * v) / eurusd[i]), usd: usd.levels };
+  const rate = { dates: ['2019-12-31'], levels: [4] };
+  const direct = leveragedSeries({ dates: usd.dates, levels: usd.levels }, 2, rate);
+  const got = usdLeveragedSeries(idx, 2, rate, { dates: ['2019-12-31'], levels: [99] });
+  const k = got.levels[0] * eurusd[0] / direct.levels[0];
+  for (const i of [100, 700, usd.dates.length - 1]) assert.ok(Math.abs(got.levels[i] * eurusd[i] / (direct.levels[i] * k) - 1) < 1e-9, usd.dates[i]);
+  // Change du fixing, remis au niveau d'une série à la même base dans les deux devises.
+  const scaled = rescaleFx(fixingFx(idx), { dates: usd.dates, levels: eurusd.map((v) => v * 1.0002) });
+  assert.ok(Math.abs(scaled.levels[500] / eurusd[500] - 1) < 0.001);
+  assert.equal(fixingFx({ dates: ['2024-01-01'], levels: [1] }), null);
+  assert.equal(usdLeveragedSeries({ dates: idx.dates, levels: idx.levels }, 2, rate, null), null);
+});
+
+test('valeurs liquidatives officielles : préférées aux cours, regroupement de parts et changement de devise corrigés', () => {
+  const eur = series('2018-01-01', '2025-12-31', 8);
+  const eurusd = eur.dates.map((_, i) => 1.12 + 0.08 * Math.sin(i / 90));
+  const bench = { id: 'msci_usa', label: 'MSCI USA', ...eur, usd: eur.levels.map((v, i) => v * eurusd[i]) };
+  const fx = fixingFx(bench);
+  const years = (d) => (Date.parse(d) - Date.parse(eur.dates[0])) / (365.25 * DAY);
+  const value = (i) => eur.levels[i] * Math.exp(-0.004 * years(eur.dates[i])); // retard continu de 0,4 %/an
+  // Valeurs liquidatives à partir de 2021 : parts regroupées 300 pour 1 en 2023, en dollars depuis 2025.
+  const nav = eur.dates.map((date, i) => {
+    const scale = date < '2023-10-10' ? 1 / 300 : 1;
+    return date >= '2025-06-02' ? { date, price: value(i) * eurusd[i] * scale, currency: 'USD' } : { date, price: value(i) * scale, currency: 'EUR' };
+  }).filter((r) => r.date >= '2021-01-04');
+  const flat = navSeries(nav, bench, fx);
+  assert.ok(Math.abs(flat.levels.at(-1) / flat.levels[0] / (value(eur.dates.length - 1) / value(eur.dates.indexOf('2021-01-04'))) - 1) < 1e-9);
+  assert.equal(navSeries(nav, bench, null), null, 'devise non convertible : pas de demi-série');
+  // Cours de bourse bruités et faux de 1 % sur la fin : ils ne servent qu'avant la première valeur liquidative.
+  const market = eur.dates.map((date, i) => ({ date, price: 5 * value(i) * (1 + 0.006 * wobble(i)) * (date > '2025-11-01' ? 1.01 : 1) }));
+  const [e] = trackingReport({ etfs: [{ id: 'N', label: 'N', rows: market, nav }], benchmark: bench, usd: { fx, rate: null } }).etfs;
+  assert.deepEqual([e.basis, e.navFrom], ['nav', '2021-01-04']);
+  for (const n of [1, 3]) assert.ok(Math.abs(e.periods[n].drag - 0.4) < 0.001, `${n} an : ${e.periods[n].drag}`);
+  assert.ok(e.own.start < '2018-03-15', e.own.start);
+  assert.ok(Math.abs(e.own.drag - 0.4) < 0.03, `raccord : ${e.own.drag}`);
+  // Sans valeurs liquidatives, le cours faux de la fin pèse 1 point : c'est dit.
+  const [m] = trackingReport({ etfs: [{ id: 'M', label: 'M', rows: market }], benchmark: bench }).etfs;
+  assert.equal(m.basis, 'market');
+  assert.ok(m.periods[1].drag < 0);
+  // Raccord impossible (trop peu de séances communes) : valeurs liquidatives seules.
+  assert.equal(spliceNav({ dates: eur.dates.slice(0, 5), levels: eur.levels.slice(0, 5) }, flat).dates[0], '2021-01-04');
+});
+
+test('données inutilisables : devise qui alterne, regroupement rond, week-ends de justETF, date de départ', () => {
+  const ref = series('2009-01-01', '2012-12-31', 5);
+  const fx = { dates: ref.dates, levels: ref.dates.map(() => 1.35) };
+  // Cotation notée tantôt en dollars, tantôt en euros jusqu'au 1er novembre 2010 (Xetra).
+  const mixed = { dates: ref.dates, levels: ref.dates.map((d, i) => ref.levels[i] * (d < '2010-11-01' && Math.floor(i / 9) % 2 === 0 ? 1.35 : 1)) };
+  const clean = repairJumps(mixed, ref, 1, fx);
+  assert.ok(clean.dates[0] >= '2010-10-15' && clean.dates[0] <= '2010-11-01', clean.dates[0]);
+  assert.ok(Math.abs(clean.levels.at(-1) / clean.levels[0] / (ref.levels.at(-1) / valueAt(ref.dates, ref.levels, clean.dates[0])) - 1) < 1e-9);
+  // Rapport de parts : 298,7 lu sur des cours → 300 ; un facteur quelconque reste tel quel.
+  assert.ok(Math.abs(Math.exp(snapSplit(Math.log(298.7))) - 300) < 1e-9);
+  assert.ok(Math.abs(Math.exp(snapSplit(-Math.log(2.003))) - 0.5) < 1e-9);
+  assert.equal(snapSplit(Math.log(2.7)), Math.log(2.7));
+  // justETF répète le cours du vendredi le week-end, et celui de la veille les jours fériés.
+  const rows = [];
+  for (const [i, date] of ref.dates.entries()) {
+    rows.push({ date, price: Math.round((date === '2011-06-13' ? ref.levels[i - 1] : ref.levels[i]) * 100) / 100 });
+    if (new Date(date).getUTCDay() === 5) for (const k of [1, 2]) rows.push({ date: new Date(Date.parse(date) + k * DAY).toISOString().slice(0, 10), price: rows.at(-1).price });
+  }
+  const bench = { id: 'msci_world', label: 'MSCI World', ...ref };
+  const [j] = trackingReport({ etfs: [{ id: 'J', label: 'J', source: 'justetf', rows }], benchmark: bench }).etfs;
+  assert.equal(j._s.dates.some((d) => [0, 6].includes(new Date(d).getUTCDay())), false);
+  assert.equal(j._s.dates.includes('2011-06-13'), false);
+  assert.ok(Math.abs(j.own.diff) < 0.02, `${j.own.diff}`);
+  // `since` : ce qui précède est ignoré ; `note` : dite quand l'ETF est sélectionné.
+  const etfs = [{ id: 'S', label: 'S', rows: rowsOf(ref), since: '2011-01-03', note: { fr: 'Indice changé.', en: 'Index changed.' } }, { id: 'T', label: 'T', rows: rowsOf(ref) }];
+  const s = trackingReport({ etfs, benchmark: bench, selected: ['S'] });
+  assert.ok(s.etfs.find((e) => e.id === 'S').first > '2011-01-03');
+  assert.deepEqual(s.warnings, ['Indice changé.']);
+  assert.deepEqual(trackingReport({ etfs, benchmark: bench, selected: ['T'] }).warnings, []);
+});
+
+test('service : valeurs liquidatives demandées pour les ETF Amundi capitalisants, nouvel essai après un échec', async () => {
+  const store = await openStore(':memory:');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-nav-'));
+  const idx = series('2020-01-01', '2026-12-01', 8);
+  fs.writeFileSync(path.join(dir, 'msci_world.json'), JSON.stringify({ id: 'msci_world', ...idx }));
+  const nav = series('2020-01-01', '2026-12-01', 7.8);
+  const asked = [];
+  let down = true;
+  let clock = new Date('2026-12-02T12:00:00Z');
+  const t = openTracking({
+    store, backtestDirs: [dir], fetchHistory: async () => rowsOf(series('2020-01-01', '2026-12-01', 7)), searchIsin: async (isin) => ({ symbol: `${isin}.PA` }),
+    fetchRaw: async () => [], fetchTotalReturn: async () => [], now: () => clock,
+    fetchNav: async (isin) => {
+      asked.push(isin);
+      if (down) throw new Error('sans réponse');
+      return { accumulating: isin !== 'LU2655993207', rows: rowsOf(nav).map((r) => ({ ...r, currency: 'EUR' })) };
+    },
+    listed: async () => [{ isin: 'LU1681043599', name: 'Amundi MSCI World (CW8)' }, { isin: 'LU2655993207', name: 'Amundi MSCI World Dist (EWLD)' }, { isin: 'IE00B4L5Y983', name: 'iShares Core MSCI World' }],
+  });
+  const basis = async () => Object.fromEntries((await t.report('msci_world')).etfs.map((e) => [e.isin, e.basis]));
+  assert.equal((await basis()).LU1681043599, 'market', 'service muet : cours de bourse');
+  await basis();
+  assert.deepEqual([...asked].sort(), ['LU1681043599', 'LU2655993207'], 'Amundi seulement, pas redemandé aussitôt');
+  down = false;
+  clock = new Date('2026-12-02T12:31:00Z');
+  assert.deepEqual(await basis(), { LU1681043599: 'nav', LU2655993207: 'market', IE00B4L5Y983: 'market' }, 'part distribuante : ses dividendes manqueraient');
+  await basis();
+  assert.equal(asked.length, 4, 'en cache pour la journée');
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('fiches justETF : fiche ETF et liste d’un indice (HTML de test, sans réseau)', async () => {
@@ -304,7 +460,7 @@ test('service : mes lignes (vendues comprises), liste de l’indice, ajouts épi
   assert.equal(calls.length, 4, 'cours en cache pour la journée (un appel par symbole)');
   // Comparaison de deux ETF : départ au plus jeune des deux.
   const two = await t.report('msci_acwi', { person: pid, selected: ['FR0014017NX3', 'IE00B44Z5B48'] });
-  assert.ok(two.selection.start >= '2022-01-01' && two.selection.start < '2022-02-15', two.selection.start);
+  assert.ok(two.selection.start >= '2022-01-01' && two.selection.start < '2022-03-15', two.selection.start);
   const [mine, spdr] = two.selection.rows;
   assert.ok(mine.diff < spdr.diff, `${mine.diff} ${spdr.diff}`);
   // Retirer un ajout ; ajouter un ETF de la liste l'épingle (sans doublon), le retirer le désépingle.
@@ -354,7 +510,7 @@ test('indice à levier (MSCI USA ×2) : ses lignes ×2, sa liste, la série de b
   assert.deepEqual([x2.benchmarkKey, x2.leveraged, x2.benchmark.label], ['msci_usa', { base: 'msci_usa', leverage: 2 }, 'MSCI USA']);
   assert.deepEqual(x2.etfs.map((e) => [e.isin, e.mine, e.leverage, e.leverageBase]), [['FR0010755611', true, 2, 'EUR']]);
   const row = x2.selection.rows[0];
-  assert.ok(Math.abs(row.diff - -0.5 * (1 + row.indexAnnual / 100)) < 0.05, `${row.diff}`);
+  assert.ok(Math.abs(row.diff - -0.5) < 0.01, `${row.diff}`);
   // Un ISIN ajouté sur la fiche ×2 est un ETF ×2.
   await t.addEtf('msci_usa_x2', { isin: 'IE00B4L5Y983' });
   assert.equal(t.extras('msci_usa_x2')[0].leverage, 2);
@@ -413,7 +569,7 @@ test('retard continu (drag) = écart de suivi du backtest ; strategyFromTargets 
   const etf = bench.dates.map((date, i) => ({ date, price: bench.levels[i] * Math.exp(-0.004 * ((Date.parse(date) - Date.parse(bench.dates[0])) / (365.25 * DAY))) }));
   const r = trackingReport({ etfs: [{ id: 'A', label: 'A', rows: etf }], benchmark: bench });
   assert.ok(Math.abs(r.etfs[0].periods[10].drag - 0.4) < 0.005, `${r.etfs[0].periods[10].drag}`);
-  assert.ok(Math.abs(r.etfs[0].periods[10].diff - -0.4 * 1.08) < 0.01, `${r.etfs[0].periods[10].diff}`);
+  assert.ok(Math.abs(r.etfs[0].periods[10].diff - -0.4) < 0.005, `${r.etfs[0].periods[10].diff}`);
   const { strategyFromTargets } = await import('../src/backtest-engine.js');
   const targets = [{ kind: 'pocket', name: 'Monde', pct: 80 }, { kind: 'pocket', name: 'USA x2', pct: 20 }];
   const positions = [{ pocket: 'Monde', indexKey: 'msci_world', quantity: 1, price: 100 }, { pocket: 'USA x2', indexKey: 'msci_usa', leverage: 2, quantity: 1, price: 100 }];

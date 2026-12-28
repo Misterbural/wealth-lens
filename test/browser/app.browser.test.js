@@ -2945,7 +2945,7 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
         // Vue d'une ligne : ticker face à l'indice, 3 chiffres, courbe, pas de fiches à cocher.
         assert.match(await page.locator('#pos-drawer-title').innerText(), /Gap vs its index[\s\S]*MSCI World/);
         assert.match(await panel.locator('.td-focus-h').innerText(), /WPEA vs MSCI World/);
-        assert.match(await panel.locator('.td-kpis').innerText(), /Gap per year[\s\S]*−0\.3\d %[\s\S]*Fees[\s\S]*0\.25 %[\s\S]*Beyond fees/i);
+        assert.match(await panel.locator('.td-kpis').innerText(), /Gap per year[\s\S]*−0\.3\d\s%[\s\S]*Fees[\s\S]*0\.25\s%[\s\S]*Beyond fees/i);
         assert.equal(await panel.locator('.td-card').count(), 0);
         assert.ok(await page.locator('#td-chart').count());
         assert.match(await panel.innerText(), /smoothed/);
@@ -2981,8 +2981,8 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
         const sum = await panel.locator('.td-sum').innerText();
         assert.match(sum, /Total gap/i);
         assert.match(sum, /Beyond fees/i);
-        assert.match(await panel.locator('.td-sum tbody tr', { hasText: 'WPEA' }).innerText(), /−0\.3\d %/, 'écart annuel ≈ −0,3 % (moins bien que l’indice)');
-        assert.match(await panel.locator('.td-sum tbody tr', { hasText: 'WPEA' }).innerText(), /−0\.0\d %|−0\.1\d %/, 'hors frais ≈ −0,05 %');
+        assert.match(await panel.locator('.td-sum tbody tr', { hasText: 'WPEA' }).innerText(), /−0\.3\d\s%/, 'écart annuel ≈ −0,3 % (moins bien que l’indice)');
+        assert.match(await panel.locator('.td-sum tbody tr', { hasText: 'WPEA' }).innerText(), /−0\.0\d\s%|−0\.1\d\s%/, 'hors frais ≈ −0,05 %');
         if (SHOTS) await page.locator('#pos-drawer').screenshot({ path: path.join(SHOTS, 'desktop-tracking-compare.png') });
         // Ajouter un ETF de la liste (MWRD) depuis la fenêtre d'ajout : épinglé et coché.
         await panel.locator('[data-td-picker]').click();
@@ -3082,7 +3082,7 @@ test('Écart de suivi des ETF : fiches ETF à cocher, période commune, ajout d�
         await page.waitForSelector('#m-td-panel .td-kpis', { state: 'visible', timeout: 15000 });
         const txt = await panel.innerText();
         assert.match(txt, /WPEA/);
-        assert.match(txt, /−0\.3\d %/);
+        assert.match(txt, /−0\.3\d\s%/);
         assert.match(txt, /since 01\/2015/);
         assert.match(await panel.textContent(), /In the backtest/, 'réglage enregistré depuis le site');
         assert.equal(await pressed(page, '#m-td-panel'), 1);

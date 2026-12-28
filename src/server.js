@@ -833,10 +833,11 @@ export function createAppServer({
   fetchQuotes,
   fetchHistory,
   searchIsin,
-  // Écart de suivi : rendement total justETF, séries Yahoo brutes (EUR/USD, taux US), pages justETF.
+  // Écart de suivi : rendement total justETF, séries Yahoo brutes (EUR/USD, taux US), valeurs liquidatives Amundi, pages justETF.
   // Avec un fetchHistory injecté (tests), ils ne vont jamais sur le réseau sauf s'ils sont fournis.
   trackingTotalReturn,
   trackingFetchRaw,
+  trackingFetchNav,
   etfFetchText,
   rebalanceFetchRaw,
   pushSend,
@@ -918,6 +919,7 @@ export function createAppServer({
     ...(searchIsin && { searchIsin }),
     ...((trackingTotalReturn || fetchHistory) && { fetchTotalReturn: trackingTotalReturn || (async () => []) }),
     ...((trackingFetchRaw || fetchHistory) && { fetchRaw: trackingFetchRaw || (async () => []) }),
+    ...((trackingFetchNav || fetchHistory) && { fetchNav: trackingFetchNav || (async () => null) }),
     etfInfo: openEtfInfo({ store, ...((etfFetchText || fetchHistory) && { fetchText: etfFetchText || (async () => null) }) }),
     listed: async (key) => trackingDefaults(key, await (await getIndicesData()).customEntries()),
     leveragedIndices: () => Object.values(loadCatalog().leveraged || {}),
