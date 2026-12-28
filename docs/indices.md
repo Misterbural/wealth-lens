@@ -192,9 +192,9 @@ shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
   ETF, same colour as its card, smoothed with a centred moving average (7 months over 4 years or more, 5 from 18
   months, 3 below; the window narrows at both ends, so the curve starts at 0 and ends on the real gap). Under it, folded: gap per year over 1, 3, 5, 10 years and since launch of every
   ETF shown (each over its own periods), and year by year for the selected ETFs.
-- **Leveraged indices**: MSCI World ×2, MSCI USA ×2 and Nasdaq-100 ×2 (`leveraged_indices` in
+- **Leveraged indices**: MSCI World ×2, MSCI ACWI ×2, MSCI USA ×2 and Nasdaq-100 ×2 (`leveraged_indices` in
   [`catalog.yaml`](../catalog.yaml), key `<base>_x2`) have their own page right after their base index, with their
-  own ETF list (LWLD, CL2, LQQ). Same companies as the base index: the page shows the base composition and sources,
+  own ETF list (LWLD, SC2X, CL2, LQQ). Same companies as the base index: the page shows the base composition and sources,
   with no download or rebalance tracking of its own. A position stays linked to the base index with its leverage
   (CL2: MSCI USA, ×2) and shows on the ×2 page, not on the base page; its "Measure the gap" button opens the ×2
   page. MSCI does not publish its leveraged index levels for free (the public end-of-day tool returns nothing for
@@ -211,6 +211,8 @@ shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
   rate (below), a share consolidation (CL2, 300 for 1, October 2023) is undone, and market prices take over before
   the first value. The catalog's `since` drops the years when a class now accumulating still paid dividends
   (UST until July 2019, MSE until December 2020). The panel says which basis each figure uses.
+  Accumulating Xtrackers ETFs do the same with the public chart of their fund page, from launch
+  ([`src/xtrackers.js`](../src/xtrackers.js)).
 - **Market prices otherwise**: Yahoo Finance daily prices adjusted for distributions (cached for the day): the line's
   symbol, the catalog symbol, then the euro listings of the profile, then a Yahoo search by ISIN. A series must be up
   to date (last price within 10 days, not frozen) to be used; otherwise justETF's total-return series is used for the
@@ -232,7 +234,9 @@ shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
 - **Index**: the daily backtest series, net dividends reinvested, with its level in euros and in dollars. MSCI indices
   come from MSCI in both currencies. S&P 500: price plus 70 % of the dividend (the 30 % withholding tax of the net
   index European ETFs track). Nasdaq-100: price plus a net dividend estimated year by year (flagged: right to about
-  0.05 points a year). Both are converted at the exchange rate implied by MSCI's two levels, the 4 pm London fixing ETFs
+  0.05 points a year). If MSCI refuses the server (HTTP 403, seen in December 2026), the euro series keeps its last
+  points, its missing dollar levels come from the Xtrackers ETF on the same index (official levels, same base; ECB
+  reference rate before the first one), and the panel says where the series stops. Both are converted at the exchange rate implied by MSCI's two levels, the 4 pm London fixing ETFs
   use too; ECB reference rate if MSCI is missing.
 - **Leveraged ETFs**: the index is rebuilt day by day, `L × index return − (L − 1) × overnight rate × days/360`, in the
   currency its leveraged index is computed in: euros with the €STR (CL2), or dollars with the Fed funds rate then the
@@ -241,7 +245,10 @@ shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
   (^IRX), up to 0.4 points a year apart in 2022. The currency comes from the catalog (`leverage_base`, checked against net
   asset values), else from the one that fits the ETF best day by day (not the fund's currency: LQQ is a euro class
   on a dollar index). The backtest does the same (`LEVERAGE_BASE` in
-  [`src/backtest-engine.js`](../src/backtest-engine.js)).
+  [`src/backtest-engine.js`](../src/backtest-engine.js)). MSCI "Select" versions (`leverage_rule: select`, MSCI ACWI ×2
+  tracked by SC2X) have another published rule: the day's leverage is multiplied by [LI(t−2) ÷ EI(t−2)] ÷ [LI(t−1) ÷
+  EI(t−1)] (LI: leveraged index, EI: its base index), with no margin on the €STR. Checked against the 107 levels Xtrackers
+  publishes: identical, where the plain ×2 ends 0.18 points too high over five months.
 - **Without an index series** (EURO STOXX 50, STOXX Europe 600, FTSE Global All Cap, active funds) the ETFs are compared
   with one of them: accumulating, non-leveraged, at least 3 years of history, with official net asset values if
   possible, then the longest history and the largest. Such a gap says which ETF did better, not how far each is

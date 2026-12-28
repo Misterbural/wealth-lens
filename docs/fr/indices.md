@@ -215,9 +215,9 @@ fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tr
   plus, 5 dès 18 mois, 3 en dessous ; la fenêtre se resserre aux deux bouts : la courbe part de 0 et finit sur
   l'écart réel). Dessous, repliés : écart par an sur 1, 3, 5, 10 ans et depuis le
   lancement de chaque ETF affiché (chacun sur ses propres périodes), et année par année pour les ETF sélectionnés.
-- **Indices à levier** : MSCI World ×2, MSCI USA ×2 et Nasdaq-100 ×2 (`leveraged_indices` dans
+- **Indices à levier** : MSCI World ×2, MSCI ACWI ×2, MSCI USA ×2 et Nasdaq-100 ×2 (`leveraged_indices` dans
   [`catalog.yaml`](../../catalog.yaml), clé `<base>_x2`) ont leur propre fiche, juste après leur indice de base, avec
-  leur liste d'ETF (LWLD, CL2, LQQ). Mêmes sociétés que l'indice de base : la fiche reprend sa composition et ses
+  leur liste d'ETF (LWLD, SC2X, CL2, LQQ). Mêmes sociétés que l'indice de base : la fiche reprend sa composition et ses
   sources, sans téléchargement ni suivi des rebalancements propres. Une ligne reste rattachée à l'indice de base avec
   son levier (CL2 : MSCI USA, ×2) et apparaît sur la fiche ×2, plus sur celle de base ; son bouton « Mesurer
   l'écart » ouvre la fiche ×2. MSCI ne publie pas gratuitement les niveaux de ses indices à levier (l'outil public de
@@ -235,7 +235,9 @@ fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tr
   convertie au change de l'indice lui-même (plus bas), un regroupement de parts (CL2, 300 pour 1, octobre 2023) est
   annulé, et les cours de bourse prennent le relais avant la première valeur. `since`, dans le catalogue, écarte les
   années où une part aujourd'hui capitalisante versait encore des dividendes (UST jusqu'en juillet 2019, MSE jusqu'en
-  décembre 2020). Le panneau dit sur quoi repose chaque chiffre.
+  décembre 2020). Le panneau dit sur quoi repose chaque chiffre. Les ETF
+  Xtrackers capitalisants font de même avec le graphique public de leur fiche, depuis leur lancement
+  ([`src/xtrackers.js`](../../src/xtrackers.js)).
 - **Cours de bourse sinon** : cours quotidiens Yahoo Finance ajustés des distributions (en cache pour la journée) : le
   symbole de la ligne, celui du catalogue, puis les cotations en euros de la fiche, puis une recherche Yahoo par ISIN.
   Une série doit être à jour (dernier cours à moins de 10 jours, non figé) ; sinon la série de rendement global de
@@ -259,7 +261,9 @@ fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tr
 - **Indice** : la série quotidienne du backtest, dividendes nets réinvestis, avec son niveau en euros et en dollars. Les
   indices MSCI viennent de MSCI dans les deux devises. S&P 500 : cours plus 70 % du dividende (la retenue de 30 % de
   l'indice net que suivent les ETF européens). Nasdaq-100 : cours plus dividende net estimé année par année (signalé :
-  juste à environ 0,05 point par an). Les deux sont convertis au change que donnent les deux niveaux de MSCI, le fixing de
+  juste à environ 0,05 point par an). Si MSCI refuse le serveur (HTTP 403, vu en décembre 2026), la série en euros garde
+  ses derniers points, ses niveaux en dollars manquants viennent de l'ETF Xtrackers du même indice (niveaux officiels,
+  même base ; cours de référence BCE avant le premier), et le panneau dit où la série s'arrête. Les deux sont convertis au change que donnent les deux niveaux de MSCI, le fixing de
   16 h à Londres, celui des ETF aussi ; cours de référence BCE si MSCI manque.
 - **ETF à levier** : l'indice est reconstitué jour par jour, `L × rendement de l'indice − (L − 1) × taux au jour le jour ×
   jours/360`, dans la devise où son indice à levier est calculé : en euros avec l'€STR (CL2), ou en dollars avec les Fed
@@ -268,7 +272,10 @@ fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tr
   sinon des bons du Trésor à 13 semaines de Yahoo (^IRX), jusqu'à 0,4 point par an de différence en 2022. La devise vient du
   catalogue (`leverage_base`, vérifiée sur les valeurs liquidatives), sinon de celle qui colle le mieux à l'ETF au jour
   le jour (pas de la devise du fonds : LQQ est une part en euros d'un indice en dollars). Le backtest fait de même
-  (`LEVERAGE_BASE` dans [`src/backtest-engine.js`](../../src/backtest-engine.js)).
+  (`LEVERAGE_BASE` dans [`src/backtest-engine.js`](../../src/backtest-engine.js)). Les versions « Select » de MSCI
+  (`leverage_rule: select`, MSCI ACWI ×2 suivi par SC2X) ont une autre règle publiée : le levier du jour est multiplié
+  par [LI(t−2) ÷ EI(t−2)] ÷ [LI(t−1) ÷ EI(t−1)] (LI : indice à levier, EI : son indice de base), sans marge sur l'€STR.
+  Vérifié sur les 107 niveaux publiés par Xtrackers : identique, là où le ×2 simple finit 0,18 point trop haut en cinq mois.
 - **Sans série d'indice** (EURO STOXX 50, STOXX Europe 600, FTSE Global All Cap, fonds actifs), les ETF sont comparés à
   l'un d'eux : capitalisant, sans levier, au moins 3 ans d'historique, avec ses valeurs liquidatives officielles si
   possible, puis l'historique le plus long et le plus gros. Un tel écart dit quel ETF a fait mieux, pas à quelle

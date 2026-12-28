@@ -4,7 +4,9 @@
 //
 // Sources :
 // - indices MSCI : niveaux « net » (dividendes nets réinvestis) en euros, outil public MSCI
-//   (app2.msci.com getLevelDataForGraph, fréquence quotidienne) ;
+//   (app2.msci.com getLevelDataForGraph, fréquence quotidienne). MSCI peut refuser un serveur (HTTP 403) :
+//   la série en euros garde alors ses derniers points, et ses niveaux en dollars viennent de la fiche de
+//   l'ETF Xtrackers qui suit le même indice (niveaux officiels, à la même base) ;
 // - Nasdaq-100 et S&P 500 (indices hors MSCI) : Yahoo Finance en dollars, dividendes nets (S&P 500 :
 //   cours + 70 % du dividende du rendement global ; Nasdaq-100 : cours + dividende net estimé par
 //   année), convertis en euros au change implicite de MSCI (fixing de 16 h à Londres, celui des
@@ -22,6 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { defaultBacktestDir, PROJECT_ROOT } from './data-dir.js';
+import { xtrackersIndex } from './xtrackers.js';
 
 export const BACKTEST_DIR = defaultBacktestDir();
 export const FIRST_DATE = '1998-12-31';
@@ -35,12 +38,12 @@ const UA = { 'User-Agent': 'Mozilla/5.0 (WealthLens)', Accept: 'application/json
 
 // Séries proposées dans la page, dans l'ordre d'affichage.
 export const SERIES = [
-  { id: 'msci_world', label: 'MSCI World', kind: 'msci', code: '990100', yield: 1.1 },
-  { id: 'msci_acwi', label: 'MSCI ACWI', kind: 'msci', code: '892400', yield: 1.2 },
-  { id: 'msci_usa', label: 'MSCI USA', kind: 'msci', code: '984000', yield: 0.9 },
+  { id: 'msci_world', label: 'MSCI World', kind: 'msci', code: '990100', yield: 1.1, xtrackers: { isin: 'LU0274208692', index: /^MSCI Total Return Net World Index \(USD\)/ } },
+  { id: 'msci_acwi', label: 'MSCI ACWI', kind: 'msci', code: '892400', yield: 1.2, xtrackers: { isin: 'LU2903252349', index: /^MSCI ACWI Index \(USD\)/ } },
+  { id: 'msci_usa', label: 'MSCI USA', kind: 'msci', code: '984000', yield: 0.9, xtrackers: { isin: 'LU0274210672', index: /^MSCI Total Return Net USA Index \(USD\)/ } },
   { id: 'msci_europe', label: 'MSCI Europe', kind: 'msci', code: '990500', yield: 2.0 },
-  { id: 'msci_em', label: 'MSCI Emerging Markets', kind: 'msci', code: '891800', yield: 1.4 },
-  { id: 'msci_world_momentum', label: 'MSCI World Momentum', kind: 'msci', code: '703755' },
+  { id: 'msci_em', label: 'MSCI Emerging Markets', kind: 'msci', code: '891800', yield: 1.4, xtrackers: { isin: 'LU0292107645', index: /^MSCI Total Return Net Emerging Markets Index \(USD\)/ } },
+  { id: 'msci_world_momentum', label: 'MSCI World Momentum', kind: 'msci', code: '703755', xtrackers: { isin: 'IE00BL25JP72', index: /^MSCI World Momentum Index \(USD\)/ } },
   { id: 'msci_world_quality', label: 'MSCI World Quality', kind: 'msci', code: '702787' },
   // Yahoo n'a pas l'historique du Nasdaq-100 rendement global (^XNDX) : cours + dividende net estimé, par
   // année (écart arrondi entre l'indice net de référence publié par iShares pour son ETF et le cours).
@@ -68,10 +71,12 @@ async function get(url, { json = true, tries = 3 } = {}) {
   for (let i = 0; i < tries; i++) {
     try {
       const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(60000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status} pour ${url}`);
+      if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status} pour ${url}`), { status: res.status });
       return json ? await res.json() : await res.text();
     } catch (e) {
       last = e;
+      // Refus du serveur : insister n'y change rien.
+      if ([401, 403, 404, 410].includes(e.status)) break;
       await sleep(1500 * (i + 1));
     }
   }
@@ -218,7 +223,7 @@ export function impliedFx(series, ecbRows) {
   return rows.map((r) => ({ date: r.date, value: r.value * k }));
 }
 
-async function usdSeriesInEur(spec, from, dir) {
+async function usdSeriesInEur(spec, from, dir, msciRefused = false) {
   const total = spec.total ? await yahooDaily(spec.total, from).catch(() => []) : [];
   const price = await yahooDaily(spec.price, from);
   const usd = total.length ? splice(spec.keep ? netOfTax(total, price, spec.keep) : total, price) : spec.yield ? withYield(price, spec.yield, spec.yields) : price;
@@ -228,10 +233,10 @@ async function usdSeriesInEur(spec, from, dir) {
   const wm = fixing ? asOf(fixing, dates) : [];
   const bce = asOf(ecbRows, dates).map((v) => (v > 0 ? 1 / v : null));
   // Séances que le fixing MSCI ne couvre pas encore : laissées pour la mise à jour suivante, sauf si la
-  // série MSCI a plus de 10 jours de retard (cours BCE).
+  // série MSCI a plus de 10 jours de retard ou que MSCI refuse ce serveur (cours BCE).
   const lastFixing = fixing?.at(-1)?.date;
-  const late = fixing && dates.length && dates.at(-1) > addDays(lastFixing, 10);
-  const rate = (i) => (!fixing || (late && dates[i] > lastFixing) ? bce[i] : dates[i] > lastFixing ? null : wm[i]);
+  const late = fixing && dates.length && (msciRefused || dates.at(-1) > addDays(lastFixing, 10));
+  const rate = (i) => (!fixing || (late && dates[i] > lastFixing) ? bce[i] : dates[i] > lastFixing ? null : wm[i] ?? bce[i]);
   const variant = total.length
     ? `rendement global ${spec.keep ? `net (${Math.round(spec.keep * 100)} % des dividendes réinvestis)` : '(dividendes réinvestis)'}${total[0].date > usd[0]?.date ? `, cours seul avant le ${total[0].date}` : ''}`
     : spec.yield ? `cours + dividende net estimé (${spec.yields ? 'taux de chaque année' : `${String(spec.yield).replace('.', ',')} %/an`})` : 'cours seul (hors dividendes)';
@@ -403,17 +408,45 @@ async function msciNet(spec, from, currency, first) {
 }
 
 /**
+ * Complète les niveaux en dollars d'une série MSCI déjà enregistrée, aux dates où ils manquent : niveaux officiels
+ * publiés par Xtrackers, et avant le premier (`usdEstimatedBefore`), niveaux en euros au cours BCE remis à la même
+ * échelle. Renvoie le nombre de niveaux ajoutés.
+ */
+async function xtrackersUsd(spec, old, dir) {
+  if (!spec.xtrackers || old.dates.every((_, i) => old.usd?.[i] > 0)) return 0;
+  const official = new Map((await xtrackersIndex(spec.xtrackers.isin, spec.xtrackers.index)).map((p) => [p.date, p.level]));
+  const usd = old.dates.map((d, i) => (old.usd?.[i] > 0 ? old.usd[i] : official.has(d) ? round(official.get(d), 6) : null));
+  const first = usd.findIndex((v) => v > 0);
+  if (first < 0) return 0;
+  let estimated = null;
+  if (first > 0) {
+    const ecbRates = asOf(await ecb('EXR/D.USD.EUR.SP00.A', addDays(old.dates[0], -10)), old.dates);
+    const ratios = usd.map((v, i) => (v > 0 && ecbRates[i] > 0 ? v / (old.levels[i] * ecbRates[i]) : null)).filter(Boolean).sort((x, y) => x - y);
+    const k = ratios[ratios.length >> 1];
+    if (k) {
+      estimated = old.dates[first];
+      for (let i = 0; i < first; i++) if (ecbRates[i] > 0) usd[i] = round(old.levels[i] * ecbRates[i] * k, 6);
+    }
+  }
+  const added = usd.filter((v, i) => v > 0 && !(old.usd?.[i] > 0)).length;
+  if (added) fs.writeFileSync(filePath(spec.id, dir), `${JSON.stringify({ ...old, ...(estimated && { usdEstimatedBefore: estimated }), usd })}\n`);
+  return added;
+}
+
+/**
  * Met à jour chaque série (complète la fin, ou télécharge tout la première fois).
  * Renvoie un résumé par série. `only` limite à certaines séries ; `full` retélécharge tout.
  */
 export async function updateBacktestData({ dir = defaultBacktestDir(), only = null, full = false, dryRun = false, log = console.error } = {}) {
   if (!dryRun) fs.mkdirSync(dir, { recursive: true });
   const results = [];
+  let msciRefused = null; // MSCI refuse ce serveur : une seule demande, pas une par série
   for (const spec of [...SERIES, RATE, USD_RATE]) {
     if (only && !only.includes(spec.id)) continue;
     const old = full ? null : readSeries(spec.id, dir);
     const oldPoints = old ? old.dates.map((date, i) => ({ date, level: old.levels[i] })) : [];
-    const oldUsd = old?.usd ? old.dates.map((date, i) => ({ date, level: old.usd[i] })).filter((p) => p.level > 0) : [];
+    // Niveaux en dollars estimés faute de MSCI : tout reprendre dès qu'il répond.
+    const oldUsd = old?.usd && !old.usdEstimatedBefore ? old.dates.map((date, i) => ({ date, level: old.usd[i] })).filter((p) => p.level > 0) : [];
     const prevCount = oldPoints.length;
     // MSCI et Yahoo révisent parfois les derniers jours : on reprend deux semaines.
     const resume = (points) => (points.length ? addDays(points[points.length - 1].date, -14) : FIRST_DATE);
@@ -423,20 +456,30 @@ export async function updateBacktestData({ dir = defaultBacktestDir(), only = nu
       let fresh;
       let usd = null;
       if (spec.kind === 'msci') {
-        const eur = await msciNet(spec, from, 'EUR', !oldPoints.length);
-        fresh = eur.points;
-        extra = { variant: old?.variant || 'net (dividendes nets réinvestis)', source: `MSCI, niveaux de clôture quotidiens en euros et en dollars (code ${spec.code})` };
-        if (!old && eur.estimatedBefore) extra.variant += `, avant le ${eur.estimatedBefore} : indice de cours + dividende net estimé à ${String(spec.yield || 1).replace('.', ',')} %/an`;
+        try {
+          if (msciRefused) throw msciRefused;
+          const eur = await msciNet(spec, from, 'EUR', !oldPoints.length);
+          fresh = eur.points;
+          extra = { variant: old?.variant || 'net (dividendes nets réinvestis)', source: `MSCI, niveaux de clôture quotidiens en euros et en dollars (code ${spec.code})` };
+          if (!old && eur.estimatedBefore) extra.variant += `, avant le ${eur.estimatedBefore} : indice de cours + dividende net estimé à ${String(spec.yield || 1).replace('.', ',')} %/an`;
+        } catch (e) {
+          if (e.status === 403) msciRefused = e;
+          // La série reste telle quelle ; ses niveaux en dollars, s'ils manquent, viennent d'Xtrackers.
+          const added = old && !dryRun ? await xtrackersUsd(spec, old, dir).catch(() => 0) : 0;
+          if (added) log(`${spec.label} : ${added} niveaux en dollars repris chez Xtrackers`);
+          throw e;
+        }
         // Niveaux en dollars : indices à levier en dollars, et change du fixing. Un échec ne perd pas la série en euros.
         try {
           usd = mergePoints(oldUsd, (await msciNet(spec, resume(oldUsd), 'USD', !oldUsd.length)).points);
         } catch (e) {
           usd = oldUsd;
           log(`${spec.label} : niveaux en dollars indisponibles (${e.message})`);
+          if (old?.usdEstimatedBefore) throw e; // ne pas perdre ceux d'Xtrackers
         }
       } else if (spec.kind === 'yahoo') {
         // Une requête suffit pour tout l'historique : on retélécharge tout (raccord refait à l'identique).
-        const r = await usdSeriesInEur(spec, FIRST_DATE, dir);
+        const r = await usdSeriesInEur(spec, FIRST_DATE, dir, !!msciRefused);
         fresh = r.points;
         usd = r.usd;
         extra = { variant: r.variant, source: r.source };

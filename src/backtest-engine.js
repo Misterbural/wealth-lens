@@ -22,6 +22,14 @@ const tOf = (iso) => Date.parse(`${iso}T00:00:00Z`);
 // Devise dans laquelle l'indice à levier est calculé, selon l'indice de base (`leverage_base` de
 // catalog.yaml, test à l'appui). Les autres : en euros.
 export const LEVERAGE_BASE = { msci_world: 'USD', nasdaq100: 'USD' };
+// Indices à levier « Select » de MSCI (`leverage_rule` de catalog.yaml).
+export const LEVERAGE_RULE = { msci_acwi: 'select' };
+
+/**
+ * Indice à levier « Select » de MSCI : le levier du jour est corrigé de ce que l'indice à levier a fait de plus que
+ * son indice la veille (variations de la veille, 1,01 pour +1 %) : [LI(t−2) / EI(t−2)] ÷ [LI(t−1) / EI(t−1)].
+ */
+export const selectFactor = (indexMove, leveragedMove) => (indexMove > 0 && leveragedMove > 0 ? indexMove / leveragedMove : 1);
 
 /**
  * Calendrier commun : toutes les dates de bourse des séries demandées entre from et to,
@@ -104,6 +112,9 @@ export function simulate(strategy, market, opts) {
   // Lignes à levier dont l'indice est en dollars (repli en euros si les données en dollars manquent).
   const dollars = lines.map((l) => (Number(l.leverage) > 1 && LEVERAGE_BASE[l.index] === 'USD' && market.usdRates ? market.usd?.[l.index] || null : null));
 
+  const select = lines.map((l) => Number(l.leverage) > 1 && LEVERAGE_RULE[l.index] === 'select');
+  const factor = new Array(k).fill(1); // correction du levier du jour (indices « Select »)
+
   const value = new Float64Array(n);
   const invested = new Float64Array(n);
   const flows = new Float64Array(n); // argent apporté ce jour-là (avant frais)
@@ -146,7 +157,7 @@ export function simulate(strategy, market, opts) {
       const days = (market.times[i] - market.times[i - 1]) / DAY;
       const rf = (rates[i - 1] / 100) * (days / 360);
       for (let j = 0; j < k; j++) {
-        const L = Number(lines[j].leverage) || 1;
+        const L = (Number(lines[j].leverage) || 1) * factor[j];
         const eur = levels[lines[j].index][i] / levels[lines[j].index][i - 1];
         const fee = (drag[j] / 100) * (days / 365);
         const usd = dollars[j];
@@ -157,6 +168,7 @@ export function simulate(strategy, market, opts) {
           rl = (1 + L * (own - 1) - fin) * (eur / own) - 1 - fee;
         } else rl = L * (eur - 1) - fin - fee;
         if (rl < -0.95) rl = -0.95; // un ETF à levier ne perd jamais plus que sa valeur (coupe-circuit)
+        if (select[j]) factor[j] = selectFactor(eur, 1 + rl + fee);
         financing += holdings[j] * fin;
         holdings[j] *= 1 + rl;
         unit[j][i] = unit[j][i - 1] * (1 + rl);

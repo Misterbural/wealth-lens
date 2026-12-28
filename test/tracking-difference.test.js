@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { dropStale, fixingFx, isinChecksumOk, isUcitsIsin, leveragedSeries, navSeries, openTracking, repairJumps, rescaleFx, smoothCurve, snapSplit, sourceEtfIsins, spliceNav, trackingReport, usdLeveragedSeries, valueAt } from '../src/tracking-difference.js';
 import { leverageOf, openEtfInfo, parseIndexList, parseProfile } from '../src/etf-info.js';
-import { LEVERAGE_BASE } from '../src/backtest-engine.js';
+import { alignSeries, LEVERAGE_BASE, LEVERAGE_RULE, simulate } from '../src/backtest-engine.js';
 import { loadCatalog } from '../src/catalog.js';
 import { openStore } from '../src/patrimoine-store.js';
 import { createAppServer, warmIndexPages } from '../src/server.js';
@@ -140,13 +140,15 @@ test('ISIN : clé de contrôle, ISIN des sources d’un indice ajouté, liste du
   const { leveraged } = loadCatalog();
   assert.deepEqual(Object.values(leveraged).map((d) => [d.key, d.base, d.leverage, d.trackingEtfs.map((x) => x.isin)]), [
     ['msci_world_x2', 'msci_world', 2, ['FR0014010HV4']],
+    ['msci_acwi_x2', 'msci_acwi', 2, ['LU3386643970']],
     ['msci_usa_x2', 'msci_usa', 2, ['FR0010755611']],
     ['nasdaq100_x2', 'nasdaq100', 2, ['FR0010342592']],
   ]);
   // Devise de l'indice à levier, vérifiée sur les valeurs liquidatives ; le backtest prend la même.
-  assert.deepEqual(Object.values(leveraged).map((d) => [d.key, d.leverageBase]), [['msci_world_x2', 'USD'], ['msci_usa_x2', 'EUR'], ['nasdaq100_x2', 'USD']]);
+  assert.deepEqual(Object.values(leveraged).map((d) => [d.key, d.leverageBase]), [['msci_world_x2', 'USD'], ['msci_acwi_x2', 'EUR'], ['msci_usa_x2', 'EUR'], ['nasdaq100_x2', 'USD']]);
   for (const d of Object.values(leveraged)) {
     assert.equal(LEVERAGE_BASE[d.base] || 'EUR', d.leverageBase, `${d.key} : même devise dans le backtest`);
+    assert.equal(LEVERAGE_RULE[d.base] || null, d.leverageRule, `${d.key} : même règle dans le backtest`);
     assert.ok(d.trackingEtfs.every((x) => x.leverage === 2 && x.leverageBase === d.leverageBase));
   }
   // Début des données utilisables et particularités.
@@ -287,6 +289,43 @@ test('levier en dollars : le change vient des deux niveaux officiels de l’indi
   assert.equal(usdLeveragedSeries({ dates: idx.dates, levels: idx.levels }, 2, rate, null), null);
 });
 
+test('indice à levier « Select » de MSCI : levier corrigé avec un jour de décalage, taux de la veille', () => {
+  // +10 % puis −5 % puis +2 % : calcul à la main (fiche MSCI ACWI Leveraged 2x Select).
+  const s = { dates: ['2026-01-05', '2026-01-06', '2026-01-07', '2026-01-08'], levels: [100, 110, 104.5, 106.59] };
+  const rate = { dates: ['2026-01-02', '2026-01-05', '2026-01-06', '2026-01-07'], levels: [3.6, 7.2, 1.8, 9] };
+  const out = [1];
+  const step = (g, r, rf) => out.push(out.at(-1) * (1 + g * r - ((g - 1) * rf) / 100 / 360));
+  step(2, 0.1, 3.6);
+  step((2 * 1.1) / (out[1] / out[0]), -0.05, 7.2);
+  step((2 * 0.95) / (out[2] / out[1]), 0.02, 1.8);
+  const select = leveragedSeries(s, 2, rate, 'select').levels;
+  out.forEach((v, i) => assert.ok(Math.abs(select[i] / 100 - v) < 1e-12, `${i} : ${select[i]} / ${v}`));
+  assert.ok(Math.abs(select.at(-1) - leveragedSeries(s, 2, rate).levels.at(-1)) > 0.1, 'le ×2 simple donne autre chose');
+
+  // Le backtest calcule le même indice (à la date du taux près), et le ×2 simple pour les autres.
+  const flat = { dates: s.dates, levels: s.dates.map(() => 0) };
+  const run = (index) => {
+    const r = simulate({ name: 'x', lines: [{ index, leverage: 2, td: 0, weight: 100 }], dca: 'prorata', rebalance: {} }, alignSeries({ [index]: s }, [index], flat), { initial: 100, monthly: 0 });
+    return r.value.at(-1) / r.value[0];
+  };
+  assert.ok(Math.abs(run('msci_acwi') - leveragedSeries(s, 2, flat, 'select').levels.at(-1) / 100) < 1e-9);
+  assert.ok(Math.abs(run('msci_usa') - leveragedSeries(s, 2, flat).levels.at(-1) / 100) < 1e-9);
+});
+
+test('série d’indice arrêtée, ou sans niveaux en dollars pour un levier en dollars : c’est dit', () => {
+  const s = series('2024-01-01', '2026-12-18', 8);
+  const etfs = [{ id: 'A', label: 'A', rows: rowsOf(series('2024-01-01', '2026-12-24', 7)) }];
+  const bench = { id: 'msci_world', label: 'MSCI World', ...s };
+  const late = trackingReport({ etfs, benchmark: bench, today: '2026-12-28' });
+  assert.match(late.warnings.join(' '), /MSCI World s’arrête au 18\/12\/2026/);
+  assert.ok(late.etfs[0].own.end <= '2026-12-18');
+  assert.deepEqual(trackingReport({ etfs, benchmark: bench, today: '2026-12-24' }).warnings, []);
+  const x2 = [{ id: 'X', label: 'X', leverage: 2, leverageBase: 'USD', rows: rowsOf(s) }];
+  const rate = { dates: s.dates, levels: s.dates.map(() => 3) };
+  assert.match(trackingReport({ etfs: x2, benchmark: bench, rate, today: '2026-12-21' }).warnings.join(' '), /niveaux officiels en dollars/);
+  assert.deepEqual(trackingReport({ etfs: x2, benchmark: { ...bench, usd: s.levels }, rate, today: '2026-12-21' }).warnings, []);
+});
+
 test('valeurs liquidatives officielles : préférées aux cours, regroupement de parts et changement de devise corrigés', () => {
   const eur = series('2018-01-01', '2025-12-31', 8);
   const eurusd = eur.dates.map((_, i) => 1.12 + 0.08 * Math.sin(i / 90));
@@ -348,34 +387,37 @@ test('données inutilisables : devise qui alterne, regroupement rond, week-ends 
   assert.deepEqual(trackingReport({ etfs, benchmark: bench, selected: ['T'] }).warnings, []);
 });
 
-test('service : valeurs liquidatives demandées pour les ETF Amundi capitalisants, nouvel essai après un échec', async () => {
+test('service : valeurs liquidatives demandées pour les ETF Amundi et Xtrackers capitalisants, nouvel essai après un échec', async () => {
   const store = await openStore(':memory:');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-nav-'));
   const idx = series('2020-01-01', '2026-12-01', 8);
   fs.writeFileSync(path.join(dir, 'msci_world.json'), JSON.stringify({ id: 'msci_world', ...idx }));
   const nav = series('2020-01-01', '2026-12-01', 7.8);
   const asked = [];
+  const issuers = [];
   let down = true;
   let clock = new Date('2026-12-02T12:00:00Z');
   const t = openTracking({
     store, backtestDirs: [dir], fetchHistory: async () => rowsOf(series('2020-01-01', '2026-12-01', 7)), searchIsin: async (isin) => ({ symbol: `${isin}.PA` }),
     fetchRaw: async () => [], fetchTotalReturn: async () => [], now: () => clock,
-    fetchNav: async (isin) => {
+    fetchNav: async (isin, issuer) => {
       asked.push(isin);
+      issuers.push(issuer);
       if (down) throw new Error('sans réponse');
       return { accumulating: isin !== 'LU2655993207', rows: rowsOf(nav).map((r) => ({ ...r, currency: 'EUR' })) };
     },
-    listed: async () => [{ isin: 'LU1681043599', name: 'Amundi MSCI World (CW8)' }, { isin: 'LU2655993207', name: 'Amundi MSCI World Dist (EWLD)' }, { isin: 'IE00B4L5Y983', name: 'iShares Core MSCI World' }],
+    listed: async () => [{ isin: 'LU1681043599', name: 'Amundi MSCI World (CW8)' }, { isin: 'LU2655993207', name: 'Amundi MSCI World Dist (EWLD)' }, { isin: 'IE00B4L5Y983', name: 'iShares Core MSCI World' }, { isin: 'IE00BJ0KDQ92', name: 'Xtrackers MSCI World 1C (XDWD)' }],
   });
   const basis = async () => Object.fromEntries((await t.report('msci_world')).etfs.map((e) => [e.isin, e.basis]));
   assert.equal((await basis()).LU1681043599, 'market', 'service muet : cours de bourse');
   await basis();
-  assert.deepEqual([...asked].sort(), ['LU1681043599', 'LU2655993207'], 'Amundi seulement, pas redemandé aussitôt');
+  assert.deepEqual([...asked].sort(), ['IE00BJ0KDQ92', 'LU1681043599', 'LU2655993207'], 'Amundi et Xtrackers seulement, pas redemandé aussitôt');
+  assert.equal(issuers[asked.indexOf('IE00BJ0KDQ92')], 'Xtrackers');
   down = false;
   clock = new Date('2026-12-02T12:31:00Z');
-  assert.deepEqual(await basis(), { LU1681043599: 'nav', LU2655993207: 'market', IE00B4L5Y983: 'market' }, 'part distribuante : ses dividendes manqueraient');
+  assert.deepEqual(await basis(), { LU1681043599: 'nav', LU2655993207: 'market', IE00B4L5Y983: 'market', IE00BJ0KDQ92: 'nav' }, 'part distribuante : ses dividendes manqueraient');
   await basis();
-  assert.equal(asked.length, 4, 'en cache pour la journée');
+  assert.equal(asked.length, 6, 'en cache pour la journée');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

@@ -76,7 +76,9 @@ function basisNote(r, list) {
   const out = [];
   if (nav.length) {
     const from = nav.length === 1 ? tr(` since ${day(nav[0].navFrom)}`, ` depuis le ${day(nav[0].navFrom)}`) : '';
-    out.push(`${only(nav)}${tr(`measured on Amundi's official net asset values${from}.`, `mesuré sur les valeurs liquidatives officielles d’Amundi${from}.`)}`);
+    const issuers = [...new Set(nav.map((e) => e.navIssuer).filter(Boolean))].sort();
+    const by = issuers.length ? tr(` published by ${issuers.join(' and ')}`, ` publiées par ${issuers.join(' et ')}`) : '';
+    out.push(`${only(nav)}${tr(`measured on the official net asset values${by}${from}.`, `mesuré sur les valeurs liquidatives officielles${by}${from}.`)}`);
   }
   if (market.length) {
     out.push(`${only(market)}${tr(`measured on market prices, averaged over 20 trading days: right to about ±${margin} points over one year, better over several.`, `mesuré sur les cours de bourse, moyennés sur 20 séances${NB}: juste à ±${margin.replace('.', ',')} point environ sur un an, mieux sur plusieurs.`)}`);
