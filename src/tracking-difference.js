@@ -627,10 +627,11 @@ export function trackingReport({ etfs, benchmark = null, rate = null, usd = null
   if (bench && ok.some((e) => (Number(e.leverage) || 1) !== 1) && !rate?.dates?.length) {
     warnings.push(en ? 'No €STR series: the leveraged index is rebuilt without financing cost.' : 'Pas de série €STR : l’indice à levier est reconstitué sans coût de financement.');
   }
-  // Source en panne ou qui refuse le serveur : les écarts s'arrêtent avec la série, autant le dire.
-  if (bench && today && (tOf(today) - tOf(bench.dates.at(-1))) / DAY > 7) {
+  // Source en panne : les écarts s'arrêtent avec la série, autant le dire (jusqu'à trois semaines : le rythme
+  // normal, mise à jour chaque samedi et une dizaine de jours de retard chez Xtrackers).
+  if (bench && today && (tOf(today) - tOf(bench.dates.at(-1))) / DAY > 21) {
     const end = bench.dates.at(-1).split('-').reverse().join('/');
-    warnings.push(en ? `The ${bench.label} series stops on ${bench.dates.at(-1)} (its source no longer answers): gaps are measured up to that date.` : `La série ${bench.label} s’arrête au ${end} (sa source ne répond plus) : les écarts sont mesurés jusqu’à cette date.`);
+    warnings.push(en ? `The ${bench.label} series stops on ${bench.dates.at(-1)} (its source has no newer levels): gaps are measured up to that date.` : `La série ${bench.label} s’arrête au ${end} (sa source n’a rien de plus récent) : les écarts sont mesurés jusqu’à cette date.`);
   }
   if (bench && !bench.usd?.length && ok.some((e) => (Number(e.leverage) || 1) !== 1 && e.leverageBase === 'USD')) {
     warnings.push(en ? 'No official dollar levels for this index: the gap of the ETFs leveraged in dollars can be off by a point a year.' : 'Pas de niveaux officiels en dollars pour cet indice : l’écart des ETF à levier en dollars peut être faux d’un point par an.');

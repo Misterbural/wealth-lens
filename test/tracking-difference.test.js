@@ -316,10 +316,10 @@ test('série d’indice arrêtée, ou sans niveaux en dollars pour un levier en 
   const s = series('2024-01-01', '2026-12-18', 8);
   const etfs = [{ id: 'A', label: 'A', rows: rowsOf(series('2024-01-01', '2026-12-24', 7)) }];
   const bench = { id: 'msci_world', label: 'MSCI World', ...s };
-  const late = trackingReport({ etfs, benchmark: bench, today: '2026-12-28' });
+  const late = trackingReport({ etfs, benchmark: bench, today: '2027-01-12' });
   assert.match(late.warnings.join(' '), /MSCI World s’arrête au 18\/12\/2026/);
   assert.ok(late.etfs[0].own.end <= '2026-12-18');
-  assert.deepEqual(trackingReport({ etfs, benchmark: bench, today: '2026-12-24' }).warnings, []);
+  assert.deepEqual(trackingReport({ etfs, benchmark: bench, today: '2027-01-06' }).warnings, [], 'retard normal');
   const x2 = [{ id: 'X', label: 'X', leverage: 2, leverageBase: 'USD', rows: rowsOf(s) }];
   const rate = { dates: s.dates, levels: s.dates.map(() => 3) };
   assert.match(trackingReport({ etfs: x2, benchmark: bench, rate, today: '2026-12-21' }).warnings.join(' '), /niveaux officiels en dollars/);

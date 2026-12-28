@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { deriveMsciMonthly, isBacktestHydrated, readMsciMonthly, updateBacktestData, writeManifest } from '../src/backtest-data.js';
+import { leveragedSeries } from '../src/tracking-difference.js';
 import { parseXtrackersNav } from '../src/xtrackers.js';
 import { hasAnyActiveFundReports } from '../src/fund-update.js';
 import { createHydrator, refreshReferenceSnapshot } from '../src/hydrate.js';
@@ -207,39 +208,87 @@ test('HTTP API: /api/backtest/status, /api/backtest/refresh, /data/msci-world-eu
   }
 });
 
-test('MSCI refuse le serveur (403) : une seule demande, séries gardées, niveaux en dollars repris chez Xtrackers', async () => {
+test('MSCI refuse le serveur (403) : séries prolongées avec les niveaux officiels d’Xtrackers, au change du fixing', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-bt-403-'));
-  const dates = ['2006-12-18', '2006-12-19', '2026-12-17', '2026-12-18'];
   const file = (id) => path.join(dir, `${id}.json`);
-  for (const id of ['msci_world', 'msci_europe']) fs.writeFileSync(file(id), JSON.stringify({ id, label: id, kind: 'msci', currency: 'EUR', updated: '2026-12-19', dates, levels: [90, 100, 400, 410] }));
-  const chart = (index) => ({
+  const read = (id) => JSON.parse(fs.readFileSync(file(id), 'utf8'));
+  // 60 séances inventées ; le fichier s'arrête à la 50e, Xtrackers à la 57e (59e pour l'indice ×2).
+  const dates = [];
+  for (let t = Date.parse('2026-08-03'); dates.length < 60; t += 86400000) if (![0, 6].includes(new Date(t).getUTCDay())) dates.push(new Date(t).toISOString().slice(0, 10));
+  const fx = dates.map((_, i) => 0.85 + 0.02 * Math.sin(i / 5)); // euros pour un dollar, au fixing
+  const usdOf = { msci_world: dates.map((_, i) => 3000 * (1 + 0.03 * Math.sin(i / 3) + i / 900)), msci_acwi: dates.map((_, i) => 500 * (1 + 0.04 * Math.cos(i / 4) + i / 700)) };
+  const base = { msci_world: 0.11, msci_acwi: 0.9 }; // les bases en euros et en dollars diffèrent
+  const eurOf = Object.fromEntries(Object.entries(usdOf).map(([id, xs]) => [id, xs.map((v, i) => v * fx[i] * base[id])]));
+  const estr = { dates: ['2026-07-01', dates[20], dates[52]], levels: [2.4, 2.1, 1.9] };
+  const x2 = leveragedSeries({ dates, levels: eurOf.msci_acwi }, 2, estr, 'select').levels;
+  const store = (id) => fs.writeFileSync(file(id), JSON.stringify({ id, label: id, kind: 'msci', currency: 'EUR', source: 'MSCI', updated: '2026-10-09', dates: dates.slice(0, 50), levels: (eurOf[id] || eurOf.msci_world).slice(0, 50) }));
+  for (const id of ['msci_world', 'msci_acwi', 'msci_europe']) store(id);
+  const chart = (index, levels, from, to) => ({
     seriesConfiguration: [{ chartType: 'Nav', identifier: 'NAV (USD)' }, { chartType: 'Index', identifier: 'Ancien indice (USD)' }, { chartType: 'Index', identifier: index }],
-    values: [['2006-12-19', 11, 1, 130], ['2026-12-17', 44, 2, 480], ['2026-12-18', 45, 3, 492], ['2026-12-21', 46, null, null]].map(([d, ...v]) => [Date.parse(d), v.map((x) => [x, x, 0])]),
+    values: dates.slice(from).map((d, i) => [Date.parse(d), [[10, 10, 0], [1, 1, 0], [i + from < to ? levels[i + from] : null, null, null]]]),
   });
+  const pages = {
+    LU0274208692: () => chart('MSCI Total Return Net World Index (USD)', usdOf.msci_world, 10, 57),
+    LU2903252349: () => chart('MSCI ACWI Index (USD)', usdOf.msci_acwi, 0, 57),
+    LU3386643970: () => chart('MSCI ACWI Leveraged 2x Select Index Daily (EUR)', x2, 0, 59),
+  };
   const real = globalThis.fetch;
-  const calls = [];
+  let calls = [];
+  let msciUp = false;
   globalThis.fetch = async (url) => {
-    calls.push(String(url));
-    if (String(url).includes('msci.com')) return new Response('Access Denied', { status: 403 });
-    if (String(url).includes('LU0274208692')) return Response.json(chart('MSCI Total Return Net World Index (USD)'));
-    if (String(url).includes('ecb.europa.eu')) return new Response('TIME_PERIOD,OBS_VALUE\n2006-12-15,1.30\n2006-12-19,1.30\n2026-12-17,1.20\n2026-12-18,1.20\n');
-    throw new Error(`adresse inattendue : ${url}`);
+    const u = String(url);
+    calls.push(u);
+    if (u.includes('msci.com')) {
+      if (!msciUp) return new Response('Access Denied', { status: 403 });
+      const q = new URL(u).searchParams;
+      const levels = (q.get('currency_symbol') === 'EUR' ? eurOf : usdOf).msci_world;
+      return Response.json({ x: dates.map((d, i) => ({ calc_date: d.replaceAll('-', ''), level_eod: levels[i] })).filter((r) => r.calc_date >= q.get('start_date') && r.calc_date <= q.get('end_date')) });
+    }
+    const isin = /etf\/(\w+)\/performancechart/.exec(u)?.[1];
+    if (pages[isin]) return Response.json(pages[isin]());
+    if (u.includes('EON/')) return new Response('TIME_PERIOD,OBS_VALUE\n');
+    if (u.includes('EST/')) return new Response(`TIME_PERIOD,OBS_VALUE\n${estr.dates.map((d, i) => `${d},${estr.levels[i]}`).join('\n')}\n`);
+    if (u.includes('EXR/')) return new Response(`TIME_PERIOD,OBS_VALUE\n${dates.map((d, i) => `${d},${1 / fx[i]}`).join('\n')}\n`);
+    throw new Error(`adresse inattendue : ${u}`);
   };
   try {
-    const results = await updateBacktestData({ dir, only: ['msci_world', 'msci_europe'], log: () => {} });
-    assert.deepEqual(results.map((r) => [r.id, r.status]), [['msci_world', 'error'], ['msci_europe', 'error']]);
-    assert.match(results[1].error, /HTTP 403/);
+    const results = await updateBacktestData({ dir, only: ['msci_world', 'msci_acwi', 'msci_europe'], log: () => {} });
+    assert.deepEqual(results.map((r) => [r.id, r.status, r.added]), [['msci_world', 'ok', 7], ['msci_acwi', 'ok', 7], ['msci_europe', 'error', undefined]]);
+    assert.match(results[2].error, /HTTP 403/);
     assert.equal(calls.filter((u) => u.includes('msci.com')).length, 1, 'ni nouvel essai, ni une demande par série');
-    const w = JSON.parse(fs.readFileSync(file('msci_world'), 'utf8'));
-    assert.deepEqual([w.updated, w.levels], ['2026-12-19', [90, 100, 400, 410]]);
-    assert.deepEqual(w.usd, [117, 130, 480, 492], 'officiels, et au cours BCE avant le premier');
-    assert.equal(w.usdEstimatedBefore, '2006-12-19');
-    assert.equal(JSON.parse(fs.readFileSync(file('msci_europe'), 'utf8')).usd, undefined, 'pas d’ETF Xtrackers sur cet indice');
+    assert.equal(calls.filter((u) => u.includes('LU2903252349')).length, 1, 'chaque fiche une fois');
+    for (const id of ['msci_world', 'msci_acwi']) {
+      const s = read(id);
+      assert.deepEqual(s.dates, dates.slice(0, 57));
+      s.levels.forEach((v, i) => assert.ok(Math.abs(v / eurOf[id][i] - 1) < 1e-7, `${id} ${s.dates[i]} : ${v} / ${eurOf[id][i]}`));
+      s.usd.forEach((v, i) => assert.ok(Math.abs(v / usdOf[id][i] - 1) < 1e-7, `${id} ${s.dates[i]} en dollars`));
+      assert.equal(s.extendedFrom, dates[50]);
+    }
+    assert.equal(read('msci_world').usdEstimatedBefore, dates[10], 'avant le premier niveau officiel : cours BCE');
+    assert.equal(read('msci_europe').dates.length, 50, 'sans ETF Xtrackers : la série reste');
+
+    // Sans la fiche de l'indice ×2 (change du fixing inconnu), la série reste entière et l'erreur est dite.
+    store('msci_world');
+    const acwi2 = pages.LU3386643970;
+    pages.LU3386643970 = () => ({});
+    await updateBacktestData({ dir, only: ['msci_world'], log: () => {} });
+    assert.equal(read('msci_world').dates.length, 50);
+    pages.LU3386643970 = acwi2;
+
+    // MSCI répond de nouveau : tout ce qui venait d'ailleurs est repris chez lui.
+    await updateBacktestData({ dir, only: ['msci_world'], log: () => {} });
+    msciUp = true;
+    calls = [];
+    await updateBacktestData({ dir, only: ['msci_world'], log: () => {} });
+    const s = read('msci_world');
+    assert.deepEqual([s.dates.at(-1), s.extendedFrom, s.usdEstimatedBefore], [dates.at(-1), undefined, undefined]);
+    assert.ok(calls[0].includes(`start_date=${new Date(Date.parse(dates[50]) - 14 * 86400000).toISOString().slice(0, 10).replaceAll('-', '')}`), calls[0]);
+    assert.ok(calls.some((u) => u.includes('currency_symbol=USD') && u.includes('start_date=19981231')), 'dollars repris depuis le début');
   } finally {
     globalThis.fetch = real;
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  const nav = parseXtrackersNav(chart('x'));
-  assert.deepEqual(nav.rows.at(-1), { date: '2026-12-21', price: 46, currency: 'USD' });
+  const nav = parseXtrackersNav(chart('x', x2, 0, 60));
+  assert.deepEqual(nav.rows.at(-1), { date: dates.at(-1), price: 10, currency: 'USD' });
   assert.equal(parseXtrackersNav({}), null);
 });
