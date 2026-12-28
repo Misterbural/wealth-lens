@@ -45,6 +45,7 @@
 #   of their own). MSCI does not publish the levels of its leveraged indices for free, so the
 #   tracking-difference card rebuilds them day by day from the base series (financing rate deducted),
 #   in euros, or in dollars when the ETF's index is leveraged in dollars (`leverage_base: USD`).
+#   `leverage_rule: select`: MSCI "Select" version, whose daily leverage is corrected with a one-day lag.
 #   A position stays linked to the base index with its leverage; it shows on the matching page.
 #   Prices come from Yahoo Finance, so an iShares ETF is fine here (the server ban above only
 #   concerns holdings files).
@@ -306,6 +307,14 @@ leveraged_indices:
     leverage_base: USD
     tracking_etfs:
       - { isin: FR0014010HV4, name: "Amundi MSCI World (2x) Leveraged (LWLD)", pea: true, yahoo: "LVWC.DE" }
+  msci_acwi_x2:
+    label: MSCI ACWI ×2
+    base: msci_acwi
+    leverage: 2
+    leverage_base: EUR
+    leverage_rule: select
+    tracking_etfs:
+      - { isin: LU3386643970, name: "Scalable MSCI AC World (2x) Xtrackers (SC2X)", pea: false, yahoo: "SC2X.DE", ter: 0.45 }
   msci_usa_x2:
     label: MSCI USA ×2
     base: msci_usa

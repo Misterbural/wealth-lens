@@ -154,6 +154,9 @@ export function createHydrator({
         } else {
           state.backtest.error = null;
           log(`wealth-lens: backtest historical series ready (${countBacktestSeries(backtestDir)} series, +${added} points)`);
+          // Une série refusée garde ses anciens points : le journal dit laquelle et pourquoi.
+          const failed = list.filter((r) => r?.status === 'error');
+          if (failed.length) log(`wealth-lens: backtest series not updated: ${failed.map((r) => r.label || r.id).join(', ')} (${failed[0].error})`);
         }
         return { ok: ready, okCount, added, results: list };
       } catch (e) {

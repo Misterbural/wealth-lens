@@ -35,9 +35,9 @@ test('HTTP API /api/indices: zero-network list, per-index detail with source/syn
     assert.equal(fetchCalls, 0, 'listing indices must not perform network fetches');
     assert.equal(list.cadence, 'daily');
     const keys = new Set(list.indices.map((x) => x.key));
-    // Default list: the 10 core indices + Indépendance AM funds + 3 daily ×2 versions (catalog.yaml holds nothing else).
+    // Default list: the 10 core indices + Indépendance AM funds + 4 daily ×2 versions (catalog.yaml holds nothing else).
     assert.deepEqual([...keys].sort(), [
-      'euro_stoxx_50', 'ftse_global_all_cap', 'independance_europe_mid', 'independance_europe_small', 'msci_acwi', 'msci_em',
+      'euro_stoxx_50', 'ftse_global_all_cap', 'independance_europe_mid', 'independance_europe_small', 'msci_acwi', 'msci_acwi_x2', 'msci_em',
       'msci_usa', 'msci_usa_x2', 'msci_world', 'msci_world_momentum', 'msci_world_x2', 'nasdaq100', 'nasdaq100_x2', 'sp500', 'stoxx_europe_600',
     ]);
     // A ×2 index comes right after its base, with no removal and no rebalance tracking of its own.

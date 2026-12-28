@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { deriveMsciMonthly, isBacktestHydrated, readMsciMonthly, writeManifest } from '../src/backtest-data.js';
+import { deriveMsciMonthly, isBacktestHydrated, readMsciMonthly, updateBacktestData, writeManifest } from '../src/backtest-data.js';
+import { parseXtrackersNav } from '../src/xtrackers.js';
 import { hasAnyActiveFundReports } from '../src/fund-update.js';
 import { createHydrator, refreshReferenceSnapshot } from '../src/hydrate.js';
 import { loadSnapshot } from '../src/reference.js';
@@ -204,4 +205,41 @@ test('HTTP API: /api/backtest/status, /api/backtest/refresh, /data/msci-world-eu
     await new Promise((r) => server.close(r));
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('MSCI refuse le serveur (403) : une seule demande, séries gardées, niveaux en dollars repris chez Xtrackers', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-bt-403-'));
+  const dates = ['2006-12-18', '2006-12-19', '2026-12-17', '2026-12-18'];
+  const file = (id) => path.join(dir, `${id}.json`);
+  for (const id of ['msci_world', 'msci_europe']) fs.writeFileSync(file(id), JSON.stringify({ id, label: id, kind: 'msci', currency: 'EUR', updated: '2026-12-19', dates, levels: [90, 100, 400, 410] }));
+  const chart = (index) => ({
+    seriesConfiguration: [{ chartType: 'Nav', identifier: 'NAV (USD)' }, { chartType: 'Index', identifier: 'Ancien indice (USD)' }, { chartType: 'Index', identifier: index }],
+    values: [['2006-12-19', 11, 1, 130], ['2026-12-17', 44, 2, 480], ['2026-12-18', 45, 3, 492], ['2026-12-21', 46, null, null]].map(([d, ...v]) => [Date.parse(d), v.map((x) => [x, x, 0])]),
+  });
+  const real = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    if (String(url).includes('msci.com')) return new Response('Access Denied', { status: 403 });
+    if (String(url).includes('LU0274208692')) return Response.json(chart('MSCI Total Return Net World Index (USD)'));
+    if (String(url).includes('ecb.europa.eu')) return new Response('TIME_PERIOD,OBS_VALUE\n2006-12-15,1.30\n2006-12-19,1.30\n2026-12-17,1.20\n2026-12-18,1.20\n');
+    throw new Error(`adresse inattendue : ${url}`);
+  };
+  try {
+    const results = await updateBacktestData({ dir, only: ['msci_world', 'msci_europe'], log: () => {} });
+    assert.deepEqual(results.map((r) => [r.id, r.status]), [['msci_world', 'error'], ['msci_europe', 'error']]);
+    assert.match(results[1].error, /HTTP 403/);
+    assert.equal(calls.filter((u) => u.includes('msci.com')).length, 1, 'ni nouvel essai, ni une demande par série');
+    const w = JSON.parse(fs.readFileSync(file('msci_world'), 'utf8'));
+    assert.deepEqual([w.updated, w.levels], ['2026-12-19', [90, 100, 400, 410]]);
+    assert.deepEqual(w.usd, [117, 130, 480, 492], 'officiels, et au cours BCE avant le premier');
+    assert.equal(w.usdEstimatedBefore, '2006-12-19');
+    assert.equal(JSON.parse(fs.readFileSync(file('msci_europe'), 'utf8')).usd, undefined, 'pas d’ETF Xtrackers sur cet indice');
+  } finally {
+    globalThis.fetch = real;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  const nav = parseXtrackersNav(chart('x'));
+  assert.deepEqual(nav.rows.at(-1), { date: '2026-12-21', price: 46, currency: 'USD' });
+  assert.equal(parseXtrackersNav({}), null);
 });

@@ -25,8 +25,10 @@
 // fait moins bien). Écart de suivi du backtest (coût, positif, retiré chaque jour) :
 // `drag` = −ln(écart cumulé)/années.
 
+import { selectFactor } from './backtest-engine.js';
 import { readSeries, RATE, SERIES, USD_RATE } from './backtest-data.js';
 import { amundiEtfNav, fetchHistory as defaultFetchHistory, justEtfTotalReturn, yahooRawHistory, yahooSearchIsin } from './quotes.js';
+import { xtrackersEtfNav } from './xtrackers.js';
 
 export const ISIN_RE = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
 
@@ -85,7 +87,7 @@ export function valueAt(dates, values, d) {
  * Indice à levier journalier reconstitué (comme le backtest) : chaque jour L × r − (L − 1) × €STR
  * × jours/360. rate : { dates, levels } en %/an (absent : financement nul). Renvoie { dates, levels }.
  */
-export function leveragedSeries(series, leverage, rate = null) {
+export function leveragedSeries(series, leverage, rate = null, rule = null) {
   const L = Number(leverage) || 1;
   if (L === 1) return series;
   const { dates, levels } = series;
@@ -93,13 +95,16 @@ export function leveragedSeries(series, leverage, rate = null) {
   out[0] = 100;
   let j = 0;
   let rf = rate?.levels?.[0] ?? 0;
+  const select = rule === 'select';
   for (let i = 1; i < dates.length; i++) {
     if (rate?.dates?.length) {
-      while (j < rate.dates.length && rate.dates[j] <= dates[i - 1]) rf = rate.levels[j++];
+      // Indice « Select » : le taux de la veille, connu au moment du calcul.
+      while (j < rate.dates.length && (select ? rate.dates[j] < dates[i - 1] : rate.dates[j] <= dates[i - 1])) rf = rate.levels[j++];
     }
+    const g = select && i >= 2 ? L * selectFactor(levels[i - 1] / levels[i - 2], out[i - 1] / out[i - 2]) : L;
     const days = (tOf(dates[i]) - tOf(dates[i - 1])) / DAY;
     const r = levels[i] / levels[i - 1] - 1;
-    let rl = L * r - (L - 1) * (rf / 100) * (days / 360);
+    let rl = g * r - (g - 1) * (rf / 100) * (days / 360);
     if (rl < -0.95) rl = -0.95;
     out[i] = out[i - 1] * (1 + rl);
   }
@@ -131,7 +136,7 @@ export function rescaleFx(fx, scale) {
  * jour en dollars, base 360. Le rendement en dollars et la conversion viennent des niveaux officiels de
  * l'indice dans les deux devises (`series.usd`) ; `fx` (dollars pour un euro) ne sert que sans eux.
  */
-export function usdLeveragedSeries(series, leverage, usdRate, fx = null) {
+export function usdLeveragedSeries(series, leverage, usdRate, fx = null, rule = null) {
   const change = fixingFx(series) || fx;
   if (!change?.dates?.length) return null;
   const fxAt = (d) => valueAt(change.dates, change.levels, d);
@@ -139,9 +144,12 @@ export function usdLeveragedSeries(series, leverage, usdRate, fx = null) {
   if (keep.length < 2) return null;
   const dates = keep.map((i) => series.dates[i]);
   const usd = { dates, levels: keep.map((i) => series.levels[i] * fxAt(series.dates[i])) };
-  const lev = leveragedSeries(usd, leverage, usdRate);
+  const lev = leveragedSeries(usd, leverage, usdRate, rule);
   return { dates, levels: lev.levels.map((v, i) => v / fxAt(dates[i])), base: 'USD' };
 }
+
+/** Émetteur dont les valeurs liquidatives sont publiques, d'après le nom de l'ETF. */
+const navIssuer = (names) => (/xtrackers/i.test(names) ? 'Xtrackers' : /amundi|lyxor/i.test(names) ? 'Amundi' : null);
 
 /** Bruit quotidien (écart-type des variations du log du rapport ETF / référence) : sert à choisir la bonne référence. */
 function dailyNoise(s, ref) {
@@ -596,9 +604,9 @@ export function trackingReport({ etfs, benchmark = null, rate = null, usd = null
   };
   if (reference) reference.s = withNav(reference, denseStart(reference.s), reference.s);
   const levCache = new Map();
-  const leveraged = (L, base) => {
-    const key = `${L}|${base}`;
-    if (!levCache.has(key)) levCache.set(key, { ...(base === 'USD' ? usdLeveragedSeries(bench, L, usd.rate, fx) : leveragedSeries(bench, L, rate)), official: true });
+  const leveraged = (L, base, rule = null) => {
+    const key = `${L}|${base}|${rule || ''}`;
+    if (!levCache.has(key)) levCache.set(key, { ...(base === 'USD' ? usdLeveragedSeries(bench, L, usd.rate, fx, rule) : leveragedSeries(bench, L, rate, rule)), official: true });
     return levCache.get(key);
   };
   const canUsd = !!(usd?.rate?.dates?.length && (fx || bench?.usd?.length));
@@ -608,16 +616,24 @@ export function trackingReport({ etfs, benchmark = null, rate = null, usd = null
     const L = Number(e.leverage) || 1;
     if (L === 1) return { ref: bench, base: null };
     const forced = e.leverageBase === 'USD' || e.leverageBase === 'EUR' ? e.leverageBase : null;
-    if (forced === 'USD' && canUsd) return { ref: leveraged(L, 'USD'), base: 'USD' };
-    if (forced === 'EUR' || !canUsd) return { ref: leveraged(L, 'EUR'), base: 'EUR' };
-    const eur = leveraged(L, 'EUR');
-    const usdRef = leveraged(L, 'USD');
+    if (forced === 'USD' && canUsd) return { ref: leveraged(L, 'USD', e.leverageRule), base: 'USD' };
+    if (forced === 'EUR' || !canUsd) return { ref: leveraged(L, 'EUR', e.leverageRule), base: 'EUR' };
+    const eur = leveraged(L, 'EUR', e.leverageRule);
+    const usdRef = leveraged(L, 'USD', e.leverageRule);
     const ne = dailyNoise(e.s, eur);
     const nu = usdRef ? dailyNoise(e.s, usdRef) : null;
     return nu !== null && ne !== null && nu < ne * 0.9 ? { ref: usdRef, base: 'USD' } : { ref: eur, base: 'EUR' };
   };
   if (bench && ok.some((e) => (Number(e.leverage) || 1) !== 1) && !rate?.dates?.length) {
     warnings.push(en ? 'No €STR series: the leveraged index is rebuilt without financing cost.' : 'Pas de série €STR : l’indice à levier est reconstitué sans coût de financement.');
+  }
+  // Source en panne ou qui refuse le serveur : les écarts s'arrêtent avec la série, autant le dire.
+  if (bench && today && (tOf(today) - tOf(bench.dates.at(-1))) / DAY > 7) {
+    const end = bench.dates.at(-1).split('-').reverse().join('/');
+    warnings.push(en ? `The ${bench.label} series stops on ${bench.dates.at(-1)} (its source no longer answers): gaps are measured up to that date.` : `La série ${bench.label} s’arrête au ${end} (sa source ne répond plus) : les écarts sont mesurés jusqu’à cette date.`);
+  }
+  if (bench && !bench.usd?.length && ok.some((e) => (Number(e.leverage) || 1) !== 1 && e.leverageBase === 'USD')) {
+    warnings.push(en ? 'No official dollar levels for this index: the gap of the ETFs leveraged in dollars can be off by a point a year.' : 'Pas de niveaux officiels en dollars pour cet indice : l’écart des ETF à levier en dollars peut être faux d’un point par an.');
   }
   if (bench && APPROX[bench.id]) warnings.push(en ? APPROX_EN[bench.id] : APPROX[bench.id]);
   if (!bench && ok.length >= 2) {
@@ -636,7 +652,7 @@ export function trackingReport({ etfs, benchmark = null, rate = null, usd = null
     if (e.s.dates.length < 2) return { ...base, error: en ? 'No price history.' : 'Pas d’historique de cours.' };
     const out = { ...base, first: e.s.dates[0], last: e.s.dates.at(-1), basis: 'market', periods: {} };
     if (!bench && e === reference) {
-      const r = { ...out, ...(e.s.navFrom && { basis: 'nav', navFrom: e.s.navFrom }), reference: true };
+      const r = { ...out, ...(e.s.navFrom && { basis: 'nav', navFrom: e.s.navFrom, navIssuer: e.navIssuer || null }), reference: true };
       Object.defineProperty(r, '_s', { value: e.s, enumerable: false });
       Object.defineProperty(r, '_ref', { value: e.s, enumerable: false });
       return r;
@@ -650,7 +666,7 @@ export function trackingReport({ etfs, benchmark = null, rate = null, usd = null
     // Premier cours retenu pour l'analyse (première cotation connue, après nettoyage).
     out.first = fixed.dates[0];
     out.last = fixed.dates.at(-1);
-    if (fixed.navFrom) Object.assign(out, { basis: 'nav', navFrom: fixed.navFrom });
+    if (fixed.navFrom) Object.assign(out, { basis: 'nav', navFrom: fixed.navFrom, navIssuer: e.navIssuer || null });
     if (fixed.repaired) out.repaired = fixed.repaired;
     Object.defineProperty(out, '_s', { value: fixed, enumerable: false });
     Object.defineProperty(out, '_ref', { value: ref, enumerable: false });
@@ -761,7 +777,7 @@ export function openTracking({
   fetchHistory = defaultFetchHistory,
   fetchRaw = yahooRawHistory,
   fetchTotalReturn = justEtfTotalReturn,
-  fetchNav = amundiEtfNav,
+  fetchNav = (isin, issuer) => (issuer === 'Xtrackers' ? xtrackersEtfNav(isin) : amundiEtfNav(isin)),
   searchIsin = yahooSearchIsin,
   etfInfo = null,
   justetfList = null,
@@ -877,17 +893,18 @@ export function openTracking({
   }
 
   /**
-   * Valeurs liquidatives officielles d'un ETF Amundi capitalisant (une part distribuante perd ses dividendes),
+   * Valeurs liquidatives officielles d'un ETF Amundi ou Xtrackers capitalisant (une part distribuante perd ses dividendes),
    * ou null. Le service muet : celles de la veille si on les a, et nouvel essai après une demi-heure.
    */
   const navCache = new Map(); // isin → { day, retryAt, rows }
   async function officialNav(isin, names, distribution) {
-    if (!isin || !/amundi|lyxor/i.test(names)) return null;
+    const issuer = navIssuer(names);
+    if (!isin || !issuer) return null;
     const day = parisDay(now());
     const hit = navCache.get(isin);
     if (hit && (hit.day === day || now().getTime() < hit.retryAt)) return hit.rows;
     try {
-      const nav = await fetchNav(isin);
+      const nav = await fetchNav(isin, issuer);
       const ok = nav?.rows?.length >= 2 && (nav.accumulating ?? /^Capitalisation$/i.test(distribution || ''));
       const rows = ok ? nav.rows : null;
       navCache.set(isin, { day, retryAt: 0, rows });
@@ -954,16 +971,16 @@ export function openTracking({
         continue;
       }
       seen.add(key);
-      out.push({ id: key, isin: isin || null, label: p.label || isin, symbol: p.quoteSymbol || null, leverage: lev ? lev.leverage : Number(p.leverage) || 1, ...(lev?.leverageBase && { leverageBase: lev.leverageBase }), mine: held, sold: !held, envelopes: held && p.envelope ? [p.envelope] : [] });
+      out.push({ id: key, isin: isin || null, label: p.label || isin, symbol: p.quoteSymbol || null, leverage: lev ? lev.leverage : Number(p.leverage) || 1, ...(lev?.leverageBase && { leverageBase: lev.leverageBase }), ...(lev?.leverageRule && { leverageRule: lev.leverageRule }), mine: held, sold: !held, envelopes: held && p.envelope ? [p.envelope] : [] });
     }
     for (const x of await defaults(indexKey)) {
       const row = out.find((r) => r.id === x.isin);
       if (row) {
-        Object.assign(row, { listed: true, yahoo: x.yahoo || null, pea: x.pea ?? null, ter: x.ter ?? null, leverageBase: x.leverageBase || null, since: x.since || null, note: x.note || null });
+        Object.assign(row, { listed: true, yahoo: x.yahoo || null, pea: x.pea ?? null, ter: x.ter ?? null, leverageBase: x.leverageBase || null, leverageRule: x.leverageRule || null, since: x.since || null, note: x.note || null });
         continue;
       }
       seen.add(x.isin);
-      out.push({ id: x.isin, isin: x.isin, label: x.name || x.isin, symbol: null, yahoo: x.yahoo || null, pea: x.pea ?? null, ter: x.ter ?? null, leverage: Number(x.leverage) || 1, leverageBase: x.leverageBase || null, since: x.since || null, note: x.note || null, listed: true, envelopes: [] });
+      out.push({ id: x.isin, isin: x.isin, label: x.name || x.isin, symbol: null, yahoo: x.yahoo || null, pea: x.pea ?? null, ter: x.ter ?? null, leverage: Number(x.leverage) || 1, leverageBase: x.leverageBase || null, leverageRule: x.leverageRule || null, since: x.since || null, note: x.note || null, listed: true, envelopes: [] });
     }
     for (const x of extras(indexKey)) {
       // Un ETF de la liste ajouté par l'utilisateur : épinglé (toujours affiché).
@@ -973,7 +990,7 @@ export function openTracking({
         continue;
       }
       seen.add(x.isin);
-      out.push({ id: x.isin, isin: x.isin, label: x.label || x.isin, symbol: null, leverage: lev ? lev.leverage : Number(x.leverage) || 1, ...(lev?.leverageBase && { leverageBase: lev.leverageBase }), extra: true, envelopes: [] });
+      out.push({ id: x.isin, isin: x.isin, label: x.label || x.isin, symbol: null, leverage: lev ? lev.leverage : Number(x.leverage) || 1, ...(lev?.leverageBase && { leverageBase: lev.leverageBase }), ...(lev?.leverageRule && { leverageRule: lev.leverageRule }), extra: true, envelopes: [] });
     }
     return out;
   }
@@ -1007,7 +1024,7 @@ export function openTracking({
           const [got, nav] = await Promise.all([prices(e, info), officialNav(e.isin, `${e.label} ${info?.name || ''}`, info?.distribution)]);
           if (!got.rows.length) return { ...e, ...card, label, leverage, leverageBase, symbol: got.symbol, rows: [], error: lang === 'en' ? 'No price history.' : 'Pas d’historique de cours.' };
           const currency = info?.listings?.find((l) => l.yahoo === got.symbol)?.currency || (got.source === 'justetf' ? 'EUR' : quoteCurrency(got.symbol));
-          return { ...e, ...card, label, leverage, leverageBase, symbol: got.symbol, source: got.source, currency, rows: got.rows, nav };
+          return { ...e, ...card, label, leverage, leverageBase, symbol: got.symbol, source: got.source, currency, rows: got.rows, nav, navIssuer: navIssuer(`${e.label} ${info?.name || ''}`) };
         } catch (err) {
           return { ...e, ...card, label, leverage, leverageBase, rows: [], error: err.message };
         }

@@ -61,13 +61,15 @@ export function loadCatalog(file = CATALOG_PATH) {
     const leverage = [2, 3].includes(Number(value?.leverage)) ? Number(value.leverage) : null;
     if (!base || !leverage || key !== `${base.key}_x${leverage}`) continue;
     const leverageBase = value.leverage_base === 'USD' || value.leverage_base === 'EUR' ? value.leverage_base : null;
+    const leverageRule = value.leverage_rule === 'select' ? 'select' : null;
     leveraged[key] = {
       key,
       label: value.label || `${base.label} ×${leverage}`,
       base: base.key,
       leverage,
       leverageBase,
-      trackingEtfs: trackingList(value.tracking_etfs).map((x) => ({ ...x, leverage, leverageBase: x.leverageBase || leverageBase })),
+      leverageRule,
+      trackingEtfs: trackingList(value.tracking_etfs).map((x) => ({ ...x, leverage, leverageBase: x.leverageBase || leverageBase, leverageRule })),
     };
   }
   return { indices, leveraged, reference: data.reference || [] };
