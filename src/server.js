@@ -867,6 +867,7 @@ export function createAppServer({
     dataDir: runtimeDir,
     backtestDir: runtimeBacktestDir,
     snapshotPath: runtimeSnapshotPath,
+    backupsDir: dbFile === ':memory:' ? null : path.join(path.dirname(dbFile), 'backups'),
     ...(hydrateOptions || {}),
   });
   const computeForServer = (body) => apiCompute(body, {
@@ -1614,6 +1615,7 @@ function main() {
       getUpdates: server.patrimoineUpdates,
       getPush: server.patrimoinePush,
       refreshBacktest: async () => (await server.hydrator.hydrateBacktest({ force: true }))?.added || 0,
+      backupIndices: (date) => server.hydrator.backupBacktest(date),
       refreshActiveFunds: async () => {
         const r = await server.hydrator.hydrateActiveFunds({ force: true });
         return { count: r?.count || 0, moves: newReportMoves(r?.results, { dataDir: server.hydrator.dataDir || undefined }) };
