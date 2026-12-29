@@ -213,7 +213,8 @@ fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tr
   plus favorable), tracking error ; en grand quand un seul ETF est sélectionné, en tableau sinon. Courbe : écart cumulé
   de chaque ETF sélectionné, de la couleur de sa fiche, lissé par une moyenne glissante centrée (7 mois sur 4 ans et
   plus, 5 dès 18 mois, 3 en dessous ; la fenêtre se resserre aux deux bouts : la courbe part de 0 et finit sur
-  l'écart réel). Dessous, repliés : écart par an sur 1, 3, 5, 10 ans et depuis le
+  l'écart réel). Un saut d'une seule séance de la valeur liquidative officielle (0,25 % ou plus, et qui reste : XDEM,
+  +0,34 % le 03/04/2018) garde sa marche nette et sa date est écrite sous la courbe. Dessous, repliés : écart par an sur 1, 3, 5, 10 ans et depuis le
   lancement de chaque ETF affiché (chacun sur ses propres périodes), et année par année pour les ETF sélectionnés.
 - **Indices à levier** : MSCI World ×2, MSCI ACWI ×2, MSCI USA ×2 et Nasdaq-100 ×2 (`leveraged_indices` dans
   [`catalog.yaml`](../../catalog.yaml), clé `<base>_x2`) ont leur propre fiche, juste après leur indice de base, avec
@@ -231,7 +232,8 @@ fiches ETF : [`src/etf-info.js`](../../src/etf-info.js), affichage : [`public/tr
   liquidatives officielles, au service public qui alimente les fiches de fonds d'Amundi (`amundiEtfNav` dans
   [`src/quotes.js`](../../src/quotes.js) : POST, sans clé, 10 ans environ, en cache pour la journée ; sans réponse :
   cours de bourse, nouvel essai après 30 minutes). Elles sont calculées sur les mêmes clôtures et au même change que
-  l'indice : l'écart est juste à quelques centièmes de point près, sans aucun lissage. Une valeur en dollars est
+  l'indice : l'écart est juste à quelques centièmes de point près, sans aucun lissage. Un jour où l'indice
+  n'a pas de niveau (férié) est ignoré. Une valeur en dollars est
   convertie au change de l'indice lui-même (plus bas), un regroupement de parts (CL2, 300 pour 1, octobre 2023) est
   annulé, et les cours de bourse prennent le relais avant la première valeur. `since`, dans le catalogue, écarte les
   années où une part aujourd'hui capitalisante versait encore des dividendes (UST jusqu'en juillet 2019, MSE jusqu'en

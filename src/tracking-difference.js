@@ -145,7 +145,10 @@ export function usdLeveragedSeries(series, leverage, usdRate, fx = null, rule = 
   const dates = keep.map((i) => series.dates[i]);
   const usd = { dates, levels: keep.map((i) => series.levels[i] * fxAt(series.dates[i])) };
   const lev = leveragedSeries(usd, leverage, usdRate, rule);
-  return { dates, levels: lev.levels.map((v, i) => v / fxAt(dates[i])), base: 'USD' };
+  // Jour sans niveau officiel en dollars (férié du Luxembourg chez Xtrackers) : pas de change exact, donc pas de point.
+  const known = series.usd?.length ? new Set(change.dates) : null;
+  const points = dates.map((d, i) => [d, lev.levels[i] / fxAt(d)]).filter(([d]) => !known || known.has(d));
+  return { dates: points.map((p) => p[0]), levels: points.map((p) => p[1]), base: 'USD' };
 }
 
 /** Émetteur dont les valeurs liquidatives sont publiques, d'après le nom de l'ETF. */
@@ -404,17 +407,27 @@ function indexAt(dates, d) {
 const isExact = (a, b, d) => a.navFrom <= d && (b.official || b.navFrom <= d);
 
 const logRatios = new WeakMap();
-function smoothedRatio(a, b, d) {
+/**
+ * log(ETF / référence) à chaque séance de l'ETF (gardé en mémoire). Valeur liquidative publiée un jour où la
+ * référence n'a pas de niveau (férié américain) : ignorée, le change du jour manquerait d'un seul côté.
+ */
+function ratiosOf(a, b) {
   let byRef = logRatios.get(a);
   if (!byRef) logRatios.set(a, (byRef = new WeakMap()));
   let lr = byRef.get(b);
   if (!lr) {
     lr = a.dates.map((date, i) => {
-      const vb = valueAt(b.dates, b.levels, date);
+      const j = indexAt(b.dates, date);
+      if (j < 0 || (b.dates[j] !== date && isExact(a, b, date))) return null;
+      const vb = b.levels[j];
       return vb > 0 && a.levels[i] > 0 ? Math.log(a.levels[i] / vb) : null;
     });
     byRef.set(b, lr);
   }
+  return lr;
+}
+function smoothedRatio(a, b, d) {
+  const lr = ratiosOf(a, b);
   const last = indexAt(a.dates, d);
   if (last < 0) return null;
   const n = isExact(a, b, a.dates[last]) ? 1 : smoothWindow(a);
@@ -444,19 +457,46 @@ function lastCommon(pairs) {
   return max;
 }
 
+const STEP_MIN = 0.0025;
+/**
+ * Sauts d'une séance de la valeur liquidative face à l'indice (XDEM, +0,34 % le 03/04/2018) : [{ date, size }], en %.
+ * Seulement là où les deux sont pris aux mêmes cours, pour un saut d'au moins 0,25 % qui reste (médianes des
+ * 20 séances d'avant et d'après) et qui dépasse de loin les écarts quotidiens du moment : une panne de cours
+ * corrigée ensuite, ou un fonds qui suit un autre indice, n'en est pas un.
+ */
+export function navSteps(a, b, start, end) {
+  if (!a.navFrom) return [];
+  const lr = ratiosOf(a, b);
+  const median = (xs) => [...xs].sort((x, y) => x - y)[xs.length >> 1];
+  const pts = a.dates.map((date, i) => ({ date, v: lr[i] })).filter((p) => p.v !== null && p.date >= start && p.date <= end && isExact(a, b, p.date));
+  if (pts.length < 2 * SMOOTH) return [];
+  const jumps = pts.map((p, i) => (i ? p.v - pts[i - 1].v : 0));
+  const steps = [];
+  for (let i = SMOOTH; i <= pts.length - SMOOTH; i++) {
+    const j = jumps[i];
+    if (Math.abs(j) < STEP_MIN || Math.abs(j) < 10 * median(jumps.slice(Math.max(1, i - 60), i + 60).map(Math.abs))) continue;
+    const kept = median(pts.slice(i, i + SMOOTH).map((p) => p.v)) - median(pts.slice(i - SMOOTH, i).map((p) => p.v));
+    if (kept / j > 0.7 && kept / j < 1.3) steps.push({ date: pts[i].date, size: round((Math.exp(j) - 1) * 100, 2) });
+  }
+  return steps;
+}
+
 /**
  * Courbe affichée : moyenne glissante centrée de l'écart mensuel (7 mois sur 4 ans et plus, 5 mois
  * dès 18 mois, 3 sinon). La fenêtre se resserre aux bords : le premier point reste 0 et le dernier
  * l'écart réel, seules les vaguelettes (décalage d'horaire, dividendes, fin d'année à levier) partent.
+ * `jumps` (cumul des sauts d'une séance à chaque point) : retiré avant le lissage et remis après, pour
+ * qu'un saut d'un jour reste une marche au lieu de s'étaler sur sept mois.
  */
-export function smoothCurve(values) {
+export function smoothCurve(raw, jumps = null) {
+  const values = jumps ? raw.map((v, i) => (v == null ? null : v - jumps[i])) : raw;
   const n = values.length;
   const h = n >= 48 ? 3 : n >= 18 ? 2 : 1;
   return values.map((v, i) => {
     if (v == null) return null;
     const k = Math.min(h, i, n - 1 - i);
     const xs = values.slice(i - k, i + k + 1).filter((x) => x != null);
-    return round(xs.reduce((x, y) => x + y, 0) / xs.length, 3);
+    return round(xs.reduce((x, y) => x + y, 0) / xs.length + (jumps ? jumps[i] : 0), 3);
   });
 }
 
@@ -494,6 +534,8 @@ function compare(a, b, start, end) {
     const ra = ((at(b, to) / at(b, from)) * g - 1) * 100;
     yearly.push({ year: y, from, to, partial: from !== `${y - 1}-12-31` || to !== `${y}-12-31`, etf: round(ra, 3), index: round(rb, 3), diff: round((g - 1) * 100, 3) });
   }
+  const steps = navSteps(a, b, start, end);
+  const jumps = steps.length ? grid.map((d) => steps.reduce((x, s) => (s.date <= d ? x + s.size : x), 0)) : null;
   const indexRatio = b1 / b0;
   const annualA = annualize(indexRatio * ratio, years);
   const annualB = annualize(indexRatio, years);
@@ -518,7 +560,8 @@ function compare(a, b, start, end) {
     yearly,
     grid,
     gap,
-    trend: smoothCurve(gap),
+    trend: smoothCurve(gap, jumps),
+    ...(steps.length && { steps }),
   };
 }
 

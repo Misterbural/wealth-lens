@@ -83,6 +83,13 @@ function basisNote(r, list) {
   if (market.length) {
     out.push(`${only(market)}${tr(`measured on market prices, averaged over 20 trading days: right to about ±${margin} points over one year, better over several.`, `mesuré sur les cours de bourse, moyennés sur 20 séances${NB}: juste à ±${margin.replace('.', ',')} point environ sur un an, mieux sur plusieurs.`)}`);
   }
+  // Saut d'une séance de la valeur liquidative : une marche sur la courbe, à dater pour qu'elle ne passe pas pour une erreur.
+  for (const e of nav) {
+    const steps = (r.selection?.rows || []).find((x) => x.id === e.id)?.steps || [];
+    if (!steps.length) continue;
+    const all = steps.map((s) => tr(`${signed(s.size)} on ${day(s.date)}`, `${signed(s.size)} le ${day(s.date)}`)).join(', ');
+    out.push(tr(`${tickerOf(e)}: the official value itself jumped against the index in a single day (${all}).`, `${tickerOf(e)}${NB}: la valeur officielle elle-même a sauté face à l’indice en un seul jour (${all}).`));
+  }
   return out.map((t) => t[0].toUpperCase() + t.slice(1)).join(' ');
 }
 
@@ -348,7 +355,8 @@ export function drawTrackingChart(canvas, r) {
     backgroundColor: color.get(x.id),
     borderWidth: 2,
     pointRadius: 0,
-    tension: 0.35,
+    // Sans dépassement : une marche ne doit pas créer de faux creux à côté d'elle.
+    cubicInterpolationMode: 'monotone',
   }));
   const xs = datasets.flatMap((d) => d.data.map((p) => p.x));
   const span = (Math.max(...xs) - Math.min(...xs)) / (365.25 * 86400000);

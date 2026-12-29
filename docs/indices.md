@@ -190,7 +190,8 @@ shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
   (negative: the fund lost more than its stated fees; positive: securities lending or withholding-tax gains),
   tracking error; large figures when one ETF is selected, a table otherwise. Chart: cumulative gap of each selected
   ETF, same colour as its card, smoothed with a centred moving average (7 months over 4 years or more, 5 from 18
-  months, 3 below; the window narrows at both ends, so the curve starts at 0 and ends on the real gap). Under it, folded: gap per year over 1, 3, 5, 10 years and since launch of every
+  months, 3 below; the window narrows at both ends, so the curve starts at 0 and ends on the real gap). A single-day jump of the official net asset value (0.25 % or more,
+  and that lasts: XDEM, +0.34 % on 3 April 2018) keeps its sharp step, with its date written under the chart. Under it, folded: gap per year over 1, 3, 5, 10 years and since launch of every
   ETF shown (each over its own periods), and year by year for the selected ETFs.
 - **Leveraged indices**: MSCI World ×2, MSCI ACWI ×2, MSCI USA ×2 and Nasdaq-100 ×2 (`leveraged_indices` in
   [`catalog.yaml`](../catalog.yaml), key `<base>_x2`) have their own page right after their base index, with their
@@ -207,7 +208,7 @@ shown by [`public/tracking-ui.js`](../public/tracking-ui.js).
   asset values, from the public service behind Amundi's fund pages (`amundiEtfNav` in
   [`src/quotes.js`](../src/quotes.js): POST, no key, about 10 years, cached for the day; no answer: market prices,
   new try after 30 minutes). They are struck on the same closes and the same exchange rate as the index, so the gap
-  is right to a few hundredths of a point without any smoothing. A value in dollars is converted at the index's own
+  is right to a few hundredths of a point without any smoothing. A day when the index has no level (holiday) is ignored. A value in dollars is converted at the index's own
   rate (below), a share consolidation (CL2, 300 for 1, October 2023) is undone, and market prices take over before
   the first value. The catalog's `since` drops the years when a class now accumulating still paid dividends
   (UST until July 2019, MSE until December 2020). The panel says which basis each figure uses.

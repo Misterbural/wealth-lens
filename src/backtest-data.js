@@ -232,13 +232,15 @@ async function usdSeriesInEur(spec, from, dir, msciRefused = false) {
   const ecbRows = await ecb('EXR/D.USD.EUR.SP00.A', addDays(from, -10)); // dollars pour un euro
   const fixing = impliedFx(readSeries('msci_usa', dir), ecbRows);
   const dates = usd.map((p) => p.date);
-  const wm = fixing ? asOf(fixing, dates) : [];
+  const wm = new Map((fixing || []).map((r) => [r.date, r.value]));
   const bce = asOf(ecbRows, dates).map((v) => (v > 0 ? 1 / v : null));
   // Séances que le fixing MSCI ne couvre pas encore : laissées pour la mise à jour suivante, sauf si la
-  // série MSCI a plus de 10 jours de retard ou que MSCI refuse ce serveur (cours BCE).
+  // série MSCI a plus de 10 jours de retard ou que MSCI refuse ce serveur (cours BCE). Séance sans fixing au
+  // milieu (Xtrackers ne publie rien les jours fériés du Luxembourg) : omise, le change de la veille la
+  // fausserait de 0,5 % ou plus. Avant le premier fixing : cours BCE.
   const lastFixing = fixing?.at(-1)?.date;
   const late = fixing && dates.length && (msciRefused || dates.at(-1) > addDays(lastFixing, 10));
-  const rate = (i) => (!fixing || (late && dates[i] > lastFixing) ? bce[i] : dates[i] > lastFixing ? null : wm[i] ?? bce[i]);
+  const rate = (i) => (!fixing || (late && dates[i] > lastFixing) ? bce[i] : dates[i] > lastFixing ? null : wm.get(dates[i]) ?? (dates[i] < fixing[0].date ? bce[i] : null));
   const variant = total.length
     ? `rendement global ${spec.keep ? `net (${Math.round(spec.keep * 100)} % des dividendes réinvestis)` : '(dividendes réinvestis)'}${total[0].date > usd[0]?.date ? `, cours seul avant le ${total[0].date}` : ''}`
     : spec.yield ? `cours + dividende net estimé (${spec.yields ? 'taux de chaque année' : `${String(spec.yield).replace('.', ',')} %/an`})` : 'cours seul (hors dividendes)';
