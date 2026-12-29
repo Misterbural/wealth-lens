@@ -5,7 +5,7 @@
 // - forte baisse du portefeuille sur une séance ;
 // - baisse depuis le plus haut des N derniers jours ;
 // - forte baisse d'une ligne sur une séance ;
-// - cours non mis à jour depuis plusieurs jours ;
+// - cours non mis à jour depuis plusieurs jours de bourse (week-ends et jours fériés non comptés) ;
 // - changement de cible programmé entré en vigueur (avec les achats et ventes pour s'y conformer).
 //
 // La baisse est mesurée sur les cours seulement (quantités du jour valorisées aux
@@ -17,6 +17,7 @@
 // reste ouverte tant que la condition dure et n'est notifiée qu'à son ouverture ;
 // une alerte « évènement » (baisse d'une séance) est notifiée une fois.
 
+import { businessDaysBetween } from './budget-model.js';
 import { dueReminders, REMINDER_DAYS } from './patrimoine-todos.js';
 import { ALLOC_KINDS, allocation, isLongTerm, kindBase, positionValue, rebalanceHow, ruleAlerts, totals } from './patrimoine-model.js';
 
@@ -29,7 +30,7 @@ export const DEFAULT_ALERT_SETTINGS = {
   drawdown: 10, // baisse depuis le plus haut (%), null = désactivé
   drawdownDays: 30, // fenêtre du plus haut (jours)
   lineDrop: 8, // baisse d'une ligne sur une séance (%), null = désactivé
-  staleDays: 5, // cours non mis à jour depuis (jours), null = désactivé
+  staleDays: 5, // cours non mis à jour depuis (jours de bourse), null = désactivé
   tasks: true, // rappel des tâches datées (onglet Conseils), une semaine avant l'échéance
 };
 
@@ -227,7 +228,7 @@ export function evaluateAlerts({ positions, targets, settings, today, todos = []
     }
   }
   if (on(s.staleDays)) {
-    const old = positions.filter((p) => quoted(p) && p.priceDate && String(p.quoteSymbol || '').toLowerCase() !== 'manuel' && daysBetween(p.priceDate, today) > Number(s.staleDays));
+    const old = positions.filter((p) => quoted(p) && p.priceDate && String(p.quoteSymbol || '').toLowerCase() !== 'manuel' && businessDaysBetween(p.priceDate, today) > Number(s.staleDays));
     if (old.length) {
       out.push({
         key: 'stale',
@@ -235,8 +236,8 @@ export function evaluateAlerts({ positions, targets, settings, today, todos = []
         level: 'warn',
         title: L(`Stale quotes (${old.length} holding${old.length > 1 ? 's' : ''})`, `Cours périmés (${old.length} ligne${old.length > 1 ? 's' : ''})`),
         text: L(
-          `No update for more than ${s.staleDays} days: ${old.map((p) => `${p.label} (${dateFr(p.priceDate)})`).join(', ')}. Check ticker in Portfolio.`,
-          `Pas de mise à jour depuis plus de ${s.staleDays} jours : ${old.map((p) => `${p.label} (${dateFr(p.priceDate)})`).join(', ')}. Vérifier le code de cotation dans Portefeuille.`),
+          `No update for more than ${s.staleDays} trading day${Number(s.staleDays) > 1 ? 's' : ''}: ${old.map((p) => `${p.label} (${dateFr(p.priceDate)})`).join(', ')}. Check ticker in Portfolio.`,
+          `Pas de mise à jour depuis plus de ${s.staleDays} jour${Number(s.staleDays) > 1 ? 's' : ''} de bourse : ${old.map((p) => `${p.label} (${dateFr(p.priceDate)})`).join(', ')}. Vérifier le code de cotation dans Portefeuille.`),
       });
     }
   }

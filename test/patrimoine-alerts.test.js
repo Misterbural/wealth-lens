@@ -38,6 +38,24 @@ test('évaluation : règles, écart, séance, ligne, plus haut, cours périmés'
   assert.deepEqual(quiet, []);
 });
 
+test('cours périmés : jours de bourse, week-ends et jours fériés non comptés', () => {
+  const settings = { alerts: { rules: false, drift: null, staleDays: 5 } };
+  const stale = (priceDate, today, lang = 'fr') => evaluateAlerts({ positions: [pos('Fonds', 1, 100, { priceDate })], targets: [], settings, today, lang }).find((a) => a.key === 'stale');
+  // Noël 2026 (vendredi) : du 23 au 29 décembre, trois séances seulement (24, 28 et 29).
+  assert.equal(stale('2026-12-23', '2026-12-29'), undefined);
+  // 31 décembre : cinquième séance ; 1er janvier et week-end fermés ; 4 janvier : la sixième.
+  assert.equal(stale('2026-12-23', '2026-12-31'), undefined);
+  assert.equal(stale('2026-12-23', '2027-01-03'), undefined);
+  const late = stale('2026-12-23', '2027-01-04');
+  assert.match(late.text, /plus de 5 jours de bourse : Fonds \(23\/12\/2026\)/);
+  assert.match(stale('2026-12-23', '2027-01-04', 'en').text, /more than 5 trading days: Fonds/);
+  // Pâques 2026 (Vendredi saint 3 avril, lundi 6 avril) et une semaine ordinaire.
+  assert.equal(stale('2026-04-01', '2026-04-10'), undefined);
+  assert.ok(stale('2026-04-01', '2026-04-13'));
+  assert.equal(stale('2026-11-02', '2026-11-09'), undefined);
+  assert.ok(stale('2026-11-02', '2026-11-10'));
+});
+
 test('historique : ouverture notifiée une fois, fermeture, évènements, patrimoines séparés', async () => {
   const store = await openStore(':memory:');
   const alerts = openAlerts(store);
