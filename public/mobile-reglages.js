@@ -539,7 +539,7 @@ const THRESHOLDS = [
   ['drawdownDays', tr('… over the last', '… sur les derniers'), tr('days', 'jours'), 1],
   ['lineDrop', tr('Single holding daily drop', 'Baisse d’une ligne sur une séance'), '%', 1],
   ['drift', tr('Target drift (without band)', 'Écart à la cible (cibles sans seuils)'), 'pts', 0.5],
-  ['staleDays', tr('Quotes older than', 'Cours non mis à jour depuis'), tr('days', 'jours'), 1],
+  ['staleDays', tr('Quotes older than', 'Cours non mis à jour depuis'), tr('trading days', 'jours de bourse'), 1],
 ];
 
 const toggle = (attr, on, label, sub = '') => {

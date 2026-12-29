@@ -860,6 +860,17 @@ export function nextBusinessDay(iso) {
   return iso;
 }
 
+/**
+ * Jours ouvrés écoulés après la date a, jusqu'à la date b incluse (0 si b ≤ a ou si une date manque).
+ * Les fermetures TARGET2 sont aussi celles des bourses d'Euronext : ce sont les séances écoulées.
+ */
+export function businessDaysBetween(a, b) {
+  if (!parseDate(a) || !parseDate(b)) return 0;
+  let n = 0;
+  for (let d = nextBusinessDay(addDays(a, 1)); d <= b; d = nextBusinessDay(addDays(d, 1))) n++;
+  return n;
+}
+
 /** Date de débit attendue d'un abonnement : son échéance, ramenée au jour ouvré suivant tant qu'elle n'est pas dépassée. */
 export function debitDate(series) {
   const due = series?.nextDueDate;

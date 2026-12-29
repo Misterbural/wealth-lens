@@ -89,7 +89,7 @@ export function initAlerts(ctx) {
       ['drawdownDays', L('over the last', 'sur les derniers'), L('days', 'jours'), 1],
       ['lineDrop', L('Single-asset session drop', 'Baisse d’une ligne sur une séance'), '%', 1],
       ['drift', L('Target allocation drift (no bands)', 'Écart à la cible (cibles sans seuils)'), L('pts', 'points'), 0.5],
-      ['staleDays', L('Stale quote older than', 'Cours non mis à jour depuis'), L('days', 'jours'), 1],
+      ['staleDays', L('Stale quote older than', 'Cours non mis à jour depuis'), L('trading days', 'jours de bourse'), 1],
     ];
     box.innerHTML = `<label class="check"><input type="checkbox" data-alert-setting="enabled" ${s.enabled !== false ? 'checked' : ''}> ${L('Alerts enabled for this profile', 'Alertes actives pour ce profil')}</label>
       <label class="check"><input type="checkbox" data-alert-setting="rules" ${s.rules !== false ? 'checked' : ''}> ${L('Allocation band rules (min/max thresholds)', 'Règles d’allocation (seuils bas et haut)')}</label>
