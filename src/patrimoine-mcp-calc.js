@@ -32,12 +32,12 @@ export function calcToolDefinitions(person) {
     {
       name: 'get_performance',
       title: 'Performance',
-      description: `Performance nette (frais déduits) des lignes suivies dans le journal, par fonds, enveloppe ou poche : sommes investies, valeur, plus-value, TWR (rendement des supports), TRI (rendement de l’argent), et écart contre l’indice avec les mêmes montants aux mêmes dates. Indice des fonds actions au choix (${Object.entries(BENCHMARKS).map(([k, b]) => `${k} = ${b.label}`).join(', ')}) ; cryptos comparées au Bitcoin, obligations à leur indice court ou long terme, SCPI sans indice.`,
+      description: `Performance nette (frais déduits) des lignes suivies dans le journal, par fonds, enveloppe ou poche : sommes investies, valeur, plus-value, TWR (rendement des supports), TRI (rendement de l’argent), et écart contre l’indice avec les mêmes montants aux mêmes dates, compté seulement pendant les périodes investies. Un fonds suivi dans plusieurs enveloppes (transfert, changement de contrat) fait une seule ligne, détaillée par enveloppe. Indice des fonds actions au choix (${Object.entries(BENCHMARKS).map(([k, b]) => `${k} = ${b.label}`).join(', ')}) ; cryptos comparées au Bitcoin, obligations à leur indice court ou long terme, SCPI sans indice.`,
       inputSchema: obj({
         periode: { type: 'string', enum: Object.keys(PERIODS), default: 'all', description: Object.entries(PERIODS).map(([k, v]) => `${k} = ${v}`).join(', ') },
         indice: { type: 'string', enum: Object.keys(BENCHMARKS), default: 'msci-world', description: 'Indice de comparaison des fonds actions.' },
-        regrouper: { type: 'string', enum: ['fund', 'envelope', 'pocket'], default: 'fund', description: 'Une ligne par fonds (défaut), par enveloppe ou par poche.' },
-        vendues: { type: 'boolean', default: false, description: 'Inclure aussi les lignes entièrement vendues.' },
+        regrouper: { type: 'string', enum: ['fund', 'envelope', 'pocket'], default: 'fund', description: 'Une ligne par fonds, toutes enveloppes confondues (défaut), par enveloppe ou par poche.' },
+        vendues: { type: 'boolean', default: false, description: 'Lister aussi les lignes entièrement vendues (les totaux les comptent toujours, comme dans l’application).' },
       }),
     },
     {
@@ -99,16 +99,17 @@ export const CALC_TOOLS = ['get_performance', 'plan_contribution', 'get_projecti
 
 function perfRow(r) {
   if (!r) return null;
-  const moneyPct = r.invested + r.startValue > 0 ? (r.gain / (r.invested + r.startValue)) * 100 : null;
   return {
     debut: r.start,
-    fin: r.end,
+    fin: r.exited || r.end,
+    ...(r.gaps.length > 0 && { periodesNonInvesties: r.gaps.map((g) => ({ du: g.from, au: g.to, jours: g.days })) }),
     ...(r.startValue > 0 && { valeurAuDebut: r0(r.startValue) }),
     investi: r0(r.invested),
     recupere: r0(r.withdrawn),
     valeur: r0(r.endValue),
     plusValue: r0(r.gain),
-    plusValuePctDesSommesInvesties: r2(moneyPct),
+    mise: r0(r.capital),
+    plusValuePctDeLaMise: r2(r.moneyPct),
     twrPct: r2(r.twr),
     twrAnnualisePct: r2(r.twrYearly),
     triAnnuelPct: r2(r.irr),
@@ -160,26 +161,28 @@ export function performanceTool(data, prices, args) {
     return row && { ...row, ...(bench && { indiceCompare: bench.label, ...(!bench.points && { indiceIndisponible: true }) }) };
   };
 
-  const groups = orderGroups(groupKeys({ positions, movements: ms, by }), positions, labels);
+  const groups = orderGroups(groupKeys({ positions, movements: ms, by: by === 'fund' ? 'support' : by }), positions, labels);
   const rows = [];
   const sold = [];
   for (const g of groups) {
-    const live = g.keys.filter(held);
-    const keys = args.vendues ? g.keys : live;
-    if (!keys.length) {
+    const live = g.keys.some(held);
+    if (!live && !args.vendues) {
       sold.push(g.name);
       continue;
     }
-    const row = run(keys);
-    if (row) rows.push({ nom: g.name, classe: g.assetClass || keyAssetClass(positions, keys[0], labels.get(keys[0])), ...(live.length ? {} : { entierementVendu: true }), ...row });
+    const row = run(g.keys);
+    if (!row) continue;
+    const parts = (g.parts || []).map((x) => ({ enveloppe: x.name, ...(held(x.key) ? {} : { entierementVendu: true }), ...run([x.key]) }));
+    rows.push({ nom: g.name, classe: g.assetClass || keyAssetClass(positions, g.keys[0], labels.get(g.keys[0])), ...(live ? {} : { entierementVendu: true }), ...row, ...(parts.length && { parEnveloppe: parts }) });
   }
-  const all = [...book.keys()].filter((k) => args.vendues || held(k));
+  // Totaux et enveloppes : lignes vendues comprises, comme dans l'application. Sans elles, les plus-values et les pertes déjà prises disparaîtraient.
+  const all = [...book.keys()];
   const equity = all.filter((k) => isEquityKey(positions, k, labels.get(k)));
   const crypto = all.filter((k) => isCryptoKey(positions, k, labels.get(k)));
   return {
     personne: data.person,
     periode: PERIODS[period],
-    note: 'Performance nette de frais. TWR = rendement des supports (indépendant des versements) ; TRI = rendement annuel de l’argent investi. Écart indice = plus-value réelle moins celle du même argent placé dans l’indice aux mêmes dates (positif = mieux que l’indice). Seules les lignes présentes dans le journal des mouvements sont mesurées.',
+    note: 'Performance nette de frais. TWR = rendement des supports (indépendant des versements) ; TRI = rendement annuel de l’argent investi. Mise = le plus d’argent engagé en même temps (une vente replacée ne compte qu’une fois). Écart indice = plus-value réelle moins celle du même argent placé dans l’indice aux mêmes dates (positif = mieux que l’indice) ; l’indice est arrêté quand plus rien n’est investi. Seules les lignes présentes dans le journal des mouvements sont mesurées.',
     fondsActions: run(equity),
     cryptos: run(crypto),
     regroupement: { fund: 'par fonds', envelope: 'par enveloppe', pocket: 'par poche' }[by],

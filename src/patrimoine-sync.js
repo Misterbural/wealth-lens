@@ -329,6 +329,13 @@ export async function backfillPrices(store, id, { fetchHistory = defaultFetchHis
     const twin = line.isin && data.positions.find((p) => p.isin && p.isin.toUpperCase() === line.isin.toUpperCase() && p.quoteSymbol);
     lines.set(key, { label: line.label, symbol: twin?.quoteSymbol || null, isin: line.isin, crypto: false });
   }
+  // Cours « historique » datés d'un week-end : restes d'anciens téléchargements hebdomadaires, rangés au
+  // dimanche mais valant la clôture de la semaine suivante. Un jour férié ou un début de période
+  // tombant juste après prenait ce cours d'avance (plusieurs % d'écart).
+  const weekend = new Map();
+  for (const p of store.prices(id)) {
+    if (p.source === 'historique' && [0, 6].includes(new Date(`${p.date}T00:00:00Z`).getUTCDay())) weekend.set(p.key, [...(weekend.get(p.key) || []), p.date]);
+  }
   for (const [key, line] of lines) {
     try {
       let symbol = line.symbol;
@@ -340,6 +347,12 @@ export async function backfillPrices(store, id, { fetchHistory = defaultFetchHis
       if (!symbol) continue;
       const rows = await fetchHistory(symbol, firstByKey.get(key), '1d', { adjusted: !withDividends.has(key), isin: line.isin });
       saveHistory(key, line.label, 'historique', rows);
+      // Supprimés seulement là où la source quotidienne vient de répondre sans les donner (jamais pour une crypto, cotée le week-end).
+      if (rows.length && !line.crypto) {
+        const fresh = new Set(rows.map((r) => r.date));
+        const stale = (weekend.get(key) || []).filter((d) => !fresh.has(d) && d > rows[0].date);
+        if (stale.length) store.addPrices(id, [], { key, source: 'historique', dates: stale });
+      }
     } catch (e) {
       if (e.missingDates) saveHistory(key, line.label, 'historique', [], e.missingDates);
       else failed.push({ label: line.label, error: e.message });

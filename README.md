@@ -47,7 +47,7 @@ See right through your ETFs and active funds (including Indépendance AM funds) 
 </p>
 
 ### 4. Performance (TWR) vs. a Benchmark Index
-Measure net-of-fee performance for each fund, account, or sleeve: **TWR** (time-weighted return), **IRR** (money-weighted return), and unrealized vs. realized gains. Each line is compared with a benchmark (MSCI World, S&P 500, Nasdaq-100, or Stoxx Europe 600 for equities, Bitcoin for crypto, euro government bonds for bond funds) by replaying **the same amounts on the same dates in the index**, so you see in euros what you gained or lost versus a plain index ETF.
+Measure net-of-fee performance for each fund, account, or sleeve: **TWR** (time-weighted return), **IRR** (money-weighted return), and unrealized vs. realized gains. Each line is compared with a benchmark (MSCI World, S&P 500, Nasdaq-100, or Stoxx Europe 600 for equities, Bitcoin for crypto, euro government bonds for bond funds) by replaying **the same amounts on the same dates in the index**, so you see in euros what you gained or lost versus a plain index ETF. The index only runs **while you are invested**: it is paused when a line is fully sold and resumes with your next purchase, and that empty period is cut out of the chart. A fund held in several accounts over time is tracked as one line, with the detail per account.
 
 <p align="center">
   <img src="docs/screenshots/desktop-performance.png" alt="TWR performance vs MSCI World" />

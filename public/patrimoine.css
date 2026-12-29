@@ -503,6 +503,8 @@ td.computed small { color: var(--text-3); font-weight: 400; }
 .perf-chart-box { height: 300px; }
 .perf-readout { min-height: 1.4em; margin: 0 0 6px; color: var(--text-2); }
 .perf-readout b { font-weight: 650; }
+#perf-chart-notes p { margin: 6px 0 0; }
+.perf-table .gain-pct { display: block; font-weight: 500; opacity: 0.85; }
 .perf-table tr[data-chart] { cursor: pointer; }
 .perf-table tr[data-chart]:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .perf-table tr.charted td:first-child { box-shadow: inset 3px 0 0 var(--accent); }

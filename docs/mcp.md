@@ -152,7 +152,7 @@ Every tool takes an optional `personne` argument (the profile ID; defaults to th
 
 **Calculations & simulations** (nothing is saved; what-if parameters are accepted)
 
-- `get_performance` — Net performance by fund, account, or pocket: invested, value, gain, TWR, IRR, and gap vs benchmark with the same cash flows
+- `get_performance` — Net performance by fund, account, or pocket: invested, value, gain, TWR, IRR, and gap vs benchmark with the same cash flows (index paused while nothing is invested; a fund held in several accounts is one line, detailed per account)
 - `plan_contribution` — Where to put a contribution to move back toward target (no-sell rebalancing), with the funds to buy
 - `get_projection` — Expected trajectory to goal, year-by-year review, and Monte Carlo percentiles (leverage of the target included)
 - `simulate_withdrawal` — Financial independence: capital needed for a target net income (tax per account), date reached, drawdown with safety reserve, verdict

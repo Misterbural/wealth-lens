@@ -159,9 +159,10 @@ test('MCP : outils de calcul (performance, versement, projection, rente, fiscali
   };
 
   const perf = await call('get_performance');
-  assert.equal(perf.fondsActions.investi, 11000);
+  // Totaux comme dans l'application : la ligne vendue (500 € → 550 €) y compte, même si elle n'est pas listée.
+  assert.equal(perf.fondsActions.investi, 11500);
   assert.equal(perf.fondsActions.valeur, 16000);
-  assert.equal(perf.fondsActions.plusValue, 5000);
+  assert.equal(perf.fondsActions.plusValue, 5050);
   assert.equal(perf.fondsActions.indiceCompare, 'MSCI World');
   assert.equal(typeof perf.fondsActions.indice.ecartEuros, 'number');
   assert.deepEqual(perf.lignes.map((l) => l.classe), ['Actions', 'Actions', 'Crypto']);
