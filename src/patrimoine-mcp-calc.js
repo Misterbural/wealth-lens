@@ -115,7 +115,8 @@ function perfRow(r) {
     triAnnuelPct: r2(r.irr),
     ...(r.bench && {
       indice: {
-        valeurDuMemeArgent: r0(r.bench.endValue),
+        // Ligne vendue : plus de valeur à comparer, seul l'écart de plus-value a un sens.
+        ...(!r.exited && { valeurDuMemeArgent: r0(r.bench.endValue) }),
         plusValue: r0(r.bench.gain),
         twrPct: r2(r.bench.twr),
         triAnnuelPct: r2(r.bench.irr),

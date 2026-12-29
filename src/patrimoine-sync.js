@@ -350,7 +350,9 @@ export async function backfillPrices(store, id, { fetchHistory = defaultFetchHis
       // Supprimés seulement là où la source quotidienne vient de répondre sans les donner (jamais pour une crypto, cotée le week-end).
       if (rows.length && !line.crypto) {
         const fresh = new Set(rows.map((r) => r.date));
-        const stale = (weekend.get(key) || []).filter((d) => !fresh.has(d) && d > rows[0].date);
+        // Le reste précède souvent de quelques jours le premier cours quotidien : une semaine de marge.
+        const from = new Date(Date.parse(rows[0].date) - 7 * 86400000).toISOString().slice(0, 10);
+        const stale = (weekend.get(key) || []).filter((d) => !fresh.has(d) && d >= from);
         if (stale.length) store.addPrices(id, [], { key, source: 'historique', dates: stale });
       }
     } catch (e) {

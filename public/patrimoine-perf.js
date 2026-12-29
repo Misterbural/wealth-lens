@@ -157,8 +157,8 @@ export function setupPerf(ctx) {
     if (!b) return `<td class="num muted" title="${esc(bench ? tr(`${benchLabel(bench.label)} prices not loaded yet`, `Cours du ${bench.label} pas encore chargés`) : tr('Comparison only for equity funds, crypto, and bond funds of the same sleeve (no index for REITs/SCPI)', 'Comparaison réservée aux fonds actions, aux cryptos et aux fonds obligataires d’une même poche (pas d’indice pour les SCPI)'))}">—</td><td class="num muted">—</td>`;
     const label = bench.label;
     const title = tr(
-      `Same amounts on the same dates ${inBench(label)}: gain ${signedEuro(b.gain)}, ${r.endValue > 0.005 ? `value ${euro(b.endValue)}` : `remaining ${euro(b.endValue)}`}, index ${perfPct(b.twr)} over the period`,
-      `Mêmes montants aux mêmes dates ${benchDans(label)} : plus-value ${signedEuro(b.gain)}, ${r.endValue > 0.005 ? `valeur ${euro(b.endValue)}` : `reste ${euro(b.endValue)}`}, indice ${perfPct(b.twr)} sur la période`,
+      `Same amounts on the same dates ${inBench(label)}: gain ${signedEuro(b.gain)}, ${r.exited ? '' : `value ${euro(b.endValue)}, `}index ${perfPct(b.twr)} over the period`,
+      `Mêmes montants aux mêmes dates ${benchDans(label)} : plus-value ${signedEuro(b.gain)}, ${r.exited ? '' : `valeur ${euro(b.endValue)}, `}indice ${perfPct(b.twr)} sur la période`,
     ) + (b.asOf ? tr(` (index stopped at each line’s last price date, ${frDate(b.asOf)} for the oldest)`, ` (indice arrêté à la date du dernier cours de chaque ligne, ${frDate(b.asOf)} pour la plus ancienne)`) : '');
     const bIrr = r.irrShort ? `<td class="num muted" title="${esc(SHORT_HOLD())}">n/s</td>` : `<td class="num ${cls(b.irr)}">${perfPct(b.irr)}</td>`;
     return `<td class="num ${cls(b.diff)}" title="${esc(title)}">${signedEuro(b.diff)}</td>${bIrr}`;
@@ -167,11 +167,11 @@ export function setupPerf(ctx) {
   /** part : ligne « dont » d'un fonds suivi dans plusieurs enveloppes ; vendue, elle n'a ni valeur ni investi net. */
   function perfRow(name, keys, extraCls = '', sold = false, chartName = name, part = false) {
     const bench = benchOf(keys);
-    const chartable = isChartable(keys);
     const chartId = keys.join('\n');
     local.rowKeys.set(chartId, { name: chartName, keys });
     const r = performance({ keys, positions: data().positions, movements: perfMs(), prices: local.index, cache: local.cache, period: local.period, benchmark: bench?.points || null });
     if (!r) return { html: '', r };
+    const chartable = isChartable(keys) && r.start !== r.exited; // achat et vente le même jour : rien à tracer
     const net = r.invested - r.withdrawn + r.startValue;
     return {
       r,

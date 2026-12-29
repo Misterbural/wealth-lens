@@ -247,15 +247,41 @@ test('historique : anciens cours hebdomadaires datés du dimanche retirés, cryp
   store.write('alice', 'positions', positions);
   store.write('alice', 'movements', positions.map((p) => ({ date: '2026-03-02', type: 'achat', envelope: p.envelope, label: p.label, isin: p.isin, quantity: 10, price: 100 })));
   // 2026-04-05 : dimanche de Pâques, suivi d'un lundi férié.
-  const rows = positions.flatMap((p) => [['2026-04-02', 100], ['2026-04-05', 111], ['2026-04-07', 100]].map(([date, price]) => ({ key: positionKey(p), date, price, source: 'historique' })));
+  const rows = positions.flatMap((p) => [['2026-02-15', 90], ['2026-03-01', 108], ['2026-04-02', 100], ['2026-04-05', 111], ['2026-04-07', 100]].map(([date, price]) => ({ key: positionKey(p), date, price, source: 'historique' })));
   store.addPrices('alice', [...rows, { key: positionKey(positions[0]), date: '2026-04-12', price: 105, source: 'cours' }]);
   await backfillPrices(store, 'alice', { force: true, fetchHistory: async () => [{ date: '2026-03-02', price: 100 }, { date: '2026-04-02', price: 100 }, { date: '2026-04-07', price: 100 }] });
   const dates = (p) => store.prices('alice').filter((x) => x.key === positionKey(p)).map((x) => x.date);
   assert.ok(!dates(positions[0]).includes('2026-04-05'));
+  assert.ok(!dates(positions[0]).includes('2026-03-01')); // juste avant le premier cours quotidien
+  assert.ok(dates(positions[0]).includes('2026-02-15')); // bien avant ce que la source couvre : gardé
   assert.ok(dates(positions[0]).includes('2026-04-12')); // relevé du soir : gardé
   assert.ok(dates(positions[1]).includes('2026-04-05'));
   // Source muette : rien n'est supprimé.
   store.addPrices('alice', [{ key: positionKey(positions[0]), date: '2026-04-05', price: 111, source: 'historique' }]);
   await backfillPrices(store, 'alice', { force: true, fetchHistory: async () => [] });
   assert.ok(dates(positions[0]).includes('2026-04-05'));
+});
+
+test('achat et vente le même jour : date de sortie connue, courbe et tableau d’accord', () => {
+  const day = [mv('2026-06-10', 'achat', 10, 100), mv('2026-06-10', 'vente', 10, 124)];
+  const r = run(day);
+  assert.equal(r.start, '2026-06-10');
+  assert.equal(r.exited, '2026-06-10');
+  assert.equal(r.years, 0);
+  assert.equal(r.curve.length, 1);
+  const [p] = r.curve;
+  near(p.value, 1240);
+  near(p.net, 1000);
+  near(p.pct, 24);
+  near(p.moneyPct, r.moneyPct);
+  near(p.value - p.bench, r.bench.diff);
+  // Entre deux périodes investies : une étape de plus, l'écart à l'indice reste la somme des trois.
+  const before = [mv('2026-01-05', 'achat', 10, 90), mv('2026-02-05', 'vente', 10, 95)];
+  const after = [mv('2026-09-07', 'achat', 5, 100)];
+  const all = run([...before, ...day, ...after]);
+  assert.equal(all.episodes.length, 3);
+  assert.equal(all.gaps.length, 2);
+  near(all.bench.diff, [before, day, after].reduce((s, x) => s + run(x).bench.diff, 0), 1e-6);
+  const last = all.curve.at(-1);
+  near(last.value - last.bench, all.bench.diff, 1e-6);
 });
