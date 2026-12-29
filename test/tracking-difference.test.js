@@ -37,6 +37,38 @@ test('courbe lissée : moyenne glissante centrée, extrémités exactes', () => 
   const jumps = (xs) => Math.max(...xs.slice(4, -4).map((x, i) => Math.abs(xs[i + 5] - x)));
   assert.ok(jumps(t) < 0.2 && jumps(wavy) > 0.7, `${jumps(t)} / ${jumps(wavy)}`);
   assert.deepEqual(smoothCurve([0, null, 1]), [0, null, 1]);
+  // Un saut d'un jour reste une marche : le mois d'avant ne monte pas.
+  const step = Array.from({ length: 60 }, (_, i) => -0.01 * i + (i >= 30 ? 0.34 : 0));
+  const s = smoothCurve(step, step.map((_, i) => (i >= 30 ? 0.34 : 0)));
+  assert.ok(Math.abs(s[29] + 0.29) < 1e-6 && Math.abs(s[30] - 0.04) < 1e-6, `${s[29]} ${s[30]}`);
+  assert.ok(smoothCurve(step)[29] > -0.2, 'sans les sauts : étalée');
+});
+
+test('saut d’une séance de la valeur liquidative : daté s’il reste, pas s’il s’annule ou sur des cours de bourse', () => {
+  const bench = { id: 'msci_world', label: 'MSCI World', ...series('2020-01-01', '2023-12-29', 8) };
+  const wave = (i) => 1 + 0.00002 * Math.sin(i);
+  const nav = (f) => bench.dates.map((date, i) => ({ date, price: bench.levels[i] * wave(i) * f(date), currency: 'EUR' }));
+  const kept = nav((d) => (d >= '2021-04-06' ? 1.0034 : 1));
+  const gone = nav((d) => (d >= '2021-04-06' && d < '2021-04-13' ? 1.01 : 1));
+  const etf = (id, rows) => ({ id, label: id, rows, nav: rows, navIssuer: 'Xtrackers' });
+  const r = trackingReport({ etfs: [etf('A', kept), etf('B', gone), { id: 'C', label: 'C', rows: kept }], benchmark: bench, selected: ['A'] });
+  const own = (id) => r.etfs.find((e) => e.id === id).own;
+  assert.deepEqual(own('A').steps, [{ date: '2021-04-06', size: 0.34 }]);
+  assert.equal(own('B').steps, undefined);
+  assert.equal(own('C').steps, undefined);
+  const { grid, trend } = own('A');
+  const k = grid.findIndex((d) => d >= '2021-04-06');
+  assert.ok(Math.abs(trend[k - 1]) < 0.01 && Math.abs(trend[k] - 0.34) < 0.01, `${trend[k - 1]} ${trend[k]}`);
+});
+
+test('valeur liquidative un jour où l’indice n’a pas de niveau : ignorée', () => {
+  const full = series('2020-01-01', '2022-12-30', 8);
+  const holiday = '2021-05-31'; // fin de mois : le point de la courbe tomberait dessus
+  const keep = full.dates.map((d) => d !== holiday);
+  const bench = { id: 'sp500', label: 'S&P 500', dates: full.dates.filter((_, i) => keep[i]), levels: full.levels.filter((_, i) => keep[i]) };
+  const rows = full.dates.map((date, i) => ({ date, price: full.levels[i] * (date === holiday ? 1.012 : 1), currency: 'EUR' })); // le change a bougé de 1,2 %
+  const { gap } = trackingReport({ etfs: [{ id: 'A', label: 'A', rows, nav: rows }], benchmark: bench }).etfs[0].own;
+  assert.ok(Math.max(...gap.map(Math.abs)) < 0.01, `${Math.max(...gap.map(Math.abs))}`);
 });
 
 test('valueAt : dernière valeur connue au plus tard à la date', () => {
@@ -287,6 +319,11 @@ test('levier en dollars : le change vient des deux niveaux officiels de l’indi
   assert.ok(Math.abs(scaled.levels[500] / eurusd[500] - 1) < 0.001);
   assert.equal(fixingFx({ dates: ['2024-01-01'], levels: [1] }), null);
   assert.equal(usdLeveragedSeries({ dates: idx.dates, levels: idx.levels }, 2, rate, null), null);
+  // Un jour sans niveau en dollars (férié du Luxembourg chez Xtrackers) : pas de point ce jour-là, les autres ne bougent pas.
+  const h = idx.dates.length - 3;
+  const holed = usdLeveragedSeries({ ...idx, usd: idx.usd.map((v, i) => (i === h ? null : v)) }, 2, rate, null);
+  assert.deepEqual(holed.dates, got.dates.filter((_, i) => i !== h));
+  assert.ok(Math.abs(holed.levels.at(-1) / got.levels.at(-1) - 1) < 0.002);
 });
 
 test('indice à levier « Select » de MSCI : levier corrigé avec un jour de décalage, taux de la veille', () => {

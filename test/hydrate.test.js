@@ -292,3 +292,27 @@ test('MSCI refuse le serveur (403) : séries prolongées avec les niveaux offici
   assert.deepEqual(nav.rows.at(-1), { date: dates.at(-1), price: 10, currency: 'USD' });
   assert.equal(parseXtrackersNav({}), null);
 });
+
+test('S&P 500 en euros : séance sans change du fixing omise, au lieu du change de la veille', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-bt-trou-'));
+  const dates = ['2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05', '2026-03-06'];
+  const fx = [0.9, 0.9, 0.91, 0.92, 0.92]; // euros pour un dollar
+  const usd = [100, 101, null, 103, 104]; // Xtrackers n'a rien publié le 4
+  fs.writeFileSync(path.join(dir, 'msci_usa.json'), JSON.stringify({ id: 'msci_usa', label: 'MSCI USA', kind: 'msci', dates, levels: [100, 101, 102, 103, 104].map((v, i) => v * fx[i]), usd }));
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/v8/finance/chart/')) return Response.json({ chart: { result: [{ timestamp: dates.map((d) => Date.parse(`${d}T14:30:00Z`) / 1000), indicators: { adjclose: [{ adjclose: [5000, 5010, 5020, 5030, 5040] }] } }] } });
+    if (u.includes('EXR/')) return new Response(`TIME_PERIOD,OBS_VALUE\n${dates.map((d, i) => `${d},${1 / fx[i]}`).join('\n')}\n`);
+    throw new Error(`adresse inattendue : ${u}`);
+  };
+  try {
+    await updateBacktestData({ dir, only: ['sp500'], log: () => {} });
+    const s = JSON.parse(fs.readFileSync(path.join(dir, 'sp500.json'), 'utf8'));
+    assert.deepEqual(s.dates, dates.filter((d) => d !== '2026-03-04'));
+    assert.ok(Math.abs(s.levels.at(-1) / s.levels[0] - (5040 * 0.92) / (5000 * 0.9)) < 1e-6);
+  } finally {
+    globalThis.fetch = real;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
