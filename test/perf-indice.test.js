@@ -259,3 +259,27 @@ test('historique : anciens cours hebdomadaires datés du dimanche retirés, cryp
   await backfillPrices(store, 'alice', { force: true, fetchHistory: async () => [] });
   assert.ok(dates(positions[0]).includes('2026-04-05'));
 });
+
+test('achat et vente le même jour : date de sortie connue, courbe et tableau d’accord', () => {
+  const day = [mv('2026-06-10', 'achat', 10, 100), mv('2026-06-10', 'vente', 10, 124)];
+  const r = run(day);
+  assert.equal(r.start, '2026-06-10');
+  assert.equal(r.exited, '2026-06-10');
+  assert.equal(r.years, 0);
+  assert.equal(r.curve.length, 1);
+  const [p] = r.curve;
+  near(p.value, 1240);
+  near(p.net, 1000);
+  near(p.pct, 24);
+  near(p.moneyPct, r.moneyPct);
+  near(p.value - p.bench, r.bench.diff);
+  // Entre deux périodes investies : une étape de plus, l'écart à l'indice reste la somme des trois.
+  const before = [mv('2026-01-05', 'achat', 10, 90), mv('2026-02-05', 'vente', 10, 95)];
+  const after = [mv('2026-09-07', 'achat', 5, 100)];
+  const all = run([...before, ...day, ...after]);
+  assert.equal(all.episodes.length, 3);
+  assert.equal(all.gaps.length, 2);
+  near(all.bench.diff, [before, day, after].reduce((s, x) => s + run(x).bench.diff, 0), 1e-6);
+  const last = all.curve.at(-1);
+  near(last.value - last.bench, all.bench.diff, 1e-6);
+});

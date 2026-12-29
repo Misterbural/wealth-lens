@@ -917,7 +917,10 @@ export function performance({ keys, positions, movements, prices = [], period = 
         // Achat et vente le même jour : aucune sous-période, le rendement est celui de l'aller-retour.
         const bought = flows.reduce((s, f) => s + Math.max(0, f), 0);
         const sold = flows.reduce((s, f) => s - Math.min(0, f), 0);
-        if (bought > 0 && sold > 0) growth *= (sold + after) / bought;
+        if (bought > 0 && sold > 0) {
+          growth *= (sold + after) / bought;
+          episodes.push({ from: d, to: d });
+        }
       }
       open = false;
       base = 0;
@@ -1101,22 +1104,33 @@ function valueCurve({ start, end, startValue, endValue, inPeriod, valueAt, steps
   let last = { growth: 1, base: startValue, open: true };
   for (const date of [...dates].sort()) {
     let flow = 0;
+    let sold = 0;
     while (i < inPeriod.length && inPeriod[i].date <= date) {
       const d = inPeriod[i].date;
       flow = 0;
+      sold = 0;
+      let bought = 0;
       for (; i < inPeriod.length && inPeriod[i].date === d; i++) {
         const f = movementFlow(inPeriod[i]);
         flow += f;
-        if (f > 0) invested += f;
-        else withdrawn -= f;
+        if (f > 0) {
+          invested += f;
+          bought += f;
+        } else {
+          withdrawn -= f;
+          sold -= f;
+        }
       }
       net += flow;
+      // Aller-retour dans la journée : l'argent acheté était bien engagé (comme dans performance()).
+      if (!capital) capital = Math.max(0, net) || bought;
       capital = Math.max(capital, net);
       last = steps.get(d);
       if (d !== date) flow = 0;
     }
     const exit = episodes.some((e) => e.to === date);
-    const leaving = exit ? Math.max(0, -flow) : 0; // argent sorti ce jour-là, remis pour montrer la valeur avant la vente
+    const sameDay = episodes.some((e) => e.from === date && e.to === date);
+    const leaving = sameDay ? sold : exit ? Math.max(0, -flow) : 0; // argent sorti ce jour-là, remis pour montrer la valeur avant la vente
     const value = date === end ? endValue : date === start && startValue ? startValue : valueAt(date, true);
     const pct = twrMissing ? null : (last.open && last.base > 0 && !exit ? last.growth * (value / last.base) - 1 : last.growth - 1) * 100;
     const same = !index ? null : date === start && startValue ? startValue : index.valueAt(date);
