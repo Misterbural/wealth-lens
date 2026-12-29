@@ -64,7 +64,7 @@ export function monthlyReport({ data, month, prices = [], alerts = [], budget = 
   const run = (keys, opts) => (keys.length ? performance({ keys, positions, movements: perfMs, prices: index, cache, end, asOf: today, ...opts }) : null);
   const periods = { month: { from }, ytd: { period: 'ytd' }, all: { period: 'all' } };
   const bench = {};
-  for (const [k, opts] of Object.entries(periods)) bench[k] = withMoneyPct(run(equity, { ...opts, benchmark: benchPoints.length ? benchPoints : null }));
+  for (const [k, opts] of Object.entries(periods)) bench[k] = run(equity, { ...opts, benchmark: benchPoints.length ? benchPoints : null });
 
   // Fonds actions du mois : un par fonds, toutes enveloppes confondues, classés sur « % argent ».
   const byFund = new Map();
@@ -75,7 +75,7 @@ export function monthlyReport({ data, month, prices = [], alerts = [], budget = 
   }
   const funds = [];
   for (const keys of byFund.values()) {
-    const p = withMoneyPct(run(keys, { from }));
+    const p = run(keys, { from });
     if (!p || p.moneyPct === null) continue;
     const pos = positions.find((x) => keys.includes(positionKey(x)));
     funds.push({ name: pos?.label || labels.get(keys[0]) || keys[0], gain: p.gain, pct: p.moneyPct });
@@ -147,15 +147,6 @@ export function monthlyReport({ data, month, prices = [], alerts = [], budget = 
   };
 }
 
-/** Ajoute « % argent » à un résultat de performance : plus-value / sommes investies (valeur de départ comprise). */
-function withMoneyPct(p) {
-  if (!p) return null;
-  const base = p.startValue + p.invested;
-  const moneyPct = base > 0 ? (p.gain / base) * 100 : null;
-  const bench = p.bench ? { ...p.bench, moneyPct: base > 0 ? (p.bench.gain / base) * 100 : null } : null;
-  return { ...p, moneyPct, bench };
-}
-
 // ------------------------------------------------------------------ email
 
 const minus = (s) => s.replace(/^-/, '−');
@@ -215,7 +206,7 @@ function monthSection(r) {
   const rows = (title, list) => table(list.map((f) => [esc(f.name), colored(f.pct, signedPct(f.pct)), colored(f.gain, signedEur(f.gain))]), [title, 'Mois', 'Gain'], ['', '20%', '22%']);
   let html = rows(best.length > 1 ? `Les ${best.length} plus performants` : 'Le plus performant', best);
   if (worst.length) html += `<div style="height:14px"></div>${rows(worst.length > 1 ? `Les ${worst.length} moins performants` : 'Le moins performant', worst)}`;
-  return h2('Le mois en bref', 'Fonds actions sur le mois : plus-value rapportée aux sommes investies, toutes enveloppes confondues') + block(html);
+  return h2('Le mois en bref', 'Fonds actions sur le mois : plus-value rapportée à votre mise, toutes enveloppes confondues') + block(html);
 }
 
 function perfSection(r) {
@@ -235,7 +226,7 @@ function perfSection(r) {
     ], ['', 'Mois', 'Année', 'Origine'], ['', '22%', '22%', '22%']);
     if (b.all) html += small(`Origine : ${dateFr(b.all.start)}.`);
   }
-  return h2(`Fonds actions face au ${label}`, 'Mêmes montants aux mêmes dates · plus-value rapportée aux sommes investies, nette de frais') + block(html);
+  return h2(`Fonds actions face au ${label}`, 'Mêmes montants aux mêmes dates · plus-value rapportée à votre mise (le plus d’argent engagé en même temps), nette de frais') + block(html);
 }
 
 function allocationSection(r) {

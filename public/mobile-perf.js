@@ -4,13 +4,14 @@
 // Mêmes calculs que le site (src/patrimoine-ledger.js).
 import {
   ACCOUNT_KINDS, accountList, benchAu, benchDans, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, CRYPTO_BENCHMARK, groupKeys, isBondKey, isCryptoKey, isEquityKey, isScpiKey, ledger, ledgerFor, orderGroups, PERIODS, perfMovements,
-  mergeIndexQuotes, performance, positionKey, priceIndex, saleTaxes, saleTaxSummary,
+  mergeIndexQuotes, performance, positionKey, priceIndex, saleTaxes, saleTaxSummary, timeAxis,
 } from '/patrimoine-ledger.js';
 import { isLongTerm, positionValue, totals } from '/patrimoine-model.js';
 import {
   $, api, base, bindChartTouch, chartDefaults, cls, css, dayText, esc, euro, hooks, nf, openSheet, pct, plural, pref, readoutHtml, seg, setPref,
   signedEuro, signedPct, srow, state, subtabs, timeScales, tr, ui, valueAt, hoverLine, compact, maskText, labelAccountKind,
 } from '/mobile-core.js';
+import { breakAt, curveNotes, perfBreaks } from '/perf-gaps.js';
 
 const local = {
   sub: pref('pe-sub', 'perf'), by: pref('pe-by', 'fund'), period: 'all', bench: pref('pe-bench', 'msci-world'), unit: pref('pe-unit', 'eur'),
@@ -138,18 +139,18 @@ export function render() {
   if (local.sub === 'perf') drawChart();
 }
 
-function row(id, name, keys, { sold = false, extra = '' } = {}) {
+function row(id, name, keys, { sold = false, extra = '', part = false, chartName = name } = {}) {
   const r = compute(keys);
   if (!r) return null;
   const chartable = isChartable(keys);
   const bench = benchOf(keys);
-  local.rows.set(id, { id, name, keys, sold, chartable, r, benchLabel: bench?.label || null });
+  local.rows.set(id, { id, name: chartName, keys, sold: sold || (part && !!r.exited), chartable, r, benchLabel: bench?.label || null });
   const b = bench ? r.bench : null;
   return {
     r,
     html: `<button type="button" class="perf ${extra} ${local.chart?.id === id ? 'charted' : ''}" data-pe-row="${esc(id)}">
-      <span class="pn">${esc(name)}<small>${sold ? `${tr('Invested', 'Investi')} ${euro(r.invested + r.startValue)} · ${tr('withdrawn', 'récupéré')} ${euro(r.withdrawn)}` : `${tr('Value', 'Valeur')} ${euro(r.endValue)}`}</small></span>
-      <span class="pv ${cls(r.gain)}">${signedEuro(r.gain)}<small><span class="${cls(r.twr)}">${perfPct(r.twr)}</span> · ${r.irrShort ? `<span class="muted">${tr('IRR n/a', 'TRI n/s')}</span>` : `${tr('IRR', 'TRI')} <span class="${cls(r.irr)}">${perfPct(r.irr)}</span>/${tr('yr', 'an')}`}</small>${b ? `<small>${tr('vs bench', 'vs indice')} <span class="${cls(b.diff)}">${signedEuro(b.diff)}</span></small>` : ''}</span>
+      <span class="pn">${esc(name)}<small>${sold ? `${tr('Invested', 'Investi')} ${euro(r.invested + r.startValue)} · ${tr('withdrawn', 'récupéré')} ${euro(r.withdrawn)}` : part && r.exited ? `${tr('Sold on', 'Vendu le')} ${dayText(r.exited)}` : `${tr('Value', 'Valeur')} ${euro(r.endValue)}`}</small></span>
+      <span class="pv ${cls(r.gain)}">${signedEuro(r.gain)}<small><span class="${cls(r.gain)}">${perfPct(r.moneyPct)}</span> · ${r.irrShort ? `<span class="muted">${tr('IRR n/a', 'TRI n/s')}</span>` : `${tr('IRR', 'TRI')} <span class="${cls(r.irr)}">${perfPct(r.irr)}</span>/${tr('yr', 'an')}`}</small>${b ? `<small>${tr('vs bench', 'vs indice')} <span class="${cls(b.diff)}">${signedEuro(b.diff)}</span></small>` : ''}</span>
     </button>`,
   };
 }
@@ -168,7 +169,7 @@ export function perfHtml() {
   if (local.by === 'selection' && !local.selection.size && !local.touched) local.selection = new Set(local.funds.filter((f) => f.held && f.kind === 'equity').flatMap((f) => f.keys));
   const groups = local.by === 'selection'
     ? (local.selection.size ? [{ name: tr('Selection', 'Sélection'), keys: [...local.selection] }] : [])
-    : orderGroups(groupKeys({ positions: state.data.positions, movements: ms, by: local.by }), state.data.positions, new Map(movements().filter((m) => m.label).map((m) => [positionKey(m), m.label])));
+    : orderGroups(groupKeys({ positions: state.data.positions, movements: ms, by: local.by === 'fund' ? 'support' : local.by }), state.data.positions, new Map(movements().filter((m) => m.label).map((m) => [positionKey(m), m.label])));
   const soldGroup = (g) => local.by !== 'selection' && currentValue(g.keys) <= 0.005;
   const warnings = new Set();
   const build = (g, sold) => {
@@ -177,6 +178,11 @@ export function perfHtml() {
     if (!main) return out;
     main.assetClass = g.assetClass;
     out.push(main);
+    // Même fonds dans plusieurs enveloppes : une ligne pour tout le suivi, puis le détail.
+    for (const x of g.parts || []) {
+      const sub = row(x.key, tr(`of which ${x.name}`, `dont ${x.name}`), [x.key], { sold, extra: 'sub', part: true, chartName: `${g.name} · ${x.name}` });
+      if (sub) out.push(sub);
+    }
     const eq = local.by === 'envelope' || local.by === 'pocket' ? g.keys.filter(isEquity) : [];
     if (eq.length && eq.length < g.keys.length) {
       const sub = row(`${eq.join('\n')}\nsub`, `${g.name} · ${tr('equity funds only', 'dont fonds actions')}`, eq, { sold, extra: 'sub' });
@@ -241,7 +247,7 @@ export function perfHtml() {
       if (!last || (x.assetClass && last.cls !== x.assetClass)) parts.push({ cls: x.assetClass, items: [x] });
       else last.items.push(x);
     }
-    return parts.map((p) => `<div class="perf-cls">${esc(CLASS_TITLES[p.cls] || p.cls || '')} <span>${p.items.length}</span></div><div class="card flush">${p.items.map((x) => x.html).join('')}</div>`).join('');
+    return parts.map((p) => `<div class="perf-cls">${esc(CLASS_TITLES[p.cls] || p.cls || '')} <span>${p.items.filter((x) => x.assetClass).length}</span></div><div class="card flush">${p.items.map((x) => x.html).join('')}</div>`).join('');
   };
 
   return `<div class="field bare">${tr('Group by', 'Regrouper par')}${seg('data-pe-by', [['fund', tr('Fund', 'Fonds')], ['envelope', tr('Account', 'Compte')], ['pocket', tr('Sleeve', 'Poche')], ['selection', tr('Selection', 'Sélection')]], local.by)}</div>
@@ -255,14 +261,15 @@ export function perfHtml() {
       ${seg('data-pe-unit', [['eur', '€'], ['pct', tr('% funds', '% fonds')], ['money', tr('% money', '% argent')]], local.unit)}
       <div class="chart-box"><canvas id="chart-perf" aria-label="${esc(tr('Holdings value and the same money in the index: slide your finger to read', 'Valeur des lignes et même argent dans l’indice : glissez le doigt pour lire'))}"></canvas></div>
       <div class="readout" id="pe-readout"></div>
+      <div id="pe-notes"></div>
     </div>
     ${held.length ? `<h2>${local.by === 'fund' || local.by === 'selection' ? tr('In portfolio', 'En portefeuille') : tr('Still held', 'Encore détenus')} <span class="muted">${held.filter((x) => !x.html.includes('perf sub')).length}</span></h2>${listHtml(held)}` : local.by === 'selection' ? `<div class="card empty" style="margin-top:12px">${tr('Tick at least one fund.', 'Cochez au moins un fonds.')}</div>` : ''}
     ${totalsRows.length ? `<h2>${tr('Totals', 'Totaux')}</h2><div class="card flush">${totalsRows.map((x) => x.html).join('')}</div>` : ''}
     ${soldGroups.length ? `<h2>${tr('Fully sold', 'Entièrement vendus')} <button type="button" class="link" data-pe-sold>${local.showSold ? tr('Hide', 'Masquer') : `${tr('Show', 'Afficher')} (${soldGroups.length})`}</button></h2>${sold.length ? listHtml(sold) : ''}` : ''}
     ${hints.length ? `<div class="alist">${hints.map((h) => `<div class="aitem"><p>${esc(maskText(h))}</p></div>`).join('')}</div>` : ''}
     <p class="note">${tr(
-      '<b>TWR</b>: return of the assets, without the effect of your contribution timing. <b>IRR</b>: annual return of your money. Vs index: your gain minus the index’s with the same amounts on the same dates. Tap a line for details and its curve.',
-      '<b>TWR</b> : rendement des supports, sans l’effet du calendrier de vos versements. <b>TRI</b> : rendement annuel de votre argent. Écart indice : votre plus-value moins celle de l’indice avec les mêmes montants aux mêmes dates. Touchez une ligne pour le détail et sa courbe.',
+      '<b>%</b>: your gain divided by your stake (the most money committed at the same time). <b>IRR</b>: annual return of your money. Vs index: your gain minus the index’s with the same amounts on the same dates, only while you are invested. Tap a line for details, the return of the asset itself (TWR) and its curve.',
+      '<b>%</b> : votre plus-value rapportée à votre mise (le plus d’argent engagé en même temps). <b>TRI</b> : rendement annuel de votre argent. Écart indice : votre plus-value moins celle de l’indice avec les mêmes montants aux mêmes dates, seulement quand vous êtes investi. Touchez une ligne pour le détail, le rendement du support seul (TWR) et sa courbe.',
     )}</p>`;
 }
 
@@ -277,7 +284,9 @@ export function drawChart() {
   const bench = benchOf(local.chart.keys);
   const benchName = bench && r.bench ? bench.label : null;
   $('#pe-chart-title').textContent = `${local.chart.name}${benchName ? ` ${tr(`vs ${BOND_EN[benchName] || benchName}`, `face ${benchAu(benchName)}`)}` : ''}`;
-  const pts = r.curve.map((p) => ({ ...p, x: Date.parse(`${p.date}T00:00:00Z`) }));
+  // Périodes où rien n'était investi : retirées de l'axe des dates, montrées par une bande étroite.
+  const axis = timeAxis(r.curve, r.gaps);
+  const pts = r.curve.map((p) => ({ ...p, x: axis.xOf(p.date) }));
   const unit = local.unit === 'pct' && pts.every((p) => p.pct !== null) ? 'pct' : local.unit === 'money' ? 'money' : 'eur';
   const asPct = unit !== 'eur';
   const yOf = unit === 'money' ? (p) => p.moneyPct : (p) => p.pct;
@@ -296,31 +305,39 @@ export function drawChart() {
       { label: tr('Net invested', 'Investi net'), data: pts.map((p) => ({ x: p.x, y: p.net })), borderColor: css('--text-3'), borderWidth: 1.5, borderDash: [3, 3], stepped: 'before', dash: true },
     ];
   const fmtY = asPct ? (v) => `${nf(v, 0)}\u00A0%` : (v) => (ui.masked ? '' : compact(v));
-  const min = pts[0].x;
-  const max = pts.at(-1).x;
+  const { min, max } = axis;
+  const scales = timeScales({ min, max, yFormat: fmtY });
+  const monthOf = scales.x.ticks.callback;
+  scales.x.ticks.callback = (v) => monthOf(Date.parse(axis.dateAt(v)));
   chartDefaults();
   const canvas = $('#chart-perf');
   const chart = new Chart(canvas, {
     type: 'line',
     data: { datasets: series.map((s) => ({ pointRadius: 0, tension: 0, ...s })) },
-    plugins: [hoverLine],
+    plugins: [perfBreaks, hoverLine],
     options: {
       maintainAspectRatio: false, parsing: false, animation: false, events: [],
-      plugins: { legend: { display: false }, tooltip: { enabled: false } },
-      scales: timeScales({ min, max, yFormat: fmtY }),
+      plugins: { legend: { display: false }, tooltip: { enabled: false }, perfBreaks: { breaks: axis.breaks, color: css('--text-3'), text: css('--text-2'), background: css('--surface'), tr } },
+      scales,
     },
   });
   state.charts.push(chart);
   const fmtV = asPct ? (v) => signedPct(v) : (v) => euro(v);
   const readout = (hx) => {
     const x = hx ?? max;
+    const off = breakAt(axis, x);
+    if (off) {
+      $('#pe-readout').innerHTML = readoutHtml(`${dayText(off.from)} → ${dayText(off.to)}`, [], ` · ${tr('nothing invested', 'rien d’investi')}`);
+      return;
+    }
     const vals = series.map((s) => ({ s, v: valueAt(s.data, x) })).filter((v) => v.v !== null);
     const mine = vals[0]?.v;
     const theirs = benchName ? vals.find((v) => v.s === series[1])?.v : null;
     const gap = mine !== undefined && theirs !== null && theirs !== undefined ? mine - theirs : null;
-    $('#pe-readout').innerHTML = readoutHtml(dayText(new Date(x).toISOString().slice(0, 10)), vals.map(({ s, v }) => ({ label: s.label, color: s.borderColor, dash: s.dash, value: fmtV(v) })),
+    $('#pe-readout').innerHTML = readoutHtml(dayText(axis.dateAt(x)), vals.map(({ s, v }) => ({ label: s.label, color: s.borderColor, dash: s.dash, value: fmtV(v) })),
       gap === null ? '' : ` · ${tr('gap', 'écart')} <span class="${cls(gap)}">${asPct ? `${gap > 0 ? '+' : gap < 0 ? '−' : ''}${nf(Math.abs(gap), 1)} pts` : signedEuro(gap)}</span>`);
   };
+  $('#pe-notes').innerHTML = curveNotes(r, axis, { tr, day: dayText, fmtPct: signedPct, fmtEuro: euro, hasBench: !!benchName }).map((x) => `<p class="note">${esc(maskText(x))}</p>`).join('');
   readout(null);
   bindChartTouch(canvas, chart, { min, max, onRead: readout });
 }
@@ -332,10 +349,11 @@ function detailSheet() {
   const b = x.benchLabel ? r.bench : null;
   const net = r.invested - r.withdrawn + r.startValue;
   const ns = tr('n/a (< 90 d)', 'n/s (< 90 j)');
-  return `<h3>${esc(x.name)}</h3><div class="sub">${esc(periodName(local.period))} · ${tr('since', 'depuis le')} ${dayText(r.start)}</div>
+  return `<h3>${esc(x.name)}</h3><div class="sub">${esc(periodName(local.period))} · ${r.exited ? `${dayText(r.start)} → ${dayText(r.exited)}` : `${tr('since', 'depuis le')} ${dayText(r.start)}`}</div>
     ${x.sold ? srow(tr('Invested', 'Investi'), euro(r.invested + r.startValue)) + srow(tr('Recovered', 'Récupéré'), euro(r.withdrawn)) : srow(tr('Value', 'Valeur'), euro(r.endValue)) + srow(tr('Net invested', 'Investi net'), euro(net))}
     ${srow(tr('Gain', 'Plus-value'), signedEuro(r.gain), cls(r.gain))}
-    ${srow(tr('TWR (assets)', 'TWR (supports)'), perfPct(r.twr), cls(r.twr))}
+    ${r.moneyPct === null ? '' : srow(tr(`Of your stake (${euro(r.capital)})`, `Sur votre mise (${euro(r.capital)})`), signedPct(r.moneyPct), cls(r.moneyPct))}
+    ${srow(tr('Return of the asset (TWR)', 'Rendement du support (TWR)'), perfPct(r.twr), cls(r.twr))}
     ${srow(tr('TWR per year', 'TWR par an'), perfPct(r.twrYearly), cls(r.twrYearly))}
     ${srow(tr('IRR per year (your money)', 'TRI par an (votre argent)'), r.irrShort ? ns : perfPct(r.irr), r.irrShort ? 'muted' : cls(r.irr))}
     ${b ? `<h2>${esc(tr(`Vs ${BOND_EN[x.benchLabel] || x.benchLabel}`, `Face au ${x.benchLabel}`))}</h2>

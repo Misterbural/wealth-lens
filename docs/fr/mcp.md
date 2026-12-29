@@ -152,7 +152,7 @@ Chaque outil accepte un argument facultatif `personne` (identifiant du profil ; 
 
 **Calculs & simulations** (rien n’est enregistré ; paramètres « et si » acceptés)
 
-- `get_performance` — Performance nette par fonds, enveloppe ou poche : investi, valeur, plus-value, TWR, TRI et écart à l’indice avec les mêmes flux
+- `get_performance` — Performance nette par fonds, enveloppe ou poche : investi, valeur, plus-value, TWR, TRI et écart à l’indice avec les mêmes flux (indice arrêté quand rien n’est investi ; un fonds détenu dans plusieurs enveloppes forme une seule ligne, détaillée par enveloppe)
 - `plan_contribution` — Où placer un versement pour revenir vers la cible (sans vente), avec les supports à acheter
 - `get_projection` — Trajectoire attendue jusqu’à l’objectif, bilan année par année et percentiles Monte-Carlo (levier de la cible compris)
 - `simulate_withdrawal` — Indépendance financière : capital nécessaire pour le revenu net visé (fiscalité par enveloppe), date d’atteinte, décaissement avec réserve de sécurité, verdict

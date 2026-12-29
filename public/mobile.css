@@ -356,6 +356,7 @@ div.todo .txt { text-align: left; }
 .perf-cls { font-size: 12px; font-weight: 600; color: var(--text-2); margin: 12px 4px 6px; }
 .perf-cls span { color: var(--text-3); font-weight: 500; }
 .perf.charted { box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; margin-left: -14px; padding-right: 0; width: calc(100% + 14px); }
+.perf.sub.charted { padding-left: 28px; }
 .perf .pv.pos { color: var(--ok); } .perf .pv.neg { color: var(--neg); }
 .picker { margin-top: 10px; }
 .pk-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; font-size: 14px; }

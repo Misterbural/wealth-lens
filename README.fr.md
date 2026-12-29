@@ -47,7 +47,7 @@ Voyez à travers vos ETF et fonds actifs (y compris les fonds Indépendance AM) 
 </p>
 
 ### 4. Performance (TWR) face à un indice de référence
-Mesurez la performance nette de frais de chaque fonds, compte ou poche : **TWR** (rendement pondéré par le temps), **TRI** (rendement pondéré par les flux), plus-values latentes et réalisées. Chaque ligne est comparée à un indice de référence (MSCI World, S&P 500, Nasdaq-100 ou Stoxx Europe 600 pour les actions, Bitcoin pour la crypto, obligations € pour les fonds obligataires) en rejouant **les mêmes montants aux mêmes dates dans l’indice** : vous voyez en euros ce que vous avez gagné ou perdu par rapport à un simple ETF indiciel.
+Mesurez la performance nette de frais de chaque fonds, compte ou poche : **TWR** (rendement pondéré par le temps), **TRI** (rendement pondéré par les flux), plus-values latentes et réalisées. Chaque ligne est comparée à un indice de référence (MSCI World, S&P 500, Nasdaq-100 ou Stoxx Europe 600 pour les actions, Bitcoin pour la crypto, obligations € pour les fonds obligataires) en rejouant **les mêmes montants aux mêmes dates dans l’indice** : vous voyez en euros ce que vous avez gagné ou perdu par rapport à un simple ETF indiciel. L’indice ne court que **quand vous êtes investi** : il s’arrête quand une ligne est entièrement vendue, reprend à l’achat suivant, et cette période vide est retirée de la courbe. Un fonds passé d’une enveloppe à une autre est suivi sur une seule ligne, avec le détail par enveloppe.
 
 <p align="center">
   <img src="docs/screenshots/desktop-performance.png" alt="Performance TWR face au MSCI World" />

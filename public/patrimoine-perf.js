@@ -2,12 +2,13 @@
 // « Fiscalité » (impôt estimé en cas de vente, enveloppe par enveloppe) de la
 // page /patrimoine. Les calculs sont dans src/patrimoine-ledger.js.
 import {
-  ACCOUNT_KINDS, accountList, benchAu, benchDans, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, CRYPTO_BENCHMARK, isBondKey, isCryptoKey, orderGroups, isScpiKey, isEquityKey, buyPriceAt, priceChanges, costBasis, FEE_KINDS, FEE_PERIODS, frDate, gainStart, groupKeys, ledger, perfMovements, mergeIndexQuotes, priceIndex, ledgerFor, marketPrice, MOVEMENT_TYPES, PERIODS, performance, positionKey, saleTaxes, saleTaxSummary, sessionPerformance, startingMovements,
+  ACCOUNT_KINDS, accountList, benchAu, benchDans, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, CRYPTO_BENCHMARK, isBondKey, isCryptoKey, orderGroups, isScpiKey, isEquityKey, buyPriceAt, priceChanges, costBasis, FEE_KINDS, FEE_PERIODS, frDate, gainStart, groupKeys, ledger, perfMovements, mergeIndexQuotes, priceIndex, ledgerFor, marketPrice, MOVEMENT_TYPES, PERIODS, performance, positionKey, saleTaxes, saleTaxSummary, sessionPerformance, startingMovements, timeAxis,
 } from '/patrimoine-ledger.js';
 import { ASSET_CLASSES, isValueClass, isLongTerm, parisDate, positionValue, totals } from '/patrimoine-model.js';
 import { envelopeLogo, INSTITUTION_LIST, logoHtml } from '/brand-logos.js';
 import { labelAccountKind, labelMovementHelp, labelMovementType, locale, t, tr } from '/i18n-client.js';
 import { askConfirm, confirmDelete } from '/confirm-dialog.js';
+import { curveNotes, perfBreaks } from '/perf-gaps.js';
 
 /**
  * ctx : { state, api, save, esc, euro, pct, signedPct, signedEuro, maskText, onPositionsChanged }.
@@ -163,7 +164,8 @@ export function setupPerf(ctx) {
     return `<td class="num ${cls(b.diff)}" title="${esc(title)}">${signedEuro(b.diff)}</td>${bIrr}`;
   }
 
-  function perfRow(name, keys, extraCls = '', sold = false, chartName = name) {
+  /** part : ligne « dont » d'un fonds suivi dans plusieurs enveloppes ; vendue, elle n'a ni valeur ni investi net. */
+  function perfRow(name, keys, extraCls = '', sold = false, chartName = name, part = false) {
     const bench = benchOf(keys);
     const chartable = isChartable(keys);
     const chartId = keys.join('\n');
@@ -177,13 +179,14 @@ export function setupPerf(ctx) {
         <td class="w-l">${esc(name)}</td>
         ${sold
     ? `<td class="num">${euro(r.invested + r.startValue)}</td><td class="num">${euro(r.withdrawn)}</td>`
-    : `<td class="num">${euro(r.endValue)}</td><td class="num">${euro(net)}</td>`}
-        <td class="num ${cls(r.gain)}">${signedEuro(r.gain)}</td>
+    : part && r.exited ? `<td class="num muted">${tr('sold', 'vendu')}</td><td class="num muted">—</td>`
+      : `<td class="num">${euro(r.endValue)}</td><td class="num">${euro(net)}</td>`}
+        <td class="num ${cls(r.gain)}">${signedEuro(r.gain)}${r.moneyPct === null ? '' : `<small class="gain-pct" title="${esc(tr(`Gain divided by your stake: the most money committed at the same time (${euro(r.capital)})`, `Plus-value rapportée à votre mise : le plus d’argent engagé en même temps (${euro(r.capital)})`))}">${signedPct(r.moneyPct)}</small>`}</td>
         <td class="num ${cls(r.twr)}">${perfPct(r.twr)}</td>
         <td class="num ${cls(r.twrYearly)}">${perfPct(r.twrYearly)}</td>
         ${r.irrShort ? `<td class="num muted" title="${esc(SHORT_HOLD())}">n/s</td>` : `<td class="num ${cls(r.irr)}">${perfPct(r.irr)}</td>`}
         ${benchCells(r, bench)}
-        <td class="muted small">${frDate(r.start)}</td>
+        <td class="muted small">${frDate(r.start)}${r.exited ? `<br>→ ${frDate(r.exited)}` : ''}</td>
       </tr>`,
     };
   }
@@ -315,7 +318,7 @@ export function setupPerf(ctx) {
     // Lignes triées par classe (actions, cryptos, SCPI, obligations, puis le reste), puis par valeur.
     const groups = local.by === 'selection'
       ? (sel ? [{ name: `${tr('Selection', 'Sélection')} (${selectedFunds()} ${scpiOnly ? tr('REITs', 'SCPI') : tr('funds', 'fonds')})`, keys: selKeys }] : [])
-      : orderGroups(groupKeys({ positions: data().positions, movements: ms, by: local.by }), data().positions, labels);
+      : orderGroups(groupKeys({ positions: data().positions, movements: ms, by: local.by === 'fund' ? 'support' : local.by }), data().positions, labels);
     // Deux tableaux : ce qui est encore en portefeuille, puis, en dessous, les lignes entièrement
     // vendues (masquées par défaut ; en sélection, les lignes cochées sont toujours montrées).
     const soldGroup = (g) => local.by !== 'selection' && currentValue(g.keys) <= 0.005;
@@ -324,6 +327,8 @@ export function setupPerf(ctx) {
     // une ligne « dont fonds actions » en dessous, comparable à l'indice.
     const rowOf = (g, isSold) => {
       const row = { ...perfRow(g.name, g.keys, '', isSold), keys: g.keys, assetClass: g.assetClass };
+      // Même fonds dans plusieurs enveloppes : une ligne pour tout le suivi, puis le détail.
+      if (row.r) for (const x of g.parts || []) row.html += perfRow(tr(`of which ${x.name}`, `dont ${x.name}`), [x.key], 'equity-sub', isSold, `${g.name} · ${x.name}`, true).html;
       const eq = local.by === 'envelope' || local.by === 'pocket' ? g.keys.filter(isEquity) : [];
       if (row.r && eq.length && eq.length < g.keys.length) row.html += perfRow(tr('of which equity funds', 'dont fonds actions'), eq, 'equity-sub', isSold, `${g.name} · ${tr('equity funds', 'fonds actions')}`).html;
       return row;
@@ -354,7 +359,7 @@ export function setupPerf(ctx) {
     ))}">${tr('Index IRR', 'TRI indice')}</th>` : '';
     const head = (first, isSold) => `<thead><tr><th>${first}</th>
       ${isSold ? `<th class="num" title="${esc(tr('Buys, fees included (opening value included)', 'Achats, frais compris (valeur de départ comprise)'))}">${tr('Invested', 'Investi')}</th><th class="num" title="${esc(tr('Sales and dividends', 'Ventes et dividendes'))}">${tr('Recovered', 'Récupéré')}</th>` : `<th class="num">${tr('Value', 'Valeur')}</th><th class="num" title="${esc(tr('Buys and deposits − sales, dividends, and withdrawals (opening value included)', 'Achats et versements − ventes, dividendes et retraits (valeur de départ comprise)'))}">${tr('Net invested', 'Investi net')}</th>`}
-      <th class="num">${tr('Gain', 'Plus-value')}</th><th class="num" title="${esc(tr('Cumulative return of the assets over the period', 'Rendement cumulé des supports sur la période'))}">TWR</th><th class="num">${tr('TWR / yr', 'TWR / an')}</th>
+      <th class="num">${tr('Gain', 'Plus-value')}</th><th class="num" title="${esc(tr('Cumulative return of the assets over the period, whatever the amounts and dates of your purchases', 'Rendement cumulé des supports sur la période, quels que soient les montants et les dates de vos achats'))}">TWR</th><th class="num">${tr('TWR / yr', 'TWR / an')}</th>
       <th class="num" title="${esc(tr('Annual internal rate of return of your money', 'Taux de rendement interne annuel de votre argent'))}">${tr('IRR / yr', 'TRI / an')}</th>
       ${benchHead}<th>${tr('Since', 'Depuis')}</th></tr></thead>`;
     const firstCol = { fund: tr('Line', 'Ligne'), envelope: tr('Account', 'Compte'), pocket: tr('Sleeve', 'Poche'), selection: tr('Selection', 'Sélection') }[local.by];
@@ -431,7 +436,9 @@ export function setupPerf(ctx) {
     for (const row of $$('#tab-performance .perf-table tr[data-chart]')) row.classList.toggle('charted', row.dataset.chart === chosen.id);
     const benchName = chosenBench && r.bench ? chosenBench.label : null;
     $('#perf-chart-title').textContent = `${chosen.name}${benchName ? ` ${vsBench(benchName)}` : ''}`;
-    const pts = r.curve.map((p) => ({ ...p, x: Date.parse(`${p.date}T00:00:00Z`) }));
+    // Périodes où rien n'était investi : retirées de l'axe des dates, montrées par une bande étroite.
+    const axis = timeAxis(r.curve, r.gaps);
+    const pts = r.curve.map((p) => ({ ...p, x: axis.xOf(p.date) }));
     // % fonds : rendement cumulé des fonds (TWR, sans l'effet des versements) face à celui de l'indice.
     // % argent : plus-value / sommes investies, pour vos fonds et le même argent dans l'indice.
     const unit = local.curveUnit === 'pct' && pts.every((p) => p.pct !== null) ? 'pct' : local.curveUnit === 'money' ? 'money' : 'eur';
@@ -456,6 +463,11 @@ export function setupPerf(ctx) {
     const gapPts = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString(locale(), { maximumFractionDigits: 1 })} pt${Math.abs(v) >= 2 ? 's' : ''}`;
     const readout = (i) => {
       const p = pts[i ?? pts.length - 1];
+      if (p.gap) {
+        const b = axis.breaks.find((k) => p.x >= k.x0 && p.x <= k.x1);
+        $('#perf-readout').innerHTML = b ? `<b>${esc(dayLabel(b.from))} → ${esc(dayLabel(b.to))}</b> · ${tr('nothing invested', 'rien d’investi')}` : '';
+        return;
+      }
       if (asPct) {
         const y = yOf(p);
         const b = bOf(p);
@@ -473,19 +485,21 @@ export function setupPerf(ctx) {
     local.chartObj = new Chart($('#chart-perf'), {
       type: 'line',
       data: { datasets },
+      plugins: [perfBreaks],
       options: {
         maintainAspectRatio: false,
         parsing: false,
         animation: false,
         interaction: { mode: 'index', intersect: false },
         onHover: (_e, els) => readout(els[0]?.index),
-        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, boxHeight: 2 } }, tooltip: { enabled: false } },
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, boxHeight: 2 } }, tooltip: { enabled: false }, perfBreaks: { breaks: axis.breaks, color: grey, text: css('--text-2'), background: css('--surface'), tr } },
         scales: {
-          x: { type: 'linear', min: pts[0].x, max: pts.at(-1).x, grid: { display: false }, ticks: { maxTicksLimit: 7, maxRotation: 0, callback: (v) => new Date(v).toLocaleDateString(locale(), { month: 'short', year: 'numeric', timeZone: 'UTC' }) } },
+          x: { type: 'linear', min: axis.min, max: axis.max, grid: { display: false }, ticks: { maxTicksLimit: 7, maxRotation: 0, callback: (v) => new Date(axis.dateAt(v)).toLocaleDateString(locale(), { month: 'short', year: 'numeric', timeZone: 'UTC' }) } },
           y: { ticks: { callback: (v) => (asPct ? `${v.toLocaleString(locale(), { maximumFractionDigits: 0 })} %` : maskText(`${(v / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })} k€`)) } },
         },
       },
     });
+    $('#perf-chart-notes').innerHTML = curveNotes(r, axis, { tr, day: dayLabel, fmtPct: signedPct, fmtEuro: euro, hasBench: !!benchName }).map((x) => `<p class="muted small">${esc(maskText(x))}</p>`).join('');
     $('#chart-perf').onmouseleave = () => readout();
     readout();
   }
