@@ -584,6 +584,41 @@ test('appli : un achat saisi part avec ses quantités en une seule écriture (au
   }
 });
 
+test('appli : signe et couleur des montants dans Mouvements (dividende reçu en vert, vente neutre)', async () => {
+  const { context, page, errors } = await openApp();
+  try {
+    // Un mouvement fictif de chaque type, dans la réponse seulement : rien n'est écrit sur le serveur.
+    const line = { envelope: 'CTO', label: 'Support Démo', isin: null, quantity: null, price: null, fees: 0, note: '' };
+    const movements = ['reprise', 'achat', 'vente', 'dividende', 'reinvesti', 'impot', 'versement', 'retrait', 'frais']
+      .map((type, i) => ({ ...line, type, date: `2026-01-0${i + 1}`, amount: 100 + i }));
+    await context.route('**/api/patrimoine/alice', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch();
+      return route.fulfill({ response, json: { ...(await response.json()), movements } });
+    });
+    await page.goto(`${base}/app`);
+    await goTo(page, 'portefeuille/mouvements');
+    await page.waitForSelector('#main .mv-a');
+    await shot(page, 'mouvements-signes');
+    const shown = await page.$$eval('#main .mv-a', (els) => {
+      const probe = (v) => {
+        const i = document.body.appendChild(document.createElement('i'));
+        i.style.color = `var(${v})`;
+        const c = getComputedStyle(i).color;
+        i.remove();
+        return c;
+      };
+      const names = { [probe('--ok')]: 'vert', [probe('--neg')]: 'rouge' };
+      return els.map((e) => `${/^[+−]/.exec(e.textContent.trim())?.[0] || ''}${names[getComputedStyle(e).color] || 'neutre'}`);
+    });
+    // Du plus récent au plus ancien.
+    assert.deepEqual(shown.reverse(), ['neutre', 'neutre', 'neutre', '+vert', 'neutre', '−rouge', 'neutre', '−rouge', '−rouge']);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test('site : Budget (6 sous-onglets, Sankey, Word Picker) et Réglages Profil/MCP (sans Indicateurs)', async () => {
   const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'dark', locale: 'en-US', timezoneId: 'Europe/Paris' });
   await context.route((url) => url.hostname !== '127.0.0.1', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));

@@ -443,8 +443,13 @@ const MV_FIELDS = {
   frais: { quantity: 1, amount: 1, line: true, amountLabel: tr('Fee amount (€)', 'Montant des frais (€)') },
 };
 const OPENS_LINE = ['reprise', 'achat', 'reinvesti'];
-const OUT = new Set(['vente', 'dividende', 'retrait']);
-const FEE = new Set(['frais', 'impot']);
+// Signe vu de l'investisseur : un dividende versé est un gain, une vente change seulement la forme de l'argent.
+const AMOUNT_STYLE = {
+  dividende: { sign: '+', cls: 'pos' },
+  retrait: { sign: '−', cls: 'neg' },
+  frais: { sign: '−', cls: 'fee' },
+  impot: { sign: '−', cls: 'fee' },
+};
 
 function movementsHtml() {
   const ms = movements();
@@ -459,9 +464,7 @@ function movementsHtml() {
     const head = m.date.slice(0, 7) !== month ? `<div class="mv-month">${new Date(`${m.date.slice(0, 7)}-15T12:00:00Z`).toLocaleDateString(locale(), { month: 'long', year: 'numeric' })}</div>` : '';
     month = m.date.slice(0, 7);
     const gross = num(m.amount) ?? (num(m.quantity) !== null && num(m.price) !== null ? m.quantity * m.price : null);
-    const isFee = FEE.has(m.type);
-    const sign = OUT.has(m.type) || isFee ? '−' : '';
-    const amtCls = isFee ? 'fee' : OUT.has(m.type) ? 'neg' : '';
+    const { sign, cls: amtCls } = AMOUNT_STYLE[m.type] || { sign: '', cls: '' };
     return `${head}<button type="button" class="mrow mv" data-pf-mv="${i}">
       <span class="mv-d">${new Date(`${m.date}T00:00:00Z`).getUTCDate()}</span>
       <span class="mt">${esc(m.label || labelMovementType(m.type))}<small>${esc(labelMovementType(m.type))} · ${esc(m.envelope || '')}${num(m.quantity) !== null ? ` · ${qty(m.quantity)} ${tr('units', 'parts')}` : ''}</small></span>
