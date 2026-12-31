@@ -62,6 +62,8 @@ These figures are built from the **transaction ledger** (buys, sells, contributi
 > [!TIP]
 > **Don’t feel like typing a transaction?** Just describe it to your AI assistant ("yesterday I bought 12 shares of Amundi MSCI World at €98.40 in my PEA, €1 fee") or hand it your broker’s trade confirmation or statement: through the MCP server (`add_movement` tool, `portefeuille:write` scope) it creates the transactions itself, with a `dry_run` preview first if you want one.
 
+**Crypto swaps are not sales.** Moving Bitcoin into USDC, USDT or another crypto is not a sale for euros: on a crypto sale, tick **“Swap, not taxable”** (when you enter it, or later in the list). Its gain leaves the realized gains, and the Tax tab carries it forward until you convert to euros, across all your crypto accounts; a real sale then makes its share of the gain taxable (French rules, article 150 VH bis).
+
 **Staking rewards on their own.** On the sheet of a Hyperliquid (HYPE) line, enter your wallet's **public address**: on the 1st of each month, one transaction groups the rewards of the month that just ended (exact quantity, zero cost, so the average cost goes down) and the quantity of the line follows. Rewards you already typed are kept or replaced with the exact history, as you prefer, after a preview. The address goes to the Hyperliquid public API only; never enter a private key or a recovery phrase.
 
 ### 5. Cashflow Budget, Sankey Diagram & Open Banking (PSD2)

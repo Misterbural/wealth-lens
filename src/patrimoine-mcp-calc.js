@@ -443,6 +443,7 @@ export function taxTool(data, prices = []) {
       baseFiscale: r0(t.basis),
       origineDeLaBase: t.basisSource,
       plusValue: r0(t.gain),
+      ...(Math.abs(t.deferred) >= 0.5 && { gainsDEchangeReportes: r0(t.deferred) }),
       impotSiVenduAujourdhui: r0(t.tax),
       netApresImpot: r0(t.net),
       tauxSurLaValeurPct: r2(t.rate),

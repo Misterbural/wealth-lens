@@ -153,6 +153,7 @@ const MIGRATIONS = [
   ['positions', 'precaution', 'INTEGER'],
   ['positions', 'staking', 'TEXT'],
   ['prices', 'buy', 'REAL'],
+  ['movements', 'swap', 'INTEGER'],
   ['todos', 'repeat', 'TEXT'],
   ['todos', 'kind', 'TEXT'],
 ];
@@ -340,6 +341,7 @@ function cleanMovement(m) {
   const out = {
     date: m.date, type, envelope: str(m.envelope, 100), label: str(m.label, 200), isin: str(m.isin, 20),
     quantity: optNum(m.quantity), price: optNum(m.price), amount: optNum(m.amount), fees: optNum(m.fees), note: str(m.note, 500),
+    swap: type === 'vente' && !!m.swap, // échange crypto, pas une vente en euros
   };
   const what = `Transaction on ${m.date}`;
   if (!out.envelope) throw new Error(`${what}: missing account/envelope.`);
@@ -543,7 +545,7 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
       })),
       notes: db.prepare('SELECT * FROM notes WHERE person = ? ORDER BY sort, id').all(id).map((r) => ({ id: r.id, title: r.title, body: r.body })),
       movements: db.prepare('SELECT * FROM movements WHERE person = ? ORDER BY date, id').all(id).map((r) => ({
-        id: r.id, date: r.date, type: r.type, envelope: r.envelope, label: r.label, isin: r.isin, quantity: r.quantity, price: r.price, amount: r.amount, fees: r.fees, note: r.note,
+        id: r.id, date: r.date, type: r.type, envelope: r.envelope, label: r.label, isin: r.isin, quantity: r.quantity, price: r.price, amount: r.amount, fees: r.fees, note: r.note, ...(r.swap && { swap: true }),
       })),
       accounts: db.prepare('SELECT * FROM accounts WHERE person = ? ORDER BY name').all(id).map((r) => ({
         name: r.name, kind: r.kind, opened: r.opened, contributions: r.contributions,
@@ -648,8 +650,8 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
     movements(id, items) {
       const rows = list(items, 'Transactions', 20000).map(cleanMovement);
       db.prepare('DELETE FROM movements WHERE person = ?').run(id);
-      const ins = db.prepare('INSERT INTO movements (person, date, type, envelope, label, isin, quantity, price, amount, fees, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-      for (const m of rows) ins.run(id, m.date, m.type, m.envelope, m.label, m.isin, m.quantity, m.price, m.amount, m.fees, m.note);
+      const ins = db.prepare('INSERT INTO movements (person, date, type, envelope, label, isin, quantity, price, amount, fees, note, swap) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      for (const m of rows) ins.run(id, m.date, m.type, m.envelope, m.label, m.isin, m.quantity, m.price, m.amount, m.fees, m.note, m.swap ? 1 : null);
     },
     accounts(id, items) {
       const rows = list(items, 'Accounts').map(cleanAccount);

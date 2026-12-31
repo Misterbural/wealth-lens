@@ -3,12 +3,12 @@
 // PRU des positions de départ, suppression). Quantités et PRU découlent du journal.
 import { ASSET_CLASSES, canBePrecaution, EURO_FUND_RE, isValueClass, isClosedLine, isLongTerm, isPrecaution, looksLikeCurrentAccount, linkToGoal, normalizeScope, positionValue, SCOPES, sortPocketsByClass, totals } from '/patrimoine-model.js';
 import { groupLogo, lineLogo, logoHtml } from '/brand-logos.js';
-import { buyPriceAt, contributionCeilings, costBasis, gainStart, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, peaFullMonth, performance, perfMovements, positionKey, sessionPerformance, sessionStart, startingMovements } from '/patrimoine-ledger.js';
+import { buyPriceAt, canSwap, contributionCeilings, costBasis, gainStart, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, peaFullMonth, performance, perfMovements, positionKey, sessionPerformance, sessionStart, startingMovements } from '/patrimoine-ledger.js';
 import { drawChart as drawPerfChart, invalidatePrices, loadedPrices, loadPrices, perfHtml, taxHtml } from '/mobile-perf.js';
 import { setupStaking } from '/staking-ui.js';
 import {
   $, api, base, chev, cls, confirmTap, DAY, dayText, edits, esc, euro, hooks, labelClass, labelScope, num, openSheet, pct, pending, PERSON, plural, pref, qty, refreshSheet, save, seg, setPref,
-  signedEuro, signedPct, srow, state, subtabs, toast, today, tr, labelMovementHelp, labelMovementType, locale, maskText, monthName, unitPrice,
+  signedEuro, signedPct, srow, state, subtabs, toast, today, tr, labelMovement, labelMovementHelp, labelMovementType, locale, swapHelp, maskText, monthName, unitPrice,
 } from '/mobile-core.js';
 
 const GROUPS = {
@@ -485,7 +485,7 @@ function movementsHtml() {
     const { sign, cls: amtCls } = AMOUNT_STYLE[m.type] || { sign: '', cls: '' };
     return `${head}<button type="button" class="mrow mv" data-pf-mv="${i}">
       <span class="mv-d">${new Date(`${m.date}T00:00:00Z`).getUTCDate()}</span>
-      <span class="mt">${esc(m.label || labelMovementType(m.type))}<small>${esc(labelMovementType(m.type))} · ${esc(m.envelope || '')}${num(m.quantity) !== null ? ` · ${qty(m.quantity)} ${tr('units', 'parts')}` : ''}</small></span>
+      <span class="mt">${esc(m.label || labelMovementType(m.type))}<small>${esc(labelMovement(m))} · ${esc(m.envelope || '')}${num(m.quantity) !== null ? ` · ${qty(m.quantity)} ${tr('units', 'parts')}` : ''}</small></span>
       <span class="mv-a ${amtCls}">${gross !== null ? `${sign}${euro(gross, gross < 1000 ? 2 : 0)}` : ''}</span></button>`;
   }).join('');
   return `<div class="btn-row mv-actions" style="margin-top:12px">
@@ -499,11 +499,14 @@ function movementsHtml() {
     <p class="note">${tr(`${plural(ms.length, 'movement')}. Buys, sales, dividends, deposits, and withdrawals: average cost, position quantities, and performance derive from them.`, `${plural(ms.length, 'mouvement')}. Achats, ventes, dividendes, versements et retraits : le PRU, la quantité des positions et la performance en découlent.`)}</p>`;
 }
 
+/** Vente d'une crypto : peut être un échange (stablecoin, autre crypto), non imposable. */
+const swappable = (m) => canSwap(m, { positions: state.data.positions, accounts: state.data.accounts || [] });
+
 function movementSheet() {
   const m = movements()[local.mv];
   if (!m) return `<p class="empty">${tr('Movement not found.', 'Mouvement introuvable.')}</p>`;
   const gross = num(m.amount) ?? (num(m.quantity) !== null && num(m.price) !== null ? m.quantity * m.price : null);
-  return `<h3>${esc(labelMovementType(m.type))}</h3><div class="sub">${esc([m.label, m.envelope].filter(Boolean).join(' · '))}</div>
+  return `<h3>${esc(labelMovement(m))}</h3><div class="sub">${esc([m.label, m.envelope].filter(Boolean).join(' · '))}</div>
     ${srow('Date', dayText(m.date))}
     ${m.isin ? srow('ISIN', esc(m.isin)) : ''}
     ${num(m.quantity) !== null ? srow(tr('Quantity', 'Quantité'), qty(m.quantity)) : ''}
@@ -513,12 +516,13 @@ function movementSheet() {
     ${gross !== null ? srow(m.type === 'reprise' ? tr('Value on that day', 'Valeur ce jour-là') : tr('Amount', 'Montant'), euro(gross, 2)) : ''}
     ${m.fees ? srow(tr('Fees', 'Frais'), euro(m.fees, 2)) : ''}
     ${m.note ? `<p class="note">${esc(maskText(m.note))}</p>` : ''}
+    ${swappable(m) ? `<div class="field">${tr('Type of sale', 'Nature de la vente')}${seg('data-pf-swap', [['0', tr('Sold for euros', 'Vendue en euros')], ['1', tr('Crypto swap', 'Échange crypto')]], m.swap ? '1' : '0')}</div><p class="note">${esc(swapHelp())}</p>` : ''}
     ${m.type === 'reprise' ? `<p class="note">${tr('Opening position: the average cost drives the unrealized gain and the tax (brokerage, crypto, REIT/SCPI). Performance starts from the value on the opening day.', 'Position de départ : le PRU sert à la plus-value latente et à l’impôt (compte-titres, crypto, SCPI). La performance part de la valeur du jour de départ.')}</p>` : ''}
     <button type="button" class="btn block ghost" data-pf-mvdel>${tr('Delete this movement', 'Supprimer ce mouvement')}</button>`;
 }
 
 function newForm(prefill = {}) {
-  local.form = { date: today(), type: 'achat', line: '', envelope: '', label: '', isin: '', quantity: '', price: '', amount: '', fees: '', note: '', assetClass: 'Actions', error: '', ...prefill };
+  local.form = { date: today(), type: 'achat', line: '', envelope: '', label: '', isin: '', quantity: '', price: '', amount: '', fees: '', note: '', swap: '0', assetClass: 'Actions', error: '', ...prefill };
 }
 
 function fillFromLine(f) {
@@ -553,6 +557,7 @@ function formSheet() {
     ${def.price ? fld('price', def.priceLabel || tr('Unit price (€)', 'Prix unitaire (€)')) : ''}
     ${def.amount ? fld('amount', def.amountLabel || tr('Amount (€)', 'Montant (€)')) : ''}
     ${def.fees ? fld('fees', tr('Fees (€)', 'Frais (€)')) : ''}
+    ${swappable(f) ? `<label class="field">${tr('Type of sale', 'Nature de la vente')}<select id="mvf-swap" name="mvf-swap" data-mvf="swap"><option value="0">${tr('Sold for euros', 'Vendue en euros')}</option><option value="1" ${f.swap === '1' ? 'selected' : ''}>${tr('Swap to stablecoin or other crypto (not taxable)', 'Échange en stablecoin ou autre crypto (non imposable)')}</option></select></label>` : ''}
     ${fld('note', tr('Note (optional)', 'Note (facultatif)'), 'text')}
     ${f.error ? `<p class="errmsg">${esc(f.error)}</p>` : ''}
     <button type="button" class="btn block primary" data-pf-mvadd>${tr('Add the movement', 'Ajouter le mouvement')}</button>`;
@@ -566,6 +571,7 @@ function addMovement() {
     quantity: def.quantity ? num(f.quantity) : null, price: def.price ? num(f.price) : null, amount: def.amount ? num(f.amount) : null,
     fees: def.fees ? num(f.fees) : null, note: f.note.trim() || null,
   };
+  if (f.swap === '1' && swappable(m)) m.swap = true;
   const err = (msg) => {
     f.error = msg;
     refreshSheet();
@@ -582,7 +588,7 @@ function addMovement() {
   save('movements', 0);
   const created = !known && OPENS_LINE.includes(f.type) && m.quantity > 0;
   alignQuantities(new Set([positionKey(m)]), created ? { ...m, assetClass: f.assetClass || 'Actions' } : null);
-  toast(tr(`${labelMovementType(f.type)} added${created ? ': new holding created' : ''}`, `${MOVEMENT_TYPES[f.type].label} ajouté${created ? ' : nouvelle ligne créée' : ''}`));
+  toast(tr(`${labelMovement(m)} added${created ? ': new holding created' : ''}`, `${m.swap ? labelMovement(m) : MOVEMENT_TYPES[f.type].label} ajouté${created ? ' : nouvelle ligne créée' : ''}`));
   history.back();
 }
 
@@ -690,6 +696,13 @@ document.addEventListener('click', (e) => {
   if (el.dataset.pfMv !== undefined) {
     local.mv = Number(el.dataset.pfMv);
     return openSheet(movementSheet);
+  }
+  if (el.dataset.pfSwap) {
+    const m = movements()[local.mv];
+    if (el.dataset.pfSwap === '1') m.swap = true;
+    else delete m.swap;
+    save('movements', 0);
+    return refreshSheet();
   }
   if (el.hasAttribute('data-pf-mvkey')) {
     local.mvKey = null;

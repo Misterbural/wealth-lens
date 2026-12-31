@@ -387,7 +387,7 @@ export function taxHtml() {
   const noTaxRows = active.filter(isNoTax);
   const noTaxTotal = noTaxRows.reduce((acc, r) => acc + (r.value || 0), 0);
   const renderTaxCard = (r) => {
-    const basisNote = { versements: tr('net deposits', 'versements nets'), pru: tr('avg. cost', 'PRU'), capital: 'capital' }[r.basisSource] || '';
+    const basisNote = { versements: tr('net deposits', 'versements nets'), pru: Math.abs(r.deferred) >= 0.5 ? tr('avg. cost, swaps carried forward', 'PRU, échanges reportés') : tr('avg. cost', 'PRU'), capital: 'capital' }[r.basisSource] || '';
     let adv = '—';
     if (r.unlockDate) adv = r.unlocked === false || r.kind === 'SCPI' ? `<span class="warn-t">${esc(tr('starting', 'à partir du'))} ${dayText(r.unlockDate)}</span>` : `${esc(tr('acquired since', 'acquis depuis le'))} ${dayText(r.unlockDate)}`;
     else if (r.missing.includes('date d’ouverture')) adv = `<span class="muted">${esc(tr('opening date? (Settings → Accounts)', 'date d’ouverture ? (Réglages → Enveloppes)'))}</span>`;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  accountList, addYears, ALL_BENCHMARKS, BOND_BENCHMARKS, bondSleeveOfKey, buyPriceAt, groupClass, isBondKey, orderGroups, isCryptoKey, isEquityKey, isScpiKey, priceChanges, stepSeries, startingMovements, groupKeys, guessKind, immoAllowance, ledger, managementFees, performance, perfMovements, positionKey, priceIndex, priceSeries, saleTax, saleTaxSummary, sessionPerformance, sessionStart, xirr,
+  accountList, addYears, ALL_BENCHMARKS, BOND_BENCHMARKS, bondSleeveOfKey, buyPriceAt, canSwap, deferredGains, groupClass, isBondKey, orderGroups, isCryptoKey, isEquityKey, isScpiKey, priceChanges, stepSeries, startingMovements, groupKeys, guessKind, immoAllowance, ledger, managementFees, performance, perfMovements, positionKey, priceIndex, priceSeries, saleTax, saleTaxes, saleTaxSummary, sessionPerformance, sessionStart, xirr,
 } from '../src/patrimoine-ledger.js';
 import { openStore } from '../src/patrimoine-store.js';
 import { backfillPrices, refreshPrices, runSchedule } from '../src/patrimoine-sync.js';
@@ -11,6 +11,85 @@ import { parseCoingeckoChart, parseHyperliquidCandles, parseJustEtfChart, toEur 
 
 const near = (a, b, tol = 0.01) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b} (±${tol})`);
 const mv = (date, type, extra) => ({ date, type, envelope: 'CTO', label: 'Fonds A', isin: 'FR0000000001', ...extra });
+
+test('échange crypto : gain non réalisé, reporté dans la plus-value imposable jusqu’à une vraie vente', () => {
+  const c = (date, type, label, quantity, amount, extra) => ({ date, type, envelope: 'Ledger', label, isin: null, quantity, amount, ...extra });
+  const buys = [c('2024-01-02', 'achat', 'Bitcoin', 1, 1000), c('2024-06-02', 'vente', 'Bitcoin', 0.5, 800, { swap: true }), c('2024-06-02', 'achat', 'Hyperliquid', 40, 800)];
+  const positions = [
+    { envelope: 'Ledger', label: 'Bitcoin', assetClass: 'Crypto', quantity: 0.5, price: 2000 },
+    { envelope: 'Ledger', label: 'Hyperliquid', assetClass: 'Crypto', quantity: 40, price: 30 },
+  ];
+  const tax = (movements, ps = positions) => saleTax({ account: { name: 'Ledger', kind: 'Crypto' }, positions: ps, movements });
+
+  const btc = ledger(buys).get('ledger|bitcoin');
+  near(btc.realized, 0);
+  near(btc.deferred, 300);
+  // Base = les 1 000 € vraiment dépensés, pas les 1 300 € de coûts affichés ligne par ligne.
+  const r = tax(buys);
+  near(r.basis, 1000);
+  near(r.gain, 1200);
+  near(r.deferred, 300);
+  assert.ok(r.notes.some((n) => n.includes('300')));
+
+  // La même vente en euros : gain réalisé, rien de reporté.
+  const sold = buys.map(({ swap: _s, ...m }) => m);
+  near(ledger(sold).get('ledger|bitcoin').realized, 300);
+  near(tax(sold).basis, 1300);
+  assert.equal(tax(sold).deferred, 0);
+
+  // Vraie vente ensuite de 20 HYPE (coût 400 sur 1 300) : la même part du report sort de la base.
+  const later = [...buys, c('2025-01-02', 'vente', 'Hyperliquid', 20, 600)];
+  near(deferredGains(later).get('ledger'), 300 * (900 / 1300));
+  const hype = ledger(later).get('ledger|hyperliquid');
+  near(hype.realized, 200);
+  near(hype.realized + hype.recaptured, 292.31); // gain imposable : 200 + 300 × 400 / 1 300
+  near(tax(later, [positions[0], { ...positions[1], quantity: 20 }]).basis, 1000 * (900 / 1300));
+  // Tout vendu : plus rien à reporter.
+  const end = [...later, c('2025-02-02', 'vente', 'Hyperliquid', 20, 600), c('2025-02-02', 'vente', 'Bitcoin', 0.5, 900)];
+  assert.equal(deferredGains(end).size, 0);
+  // Gain imposable total = euros reçus (2 100) − euros dépensés (1 000).
+  near([...ledger(end).values()].reduce((s, l) => s + l.realized + l.recaptured, 0), 1100);
+
+  // Échange à perte : la perte est reportée elle aussi.
+  near(tax([buys[0], c('2024-06-02', 'vente', 'Bitcoin', 0.5, 200, { swap: true }), c('2024-06-02', 'achat', 'Hyperliquid', 40, 200)]).basis, 1000);
+
+  // Réservé aux ventes de cryptos, y compris une ligne absente de Positions.
+  assert.equal(canSwap(buys[1], { positions }), true);
+  assert.equal(canSwap(buys[1]), true);
+  assert.equal(canSwap(buys[0], { positions }), false);
+  assert.equal(canSwap(mv('2024-01-01', 'vente', { quantity: 1 })), false);
+});
+
+test('échange crypto : report suivi quand la crypto reçue est dans une autre enveloppe', () => {
+  const c = (envelope, date, type, label, quantity, amount, extra) => ({ date, type, envelope, label, isin: null, quantity, amount, ...extra });
+  const movements = [
+    c('Clé', '2024-01-02', 'achat', 'Bitcoin', 1, 1000),
+    c('Clé', '2024-06-02', 'vente', 'Bitcoin', 0.5, 800, { swap: true }),
+    c('Plateforme', '2024-06-02', 'achat', 'Hyperliquid', 40, 800),
+    c('Titres', '2024-01-02', 'achat', 'ETF', 10, 1000),
+    c('Titres', '2024-07-02', 'vente', 'ETF', 5, 700),
+  ];
+  const pos = (envelope, label, assetClass, quantity, price) => ({ envelope, label, assetClass, quantity, price });
+  const positions = [pos('Clé', 'Bitcoin', 'Crypto', 0.5, 2000), pos('Plateforme', 'Hyperliquid', 'Crypto', 40, 30), pos('Titres', 'ETF', 'Actions', 5, 140)];
+  const taxes = (ms, ps = positions) => Object.fromEntries(saleTaxes({ accounts: accountList({ positions: ps, movements: ms }), positions: ps, movements: ms }).map((r) => [r.name, r]));
+
+  const r = taxes(movements);
+  near(r['Clé'].basis + r.Plateforme.basis, 1000);
+  near(r.Plateforme.deferred, 300 * (800 / 1300));
+  assert.ok(r.Plateforme.notes.some((n) => n.includes('toutes vos enveloppes crypto')));
+  near(r.Titres.basis, 500); // la vente de l'ETF ne touche pas au report
+  assert.equal(r.Titres.deferred, 0);
+
+  // Bitcoin échangé en entier : tout le report suit la crypto reçue, dans l'autre enveloppe.
+  const all = [movements[0], { ...movements[1], quantity: 1, amount: 1600 }, { ...movements[2], quantity: 80, amount: 1600 }];
+  const ps = [{ ...positions[0], quantity: 0 }, { ...positions[1], quantity: 80 }];
+  near(taxes(all, ps).Plateforme.basis, 1000);
+  const sold = ledger([...all, c('Plateforme', '2025-01-02', 'vente', 'Hyperliquid', 80, 2000)], { positions: ps }).get('plateforme|hyperliquid');
+  near(sold.realized + sold.recaptured, 1000);
+
+  // Crypto logée dans un compte-titres : même suivi.
+  near(taxes(movements.map((m) => (m.envelope === 'Plateforme' ? { ...m, envelope: 'Titres' } : m)), [positions[0], { ...positions[1], envelope: 'Titres' }, positions[2]]).Titres.deferred, 300 * (800 / 1300));
+});
 
 test('PRU : prix moyen pondéré frais compris, vente sans effet sur le PRU', () => {
   const book = ledger([

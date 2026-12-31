@@ -21,7 +21,8 @@
 
 import { ALLOC_KINDS, allocation, buildCurve, currentMonth, equityExposure, isLongTerm, isPrecaution, kindBase, normalizeScope, pendingCash, planEntryDate, positionValue, realSeries, repartitionLabel, ruleAlerts, SCOPES, status, totals } from './patrimoine-model.js';
 import { goalsOverview } from './patrimoine-goals.js';
-import { ledger, MOVEMENT_TYPES, positionKey } from './patrimoine-ledger.js';
+import { SWAP_LABEL } from './i18n.js';
+import { isSwap, ledger, MOVEMENT_TYPES, positionKey } from './patrimoine-ledger.js';
 import { computeIndicators } from './patrimoine-indicators.js';
 import { recurringSummary, resolveCategoryFilter } from './budget-model.js';
 import { ruleMatches } from './budget-engine.js';
@@ -77,7 +78,7 @@ export function toolDefinitions(people) {
     {
       name: 'get_positions',
       title: 'Positions',
-      description: 'Lignes détenues : enveloppe, support, ISIN, classe, poche, quantité, cours, valeur, poids, et d’après le journal des mouvements PRU, montant investi et plus-value latente. Filtres facultatifs.',
+      description: 'Lignes détenues : enveloppe, support, ISIN, classe, poche, quantité, cours, valeur, poids, et d’après le journal des mouvements PRU, montant investi et plus-value latente. plusValueRealisee comprend les gains d’échange crypto devenus imposables lors d’une vente en euros. Filtres facultatifs.',
       inputSchema: obj({
         enveloppe: { type: 'string', description: 'Ne garder qu’une enveloppe (ex. PEA, CTO, Assurance-vie…), recherche partielle sans casse.' },
         classe: { type: 'string', description: 'Ne garder qu’une classe d’actifs (Actions, Obligations, SCPI, Crypto, Fonds euros, Liquidités…).' },
@@ -103,7 +104,7 @@ export function toolDefinitions(people) {
     {
       name: 'get_movements',
       title: 'Journal des mouvements',
-      description: `Journal des opérations (achats, ventes, versements, dividendes, frais…), du plus récent au plus ancien. Types : ${Object.entries(MOVEMENT_TYPES).map(([k, v]) => `${k} (${v.label})`).join(', ')}.`,
+      description: `Journal des opérations (achats, ventes, versements, dividendes, frais…), du plus récent au plus ancien. Types : ${Object.entries(MOVEMENT_TYPES).map(([k, v]) => `${k} (${v.label})`).join(', ')}. echangeCrypto = vente crypto sans retour en euros (stablecoin, autre crypto), non imposable.`,
       inputSchema: obj({
         depuis: { type: 'string', description: 'Date de début AAAA-MM-JJ (facultatif).' },
         jusqua: { type: 'string', description: 'Date de fin AAAA-MM-JJ (facultatif).' },
@@ -297,7 +298,7 @@ function synthese(data) {
 }
 
 function positionsTool(data, args) {
-  const book = ledger(data.movements);
+  const book = ledger(data.movements, { positions: data.positions, accounts: data.accounts });
   const all = data.positions.filter((p) => Number.isFinite(positionValue(p)));
   const total = all.reduce((s, p) => s + positionValue(p), 0);
   const env = text(args.enveloppe);
@@ -332,7 +333,9 @@ function positionsTool(data, args) {
           investi: r0(cost),
           plusValueLatente: r0(value - cost),
           plusValueLatentePct: cost > 0 ? r2(((value - cost) / cost) * 100) : null,
-          plusValueRealisee: r0(l.realized),
+          plusValueRealisee: r0(l.realized + l.recaptured),
+          ...(Math.abs(l.recaptured) >= 0.5 && { dontGainsDEchangeDevenusImposables: r0(l.recaptured) }),
+          ...(Math.abs(l.deferred) >= 0.5 && { plusValueEchangesNonImposee: r0(l.deferred) }),
           dividendes: r0(l.dividends),
           premierMouvement: l.first,
         }),
@@ -438,7 +441,8 @@ function mouvements(data, args) {
     mouvements: list.slice(0, limit).map((m) => ({
       date: m.date,
       type: m.type,
-      libelleType: MOVEMENT_TYPES[m.type]?.label || m.type,
+      libelleType: isSwap(m) ? SWAP_LABEL.fr : MOVEMENT_TYPES[m.type]?.label || m.type,
+      ...(isSwap(m) && { echangeCrypto: true }),
       enveloppe: m.envelope || null,
       support: m.label || null,
       isin: m.isin || null,

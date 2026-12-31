@@ -113,6 +113,13 @@ export const MOVEMENT_TYPE_LABELS = {
   impot: { en: 'Tax', fr: 'Impôt' },
 };
 
+/** Vente crypto sans retour en euros (stablecoin, autre crypto), voir isSwap() du journal. */
+export const SWAP_LABEL = { en: 'Crypto swap', fr: 'Échange crypto' };
+export const SWAP_HELP = {
+  en: 'Moved into a stablecoin (USDC, USDT…) or another crypto, with no cash back in euros. Its gain is not taxed now: it is carried forward until you convert to euros.',
+  fr: 'Passage en stablecoin (USDC, USDT…) ou dans une autre crypto, sans retour en euros. Son gain n’est pas imposé maintenant : il est reporté jusqu’à la conversion en euros.',
+};
+
 const MOVEMENT_TYPE_ALIASES = {
   opening: 'reprise',
   reprise: 'reprise',

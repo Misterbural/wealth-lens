@@ -163,7 +163,7 @@ Chaque outil accepte un argument facultatif `personne` (identifiant du profil ; 
 
 - **Budget (`budget:write`) :** `categorize_transactions`, `update_transactions`, `create_budget_rule`, `manage_budget_rule`, `manage_budget_category`, `create_manual_transaction`, `manage_budget_envelope`, `manage_subscription`
 - **Suivi (`suivi:write`) :** `manage_task`, `manage_note`
-- **Portefeuille (`portefeuille:write`) :** `add_movement`, `update_position`, `update_profile`, `record_monthly_statement`, `plan_target_change` (programmer un changement de cible à une date ou à un âge ; appliqué tout seul le jour venu)
+- **Portefeuille (`portefeuille:write`) :** `add_movement`, `mark_crypto_swaps` (marquer des ventes crypto comme échanges en stablecoin ou autre crypto, non imposables), `update_position`, `update_profile`, `record_monthly_statement`, `plan_target_change` (programmer un changement de cible à une date ou à un âge ; appliqué tout seul le jour venu)
 - **Synchro (`sync:trigger`) :** `sync_banks`, `refresh_quotes`
 
 La plupart des outils d’écriture acceptent `dry_run=true` pour prévisualiser. Chaque écriture est journalisée dans l’audit visible dans **Réglages → Accès IA (MCP)**.

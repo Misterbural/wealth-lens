@@ -42,6 +42,7 @@ export const LEGACY_TOOL_NAMES = Object.freeze({
   gerer_tache: 'manage_task',
   gerer_note: 'manage_note',
   ajouter_mouvement: 'add_movement',
+  marquer_echanges_crypto: 'mark_crypto_swaps',
   mettre_a_jour_position: 'update_position',
   mettre_a_jour_profil: 'update_profile',
   enregistrer_releve_mensuel: 'record_monthly_statement',
