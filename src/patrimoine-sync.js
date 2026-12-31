@@ -9,6 +9,8 @@
 //   compare les mêmes jours pendant la séance ;
 // - cours des cryptos seules, 7 j/7, toutes les 10 minutes par défaut
 //   (WEALTH_LENS_CRYPTO_REFRESH_MINUTES) ;
+// - récompenses de staking des lignes qui ont une adresse publique, toutes les 3 heures
+//   (staking-sync.js) ;
 // - juste après la mise à jour de clôture : point daté de la valeur du
 //   patrimoine chaque jour de bourse (du lundi au vendredi par défaut) et le
 //   dernier jour du mois, avec le relevé mensuel ce jour-là. Quand un fonds publie son cours avec
@@ -24,6 +26,7 @@ import { recordIndexEvent } from './index-source-status.js';
 import { ALL_BENCHMARKS, benchmarkKey, BENCHMARKS, BOND_BENCHMARKS, CRYPTO_BENCHMARK, ledger, positionKey } from './patrimoine-ledger.js';
 import { r2ConfigFromEnv, uploadBackup } from './r2-backup.js';
 import { fetchHistory as defaultFetchHistory, fetchQuotes as defaultFetchQuotes, historySymbolForIsin } from './quotes.js';
+import { syncStaking } from './staking-sync.js';
 import { rebalanceSlotKey, resolveRebalanceCadence } from './rebalances.js';
 
 const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
@@ -679,6 +682,8 @@ export function startScheduler(
       const store = await getStore();
       const now = parisNow();
       const done = getBank ? await (await getBank()).tick() : [];
+      // Récompenses de staking avant le point du jour : la quantité est à jour.
+      done.push(...await syncStaking(store, { log }));
       done.push(...await runSchedule(store, { days, log, fetchHistory: defaultFetchHistory, alerts: getAlerts ? await getAlerts() : null, notify, today: getToday ? await getToday() : null }));
       if (getReports) done.push(...(await (await getReports()).tick()));
       done.push(...await runPeriodicJobs(store, { getRebalances, getIndicesData, afterIndicesRefresh, refreshBacktest, refreshActiveFunds, getUpdates, getPush, notify, warmIndexPages, log }));

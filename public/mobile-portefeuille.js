@@ -5,8 +5,9 @@ import { ASSET_CLASSES, canBePrecaution, EURO_FUND_RE, isValueClass, isClosedLin
 import { groupLogo, lineLogo, logoHtml } from '/brand-logos.js';
 import { buyPriceAt, contributionCeilings, costBasis, gainStart, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, peaFullMonth, performance, perfMovements, positionKey, sessionPerformance, sessionStart, startingMovements } from '/patrimoine-ledger.js';
 import { drawChart as drawPerfChart, invalidatePrices, loadedPrices, loadPrices, perfHtml, taxHtml } from '/mobile-perf.js';
+import { setupStaking } from '/staking-ui.js';
 import {
-  $, api, base, chev, cls, confirmTap, DAY, dayText, esc, euro, hooks, labelClass, labelScope, num, openSheet, pct, plural, pref, qty, refreshSheet, save, seg, setPref,
+  $, api, base, chev, cls, confirmTap, DAY, dayText, edits, esc, euro, hooks, labelClass, labelScope, num, openSheet, pct, pending, PERSON, plural, pref, qty, refreshSheet, save, seg, setPref,
   signedEuro, signedPct, srow, state, subtabs, toast, today, tr, labelMovementHelp, labelMovementType, locale, maskText, monthName, unitPrice,
 } from '/mobile-core.js';
 
@@ -262,6 +263,22 @@ const bankLabel = (bank) => BANK_ISSUE()[bank.issue] || (bank.state === 'alert' 
 const stampFr = (iso) => new Date(iso).toLocaleString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).replace(' ', tr(' ', ' à '));
 const bankDot = (bank) => (bank ? `<i class="sync-dot ${esc(bank.state || 'ok')}" aria-label="${esc(tr('Bank sync:', 'Synchro bancaire :'))} ${esc(bankLabel(bank))}"></i>` : '');
 
+/** Récompenses de staking importées depuis l'adresse publique (staking-ui.js). */
+const stakingHtml = setupStaking({
+  root: '.sheet',
+  mobile: true,
+  person: () => PERSON,
+  position: () => state.data?.positions[local.pos],
+  data: () => state.data,
+  call: async (body) => {
+    // Une saisie encore en attente part d'abord : l'import écrit les mêmes lignes.
+    for (let i = 0; (pending.size || edits.inFlight) && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
+    return api(`${base()}/staking`, body);
+  },
+  saved: () => hooks.reload(),
+  render: refreshSheet,
+});
+
 function positionSheet() {
   const p = state.data.positions[local.pos];
   if (!p) return `<p class="empty">${tr('Holding not found.', 'Ligne introuvable.')}</p>`;
@@ -295,6 +312,7 @@ function positionSheet() {
       ${isCash(p) ? '' : `<button type="button" class="btn primary" data-pf-posmv>${tr('+ Movement', '+ Mouvement')}</button>`}
       ${linked ? `<button type="button" class="btn" data-pf-posjournal>${tr('Its movements', 'Ses mouvements')}</button>` : ''}
     </div>
+    ${stakingHtml()}
     <h2>${tr('Holding settings', 'Réglages de la ligne')}</h2>
     ${linked || bank ? '' : input('label', tr('Asset', 'Support'), p.label)}
     ${linked || bank ? '' : input('envelope', tr('Account', 'Enveloppe'), p.envelope)}

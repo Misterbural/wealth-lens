@@ -62,6 +62,8 @@ These figures are built from the **transaction ledger** (buys, sells, contributi
 > [!TIP]
 > **Don’t feel like typing a transaction?** Just describe it to your AI assistant ("yesterday I bought 12 shares of Amundi MSCI World at €98.40 in my PEA, €1 fee") or hand it your broker’s trade confirmation or statement: through the MCP server (`add_movement` tool, `portefeuille:write` scope) it creates the transactions itself, with a `dry_run` preview first if you want one.
 
+**Staking rewards on their own.** On the sheet of a Hyperliquid (HYPE) line, enter your wallet's **public address**: on the 1st of each month, one transaction groups the rewards of the month that just ended (exact quantity, average price over the payment days) and the quantity of the line follows. Rewards you already typed are kept or replaced with the exact history, as you prefer, after a preview. The address goes to the Hyperliquid public API only; never enter a private key or a recovery phrase.
+
 ### 5. Cashflow Budget, Sankey Diagram & Open Banking (PSD2)
 Understand where every euro goes with interactive Sankey cashflow charts (net or gross), automatic internal transfer cancellation, recurring subscription detection (with alerts and push notifications when a subscription changes price or a new recurring payment appears), a month **calendar of subscriptions** with today and your estimated next payday marked (plus the bills still due before it), merchant logos on subscriptions and transactions, separate **Savings** (savings accounts) and **Investment** (PEA, life insurance, brokerage…) cards in the overview, monthly spending envelopes, customizable categorization rules, and optional Open Banking sync via **Enable Banking (PSD2)**.
 

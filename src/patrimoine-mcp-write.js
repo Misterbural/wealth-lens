@@ -1326,7 +1326,8 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       store.write(id, 'positions', positions, data.revisions?.positions);
       ok = true;
       summary = `position mise à jour (${pos.envelope} · ${pos.label})`;
-      return { position: pos };
+      const { staking: _staking, ...shown } = pos; // adresse publique : pas utile à l'assistant
+      return { position: shown };
     }
 
     if (name === 'plan_target_change') {

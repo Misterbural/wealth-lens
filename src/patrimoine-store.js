@@ -13,6 +13,7 @@ import path from 'node:path';
 import { normalizeAssetClass, normalizeMovementType, SUPPORTED_LANGS } from './i18n.js';
 import { ASSET_CLASSES, RENTE_DEFAULTS, applyTargetChanges, currentMonth, parisDate, EURO_FUND_RE, isLongTerm, isMonth, normalizeScope, pendingPlan, positionValue, totals } from './patrimoine-model.js';
 import { TODO_KINDS, TODO_REPEATS } from './patrimoine-todos.js';
+import { applyRewards, parseStaking, STAKING_NETWORKS } from './staking.js';
 import { ACCOUNT_KINDS, FEE_PERIODS, managementFees, MOVEMENT_TYPES, positionKey, PRICE_CHANGE_SOURCE } from './patrimoine-ledger.js';
 
 /**
@@ -126,6 +127,9 @@ CREATE TABLE IF NOT EXISTS goals (
   initial REAL, monthly REAL, start TEXT, comment TEXT, PRIMARY KEY (person, key));
 CREATE TABLE IF NOT EXISTS notes (
   id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, title TEXT, body TEXT);
+CREATE TABLE IF NOT EXISTS staking_state (
+  person TEXT NOT NULL, source TEXT NOT NULL, cursor REAL NOT NULL, pending REAL,
+  checked_at TEXT, error TEXT, PRIMARY KEY (person, source));
 `;
 
 const MIGRATIONS = [
@@ -147,6 +151,7 @@ const MIGRATIONS = [
   ['positions', 'pending', 'INTEGER'],
   ['positions', 'as_savings', 'INTEGER'],
   ['positions', 'precaution', 'INTEGER'],
+  ['positions', 'staking', 'TEXT'],
   ['prices', 'buy', 'REAL'],
   ['todos', 'repeat', 'TEXT'],
   ['todos', 'kind', 'TEXT'],
@@ -218,6 +223,8 @@ function cleanPosition(p) {
     pending: assetClass === 'Liquidités' && !!p.pending,
     asSavings: assetClass === 'Liquidités' && !!p.asSavings,
     precaution: ['Liquidités', 'Fonds euros'].includes(assetClass) && typeof p.precaution === 'boolean' ? p.precaution : null,
+    // Adresse publique suivie pour les récompenses de staking (« réseau:adresse »).
+    staking: assetClass === 'Crypto' ? parseStaking(p.staking)?.source ?? null : null,
   };
 }
 const GOAL_KEY_RE = /^[A-Za-z0-9_-]{1,40}$/;
@@ -368,6 +375,12 @@ function cleanAccount(a) {
     logo,
   };
 }
+function cleanStakingState(s) {
+  const source = parseStaking(s.source)?.source;
+  const cursor = optNum(s.cursor);
+  if (!source || cursor === null) throw new Error('Staking: invalid address or date.');
+  return { source, cursor, pending: optNum(s.pending), checkedAt: str(s.checkedAt, 30), error: str(s.error, 300) };
+}
 function cleanPrice(p) {
   if (!DATE_RE.test(p.date || '') || !str(p.key, 400) || !(Number(p.price) > 0)) throw new Error('Invalid historical quote.');
   const buy = Number(p.buy) > 0 ? Number(p.buy) : null;
@@ -485,7 +498,7 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
   const mapPosition = (r) => ({
     id: r.id, envelope: r.envelope, label: r.label, isin: r.isin, pocket: r.pocket, assetClass: r.asset_class, scope: r.scope,
     quantity: r.quantity, price: r.price, value: r.value, indexKey: r.index_key, leverage: r.leverage, comment: r.comment,
-    quoteSymbol: r.quote_symbol, priceDate: r.price_date, goal: r.goal, pending: !!r.pending, asSavings: !!r.as_savings, precaution: r.precaution === null ? null : !!r.precaution,
+    quoteSymbol: r.quote_symbol, priceDate: r.price_date, goal: r.goal, pending: !!r.pending, asSavings: !!r.as_savings, precaution: r.precaution === null ? null : !!r.precaution, staking: r.staking || null,
   });
   const readSettings = (id) => mergeSettings(DEFAULT_SETTINGS, JSON.parse(person(id).settings || '{}'));
   const readPositions = (id) => {
@@ -535,6 +548,9 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
         fee: r.fee ?? null, feePeriod: r.fee_period || null, perfHeldOnly: !!r.perf_held_only,
         broker: r.broker || null, logo: r.logo || null,
       })),
+      staking: db.prepare('SELECT source, cursor, pending, checked_at, error FROM staking_state WHERE person = ? ORDER BY source').all(id).map((r) => ({
+        source: r.source, cursor: r.cursor, pending: r.pending, checkedAt: r.checked_at, error: r.error,
+      })),
     };
   }
 
@@ -573,9 +589,9 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
     positions(id, items) {
       const rows = list(items, 'Positions').map(cleanPosition);
       db.prepare('DELETE FROM positions WHERE person = ?').run(id);
-      const ins = db.prepare(`INSERT INTO positions (person, sort, envelope, label, isin, pocket, asset_class, scope, quantity, price, value, index_key, leverage, comment, quote_symbol, price_date, goal, pending, as_savings, precaution)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-      rows.forEach((p, i) => ins.run(id, i, p.envelope, p.label, p.isin, p.pocket, p.assetClass, p.scope, p.quantity, p.price, p.value, p.indexKey, p.leverage, p.comment, p.quoteSymbol, p.priceDate, p.goal, p.pending ? 1 : 0, p.asSavings ? 1 : 0, p.precaution === null ? null : Number(p.precaution)));
+      const ins = db.prepare(`INSERT INTO positions (person, sort, envelope, label, isin, pocket, asset_class, scope, quantity, price, value, index_key, leverage, comment, quote_symbol, price_date, goal, pending, as_savings, precaution, staking)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      rows.forEach((p, i) => ins.run(id, i, p.envelope, p.label, p.isin, p.pocket, p.assetClass, p.scope, p.quantity, p.price, p.value, p.indexKey, p.leverage, p.comment, p.quoteSymbol, p.priceDate, p.goal, p.pending ? 1 : 0, p.asSavings ? 1 : 0, p.precaution === null ? null : Number(p.precaution), p.staking));
     },
     goals(id, items) {
       const rows = list(items, 'Goals', 200).map(cleanGoal);
@@ -632,6 +648,12 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
       db.prepare('DELETE FROM accounts WHERE person = ?').run(id);
       const ins = db.prepare('INSERT OR REPLACE INTO accounts (person, name, kind, opened, contributions, fee, fee_period, perf_held_only, broker, logo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
       for (const a of rows) ins.run(id, a.name, a.kind, a.opened, a.contributions, a.fee, a.feePeriod, a.perfHeldOnly ? 1 : 0, a.broker, a.logo);
+    },
+    staking(id, items) {
+      const rows = list(items, 'Staking', 100).map(cleanStakingState);
+      db.prepare('DELETE FROM staking_state WHERE person = ?').run(id);
+      const ins = db.prepare('INSERT OR REPLACE INTO staking_state (person, source, cursor, pending, checked_at, error) VALUES (?, ?, ?, ?, ?, ?)');
+      for (const s of rows) ins.run(id, s.source, s.cursor, s.pending, s.checkedAt, s.error);
     },
     prices(id, items) {
       const rows = list(items, 'Prices', 200000).map(cleanPrice);
@@ -707,7 +729,7 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
     deletePerson(id) {
       const existing = person(id);
       tx(() => {
-        for (const tbl of ['positions', 'history', 'targets', 'target_plan', 'points', 'point_late_prices', 'todos', 'notes', 'movements', 'accounts', 'prices', 'day_quotes', 'goals']) {
+        for (const tbl of ['positions', 'history', 'targets', 'target_plan', 'points', 'point_late_prices', 'todos', 'notes', 'movements', 'accounts', 'prices', 'day_quotes', 'goals', 'staking_state']) {
           db.prepare(`DELETE FROM ${tbl} WHERE person = ?`).run(id);
         }
         const existingTables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name));
@@ -747,7 +769,7 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
         tx(() => patchSettings(id, value));
         return read(id);
       }
-      if (!Object.hasOwn(writers, collection) || collection === 'prices') throw new Error(`Collection inconnue : ${collection}`);
+      if (!Object.hasOwn(writers, collection) || collection === 'prices' || collection === 'staking') throw new Error(`Collection inconnue : ${collection}`);
       tx(() => {
         // rev : révision des données sur lesquelles la page a travaillé (facultative).
         if (rev && REVISED.includes(collection) && revisions(readRaw(id))[collection] !== rev) {
@@ -826,6 +848,51 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
         writers.positions(id, positions);
       });
       return fees.map((f) => f.movement);
+    },
+    /**
+     * Récompenses de staking d'une ligne (clé enveloppe + nom), écrites ensemble : journal, quantité,
+     * adresse suivie et heure de la dernière récompense importée. choose(data, line) est appelé dans la
+     * transaction et renvoie { rewards, cursor, pending (mois en cours), replaceFrom } (null : ne rien faire).
+     */
+    importStaking(id, { source, key, checkedAt }, choose) {
+      person(id);
+      const { network } = parseStaking(source);
+      tx(() => {
+        const data = readRaw(id);
+        const line = data.positions.find((p) => positionKey(p) === key);
+        if (!line) throw new Error('Ligne introuvable : rechargez la page.');
+        const choice = choose(data, line);
+        if (!choice) return;
+        const previous = line.staking && line.staking !== source ? line.staking : null;
+        if (choice.rewards.length || choice.replaceFrom) {
+          const r = applyRewards({ position: line, movements: data.movements, rewards: choice.rewards, replaceFrom: choice.replaceFrom, unit: STAKING_NETWORKS[network].unit, lang: this.language() || 'fr' });
+          writers.movements(id, r.movements);
+          line.quantity = r.quantity;
+        }
+        if (choice.rewards.length || choice.replaceFrom || line.staking !== source) {
+          line.staking = source;
+          writers.positions(id, data.positions);
+        }
+        if (previous) db.prepare('DELETE FROM staking_state WHERE person = ? AND source = ?').run(id, previous);
+        db.prepare('INSERT OR REPLACE INTO staking_state (person, source, cursor, pending, checked_at, error) VALUES (?, ?, ?, ?, ?, NULL)').run(id, source, choice.cursor, choice.pending, checkedAt);
+      });
+      return read(id);
+    },
+    /** Arrête l'import d'une ligne : l'adresse est effacée, les mouvements restent. */
+    stopStaking(id, key) {
+      person(id);
+      tx(() => {
+        const { positions } = readRaw(id);
+        const line = positions.find((p) => positionKey(p) === key && p.staking);
+        if (!line) return;
+        db.prepare('DELETE FROM staking_state WHERE person = ? AND source = ?').run(id, line.staking);
+        line.staking = null;
+        writers.positions(id, positions);
+      });
+      return read(id);
+    },
+    stakingError(id, source, error, checkedAt) {
+      db.prepare('UPDATE staking_state SET error = ?, checked_at = ? WHERE person = ? AND source = ?').run(str(error, 300), checkedAt, id, source);
     },
     /** Relevé du mois : total des positions enregistré dans l'historique (remplace le relevé du même mois). */
     snapshot(id, month = currentMonth(), date = null) {
@@ -1006,7 +1073,7 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
             const name = str(p?.person?.name, 80) || id.charAt(0).toUpperCase() + id.slice(1);
             db.prepare('INSERT INTO persons (id, name, settings, is_default) VALUES (?, ?, ?, ?)').run(id, name, '{}', isFirst ? 1 : 0);
           }
-          for (const c of ['positions', 'history', 'targets', 'targetPlan', 'todos', 'notes', 'points', 'goals', 'movements', 'accounts', 'prices', 'settings']) if (p[c] !== undefined) writers[c](id, p[c]);
+          for (const c of ['positions', 'history', 'targets', 'targetPlan', 'todos', 'notes', 'points', 'goals', 'movements', 'accounts', 'prices', 'staking', 'settings']) if (p[c] !== undefined) writers[c](id, p[c]);
         }
       });
       return this.exportAll();
