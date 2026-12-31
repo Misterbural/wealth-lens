@@ -587,6 +587,11 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
     });
   }
 
+  /** Oublie les adresses de staking qu'aucune position du profil ne suit plus (ligne supprimée, import arrêté, adresse changée). */
+  function forgetUnusedStaking(id) {
+    db.prepare('DELETE FROM staking_state WHERE person = ? AND source NOT IN (SELECT staking FROM positions WHERE person = ? AND staking IS NOT NULL)').run(id, id);
+  }
+
   const writers = {
     positions(id, items) {
       const rows = list(items, 'Positions').map(cleanPosition);
@@ -594,6 +599,7 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
       const ins = db.prepare(`INSERT INTO positions (person, sort, envelope, label, isin, pocket, asset_class, scope, quantity, price, value, index_key, leverage, comment, quote_symbol, price_date, goal, pending, as_savings, precaution, staking)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       rows.forEach((p, i) => ins.run(id, i, p.envelope, p.label, p.isin, p.pocket, p.assetClass, p.scope, p.quantity, p.price, p.value, p.indexKey, p.leverage, p.comment, p.quoteSymbol, p.priceDate, p.goal, p.pending ? 1 : 0, p.asSavings ? 1 : 0, p.precaution === null ? null : Number(p.precaution), p.staking));
+      forgetUnusedStaking(id);
     },
     goals(id, items) {
       const rows = list(items, 'Goals', 200).map(cleanGoal);
@@ -656,6 +662,7 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
       db.prepare('DELETE FROM staking_state WHERE person = ?').run(id);
       const ins = db.prepare('INSERT OR REPLACE INTO staking_state (person, source, cursor, pending, checked_at, error) VALUES (?, ?, ?, ?, ?, ?)');
       for (const s of rows) ins.run(id, s.source, s.cursor, s.pending, s.checkedAt, s.error);
+      forgetUnusedStaking(id);
     },
     prices(id, items) {
       const rows = list(items, 'Prices', 200000).map(cleanPrice);
@@ -865,7 +872,6 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
         if (!line) throw new Error('Ligne introuvable : rechargez la page.');
         const choice = choose(data, line);
         if (!choice) return;
-        const previous = line.staking && line.staking !== source ? line.staking : null;
         if (choice.rewards.length || choice.replaceFrom) {
           const r = applyRewards({ position: line, movements: data.movements, rewards: choice.rewards, replaceFrom: choice.replaceFrom, unit: STAKING_NETWORKS[network].unit, lang: this.language() || 'fr' });
           writers.movements(id, r.movements);
@@ -875,7 +881,6 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
           line.staking = source;
           writers.positions(id, data.positions);
         }
-        if (previous) db.prepare('DELETE FROM staking_state WHERE person = ? AND source = ?').run(id, previous);
         db.prepare('INSERT OR REPLACE INTO staking_state (person, source, cursor, pending, checked_at, error) VALUES (?, ?, ?, ?, ?, NULL)').run(id, source, choice.cursor, choice.pending, checkedAt);
       });
       return read(id);
@@ -887,7 +892,6 @@ export async function openStore(file = defaultDbPath(), { people = peopleFromEnv
         const { positions } = readRaw(id);
         const line = positions.find((p) => positionKey(p) === key && p.staking);
         if (!line) return;
-        db.prepare('DELETE FROM staking_state WHERE person = ? AND source = ?').run(id, line.staking);
         line.staking = null;
         writers.positions(id, positions);
       });

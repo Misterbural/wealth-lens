@@ -115,6 +115,14 @@ test('staking : arrêté puis repris, la récompense du 1er n’est ni perdue ni
   near(data.staking[0].pending, 0.75);
 });
 
+test('staking : mouvement mensuel saisi à la main (prix 0, daté du 1er), la récompense du 1er est importée', async () => {
+  const { store, net } = await setup({ movements: [buy('2026-01-10', 100), { ...manual('2026-02-01', 0.2), price: 0 }] });
+  const data = await activateStaking(store, 'alice', { key: KEY, address: ADDRESS, mode: 'next' }, net);
+  assert.deepEqual(imported(data).map((m) => [m.date, m.quantity]), [['2026-03-01', 0.2]]);
+  near(data.positions[0].quantity, 100.4);
+  near(data.staking[0].pending, 0.7);
+});
+
 test('staking : lecture espacée, une erreur est gardée puis effacée', async () => {
   const { store, net } = await setup();
   await activateStaking(store, 'alice', { key: KEY, address: ADDRESS }, net);
@@ -178,6 +186,34 @@ test('staking : mouvement importé puis supprimé, pas recréé ; arrêt garde l
   net.calls = 0;
   await syncStaking(store, { ...net, force: true });
   assert.equal(net.calls, 0);
+});
+
+test('staking : adresse oubliée dès qu’aucune ligne du profil ne la suit (base et export)', async () => {
+  const { store, net } = await setup();
+  store.createPerson({ id: 'bob', name: 'Bob' });
+  for (const id of ['alice', 'bob']) {
+    store.write(id, 'movements', [buy('2026-01-10', 100)]);
+    store.write(id, 'positions', [{ ...LINE, quantity: 100 }]);
+    await activateStaking(store, id, { key: KEY, address: ADDRESS, mode: 'all' }, net);
+  }
+  const backup = JSON.parse(JSON.stringify(store.exportAll()));
+  const { positions } = store.read('alice');
+  // Ligne modifiée, autre ligne ajoutée : l'adresse est toujours suivie.
+  store.write('alice', 'positions', [{ ...positions[0], comment: 'x' }, { ...LINE, envelope: 'Autre', quantity: 5 }]);
+  assert.equal(store.read('alice').staking.length, 1);
+  store.write('alice', 'positions', [{ ...LINE, envelope: 'Autre', quantity: 5 }]);
+  assert.deepEqual(store.read('alice').staking, []);
+  assert.ok(!JSON.stringify(store.exportAll().people.alice).includes(ADDRESS));
+  assert.equal(store.read('bob').staking.length, 1); // même adresse, autre profil : gardée
+  // Sauvegarde faite avant, avec une adresse que plus aucune ligne ne suit : elle ne revient pas.
+  backup.people.alice.positions = [];
+  store.importAll(backup);
+  assert.deepEqual(store.read('alice').staking, []);
+  assert.equal(store.read('bob').staking.length, 1);
+  // Adresse changée sur la ligne : l'ancienne est oubliée.
+  const other = `0x${'cd'.repeat(20)}`;
+  const data = await activateStaking(store, 'bob', { key: KEY, address: other }, { ...net, fetchRewards: async () => HISTORY });
+  assert.deepEqual(data.staking.map((s) => s.source), [`hyperliquid:${other}`]);
 });
 
 test('staking : refus sans rien écrire (adresse, crypto non prise en charge, ligne sans journal)', async () => {

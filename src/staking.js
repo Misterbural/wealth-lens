@@ -62,8 +62,13 @@ export function nextMonthStart(date) {
 export const monthStartTime = (now) => endOfParisDay(shiftDay(`${parisDate(now).slice(0, 7)}-01`, -1)) + 1;
 
 const ownRewards = (movements, key) => (movements || []).filter((m) => m.type === 'reinvesti' && m.label && positionKey(m) === key);
-/** Dernier jour couvert par une récompense du journal : la veille pour un mouvement importé (daté du 1er, pour le mois d'avant). */
-const coveredUntil = (m) => (isStakingImport(m) ? shiftDay(m.date, -1) : m.date);
+/**
+ * Dernier jour couvert par une récompense du journal : la veille pour un mouvement mensuel, importé ou
+ * saisi à la main de la même façon (daté du 1er, prix 0), qui regroupe le mois d'avant ; sinon son jour.
+ */
+const coveredUntil = (m) => (isStakingImport(m)
+  || (m.price === 0 && m.date.endsWith('-01'))
+  ? shiftDay(m.date, -1) : m.date);
 
 /**
  * Point de départ de l'import d'une ligne :
