@@ -131,7 +131,6 @@ test('mobile : marquer une vente comme échange depuis sa fiche, base imposable 
     await card.waitFor();
     // Coût dépensé 4 000 €, valeur 5 500 € : plus-value 1 500 €, et non 500 € sur les coûts ligne par ligne.
     assert.match((await card.innerText()).replace(/\s/g, ' '), /PRU, échanges reportés\) 4 000 €.*\+1 500 €/);
-    await card.scrollIntoViewIfNeeded();
     await shot('telephone-fiscalite');
     assert.deepEqual(errors, []);
   } finally {
