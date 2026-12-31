@@ -341,6 +341,9 @@ div.todo .txt { text-align: left; }
 .mv-month + .mrow.mv { border-top: 0; }
 .mv-d { width: 30px; height: 30px; border-radius: 9px; background: var(--surface-2); display: grid; place-items: center; font-weight: 700; font-size: 13px; color: var(--text-2); flex: none; }
 .mrow.mv .mt { font-size: 14px; }
+.swap-other { color: var(--text-3); }
+.mrow.mv .swap-other { font-weight: 500; }
+.srow .swap-side small { display: block; font-size: 12.5px; color: var(--text-3); margin-top: 1px; }
 .mv-a { font-weight: 650; font-size: 14px; white-space: nowrap; }
 .mv-a.fee { color: var(--neg); opacity: 0.78; font-weight: 550; }
 

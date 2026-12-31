@@ -3,9 +3,10 @@
 // PRU des positions de départ, suppression). Quantités et PRU découlent du journal.
 import { ASSET_CLASSES, canBePrecaution, EURO_FUND_RE, isValueClass, isClosedLine, isLongTerm, isPrecaution, looksLikeCurrentAccount, linkToGoal, normalizeScope, positionValue, SCOPES, sortPocketsByClass, totals } from '/patrimoine-model.js';
 import { groupLogo, lineLogo, logoHtml } from '/brand-logos.js';
-import { buyPriceAt, canSwap, contributionCeilings, costBasis, gainStart, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, peaFullMonth, performance, perfMovements, positionKey, sessionPerformance, sessionStart, startingMovements } from '/patrimoine-ledger.js';
+import { buyPriceAt, canSwap, contributionCeilings, costBasis, gainStart, isCryptoLine, ledger, ledgerFor, marketPrice, MOVEMENT_TYPES, peaFullMonth, performance, perfMovements, positionKey, sessionPerformance, sessionStart, startingMovements, swapLinks } from '/patrimoine-ledger.js';
 import { drawChart as drawPerfChart, invalidatePrices, loadedPrices, loadPrices, perfHtml, taxHtml } from '/mobile-perf.js';
 import { setupStaking } from '/staking-ui.js';
+import { swapTitle } from '/swap-view.js';
 import {
   $, api, base, chev, cls, confirmTap, DAY, dayText, edits, esc, euro, hooks, labelClass, labelScope, num, openSheet, pct, pending, PERSON, plural, pref, qty, refreshSheet, save, seg, setPref,
   signedEuro, signedPct, srow, state, subtabs, toast, today, tr, labelMovement, labelMovementHelp, labelMovementType, locale, swapHelp, maskText, monthName, unitPrice,
@@ -477,15 +478,16 @@ function movementsHtml() {
   const shown = ms.map((m, i) => [m, i]).filter(([m]) => (!local.mvEnv || m.envelope === local.mvEnv) && (!local.mvKey || positionKey(m) === local.mvKey)).reverse();
   const list = local.mvAll ? shown : shown.slice(0, 60);
   const starts = startingMovements(state.data.positions, ms);
+  const links = swapLinks(ms, lineContext());
   let month = '';
   const rows = list.map(([m, i]) => {
     const head = m.date.slice(0, 7) !== month ? `<div class="mv-month">${new Date(`${m.date.slice(0, 7)}-15T12:00:00Z`).toLocaleDateString(locale(), { month: 'long', year: 'numeric' })}</div>` : '';
     month = m.date.slice(0, 7);
-    const gross = num(m.amount) ?? (num(m.quantity) !== null && num(m.price) !== null ? m.quantity * m.price : null);
+    const gross = grossOf(m);
     const { sign, cls: amtCls } = AMOUNT_STYLE[m.type] || { sign: '', cls: '' };
     return `${head}<button type="button" class="mrow mv" data-pf-mv="${i}">
       <span class="mv-d">${new Date(`${m.date}T00:00:00Z`).getUTCDate()}</span>
-      <span class="mt">${esc(m.label || labelMovementType(m.type))}<small>${esc(labelMovement(m))} · ${esc(m.envelope || '')}${num(m.quantity) !== null ? ` · ${qty(m.quantity)} ${tr('units', 'parts')}` : ''}</small></span>
+      <span class="mt">${links.has(i) ? swapTitle(ms, links.get(i), i, esc) : esc(m.label || labelMovementType(m.type))}<small>${esc(movementDetail(m, links.get(i)))}</small></span>
       <span class="mv-a ${amtCls}">${gross !== null ? `${sign}${euro(gross, gross < 1000 ? 2 : 0)}` : ''}</span></button>`;
   }).join('');
   return `<div class="btn-row mv-actions" style="margin-top:12px">
@@ -499,26 +501,48 @@ function movementsHtml() {
     <p class="note">${tr(`${plural(ms.length, 'movement')}. Buys, sales, dividends, deposits, and withdrawals: average cost, position quantities, and performance derive from them.`, `${plural(ms.length, 'mouvement')}. Achats, ventes, dividendes, versements et retraits : le PRU, la quantité des positions et la performance en découlent.`)}</p>`;
 }
 
+const lineContext = () => ({ positions: state.data.positions, accounts: state.data.accounts || [] });
+
 /** Vente d'une crypto : peut être un échange (stablecoin, autre crypto), non imposable. */
-const swappable = (m) => canSwap(m, { positions: state.data.positions, accounts: state.data.accounts || [] });
+const swappable = (m) => canSwap(m, lineContext());
+
+/** Seconde ligne d'un mouvement : « Achat · PEA · 3 parts », ou « Vendu 2,5 · Ledger » dans un échange dont on connaît l'autre côté. */
+function movementDetail(m, link) {
+  const q = num(m.quantity) === null ? '' : qty(m.quantity);
+  if (link) return [`${m.type === 'vente' ? tr('Sold', 'Vendu') : tr('Received', 'Reçu')} ${q}`.trim(), m.envelope].filter(Boolean).join(' · ');
+  return `${labelMovement(m)} · ${m.envelope || ''}${q ? ` · ${q}${isCryptoLine(m, lineContext()) ? '' : ` ${tr('units', 'parts')}`}` : ''}`;
+}
+
+const grossOf = (m) => num(m.amount) ?? (num(m.quantity) !== null && num(m.price) !== null ? m.quantity * m.price : null);
+
+/** Fiche d'un échange : tout ce qui est vendu, puis tout ce qui est reçu. */
+function swapRows(ms, link) {
+  const row = (label) => (i) => {
+    const gross = grossOf(ms[i]);
+    return srow(label, `${num(ms[i].quantity) === null ? '' : `${qty(ms[i].quantity)} `}${esc(ms[i].label)}${gross === null ? '' : `<small>${euro(gross, 2)}</small>`}`, 'swap-side');
+  };
+  return link.sold.map(row(tr('Sold', 'Vendu'))).join('') + link.bought.map(row(tr('Received', 'Reçu'))).join('');
+}
 
 function movementSheet() {
-  const m = movements()[local.mv];
+  const ms = movements();
+  const m = ms[local.mv];
   if (!m) return `<p class="empty">${tr('Movement not found.', 'Mouvement introuvable.')}</p>`;
-  const gross = num(m.amount) ?? (num(m.quantity) !== null && num(m.price) !== null ? m.quantity * m.price : null);
-  return `<h3>${esc(labelMovement(m))}</h3><div class="sub">${esc([m.label, m.envelope].filter(Boolean).join(' · '))}</div>
+  const gross = grossOf(m);
+  const link = swapLinks(ms, lineContext()).get(local.mv);
+  return `<h3>${link ? tr('Crypto swap', 'Échange crypto') : esc(labelMovement(m))}</h3><div class="sub">${link ? `${swapTitle(ms, link, local.mv, esc)}${m.envelope ? ` · ${esc(m.envelope)}` : ''}` : esc([m.label, m.envelope].filter(Boolean).join(' · '))}</div>
     ${srow('Date', dayText(m.date))}
     ${m.isin ? srow('ISIN', esc(m.isin)) : ''}
-    ${num(m.quantity) !== null ? srow(tr('Quantity', 'Quantité'), qty(m.quantity)) : ''}
+    ${link ? swapRows(ms, link) : num(m.quantity) !== null ? srow(tr('Quantity', 'Quantité'), qty(m.quantity)) : ''}
     ${m.type === 'reprise' && num(m.quantity) > 0
       ? `<label class="srow"><span>${tr('Your broker’s avg. cost (€)', 'PRU de votre courtier (€)')}</span><input id="pf-pru" name="pf-pru" class="inline-num" type="number" inputmode="decimal" step="any" min="0" data-pf-pru value="${m.price ?? ''}"></label>`
       : num(m.price) !== null ? srow(tr('Unit price', 'Prix unitaire'), unitPrice(m.price)) : ''}
-    ${gross !== null ? srow(m.type === 'reprise' ? tr('Value on that day', 'Valeur ce jour-là') : tr('Amount', 'Montant'), euro(gross, 2)) : ''}
+    ${gross !== null && !link ? srow(m.type === 'reprise' ? tr('Value on that day', 'Valeur ce jour-là') : tr('Amount', 'Montant'), euro(gross, 2)) : ''}
     ${m.fees ? srow(tr('Fees', 'Frais'), euro(m.fees, 2)) : ''}
     ${m.note ? `<p class="note">${esc(maskText(m.note))}</p>` : ''}
     ${swappable(m) ? `<div class="field">${tr('Type of sale', 'Nature de la vente')}${seg('data-pf-swap', [['0', tr('Sold for euros', 'Vendue en euros')], ['1', tr('Crypto swap', 'Échange crypto')]], m.swap ? '1' : '0')}</div><p class="note">${esc(swapHelp())}</p>` : ''}
     ${m.type === 'reprise' ? `<p class="note">${tr('Opening position: the average cost drives the unrealized gain and the tax (brokerage, crypto, REIT/SCPI). Performance starts from the value on the opening day.', 'Position de départ : le PRU sert à la plus-value latente et à l’impôt (compte-titres, crypto, SCPI). La performance part de la valeur du jour de départ.')}</p>` : ''}
-    <button type="button" class="btn block ghost" data-pf-mvdel>${tr('Delete this movement', 'Supprimer ce mouvement')}</button>`;
+    <button type="button" class="btn block ghost" data-pf-mvdel>${link ? esc(m.type === 'vente' ? tr(`Delete the ${m.label} sale`, `Supprimer la vente ${m.label}`) : tr(`Delete the ${m.label} buy`, `Supprimer l’achat ${m.label}`)) : tr('Delete this movement', 'Supprimer ce mouvement')}</button>`;
 }
 
 function newForm(prefill = {}) {

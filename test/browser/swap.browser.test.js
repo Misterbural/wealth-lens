@@ -87,6 +87,12 @@ test('ordinateur : cocher « échange » dans le journal, à la saisie, et effet
     await boxes.first().check();
     await until((ms) => ms.some((m) => m.swap && m.label === 'Bitcoin'));
     assert.match(await page.locator('#mv-table').innerText(), /Échange crypto/);
+    // Vendu et acheté se lisent sur les deux lignes de l'échange.
+    const swapRows = page.locator('#mv-table tbody tr', { hasText: 'Bitcoin → Ethereum' });
+    assert.equal(await swapRows.count(), 2);
+    assert.match(await swapRows.nth(0).innerText(), /Échange crypto · reçu/);
+    assert.match(await swapRows.nth(1).innerText(), /Échange crypto · vendu/);
+    await swapRows.last().scrollIntoViewIfNeeded();
     await shot('ordinateur-journal');
 
     await page.selectOption('#mv-type', 'vente');
@@ -122,9 +128,14 @@ test('mobile : marquer une vente comme échange depuis sa fiche, base imposable 
     await page.locator('[data-pf-swap="1"]').click();
     await until((ms) => ms.some((m) => m.swap));
     await page.locator('.sheet h3', { hasText: 'Échange crypto' }).waitFor();
+    const text = async (l) => (await l.innerText()).replace(/\s+/g, ' ');
+    assert.match(await text(page.locator('.sheet')), /Bitcoin → Ethereum · Portefeuille.*Vendu 0,05 Bitcoin 3 000,00 €.*Reçu 1 Ethereum 3 000,00 €/);
     await shot('telephone-fiche');
     await page.goBack();
-    await page.locator('.mrow.mv', { hasText: 'Échange crypto · Portefeuille' }).waitFor();
+    const rows = page.locator('.mrow.mv', { hasText: 'Bitcoin → Ethereum' });
+    await rows.first().waitFor();
+    assert.deepEqual([await text(rows.nth(0)), await text(rows.nth(1))], ['10 Bitcoin → Ethereum Reçu 1 · Portefeuille 3 000 €', '10 Bitcoin → Ethereum Vendu 0,05 · Portefeuille 3 000 €']);
+    await shot('telephone-liste');
     assert.equal(await overflow(), 0);
     await page.locator('[data-pf-sub="tax"]').click();
     const card = page.locator('.card.tax', { hasText: 'Portefeuille' });
