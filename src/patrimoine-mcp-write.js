@@ -526,7 +526,7 @@ export function writeToolDefinitions(people, allowedScopes) {
         support: { type: 'string', description: 'Nom du support (pour achat, vente, dividende, depart).' },
         isin: { type: 'string', description: 'ISIN facultatif.' },
         quantite: { type: 'number', description: 'Nombre de parts/unités.' },
-        prix: { type: 'number', description: 'Prix unitaire en euros.' },
+        prix: { type: 'number', description: 'Prix unitaire en euros (0 pour une récompense de staking, type reinvesti : le PRU baisse).' },
         montant: { type: 'number', description: 'Montant en euros (versement, retrait, dividende, frais).' },
         frais: { type: 'number', description: 'Frais de courtage en euros.' },
         note: { type: 'string' },
@@ -1326,7 +1326,8 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       store.write(id, 'positions', positions, data.revisions?.positions);
       ok = true;
       summary = `position mise à jour (${pos.envelope} · ${pos.label})`;
-      return { position: pos };
+      const { staking: _staking, ...shown } = pos; // adresse publique : pas utile à l'assistant
+      return { position: shown };
     }
 
     if (name === 'plan_target_change') {

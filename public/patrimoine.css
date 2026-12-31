@@ -784,6 +784,22 @@ body.drawer-open { overflow: hidden; }
 .pc-head { margin-top: 4px; }
 .pc-add { width: 100%; }
 
+/* Récompenses de staking (fiche d'une ligne crypto). */
+.stk-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 2px; border-top: 1px solid var(--border); font-size: 0.9rem; }
+.stk h3 + .stk-row { border-top: 0; }
+.stk-row > span { color: var(--text-2); }
+.stk-row b { text-align: right; font-weight: 600; }
+.stk-field { display: grid; gap: 4px; margin-top: 8px; font-size: 0.88rem; color: var(--text-2); }
+.stk-field input { width: 100%; min-width: 0; }
+.stk-choices { display: grid; gap: 8px; margin: 10px 0; }
+label.stk-choice { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; color: var(--text); font-size: 0.9rem; cursor: pointer; }
+label.stk-choice:has(input:checked) { border-color: var(--accent); }
+label.stk-choice:has(input:disabled) { opacity: 0.55; cursor: default; }
+.stk-choice input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; }
+.stk-choice small { display: block; margin-top: 2px; color: var(--text-2); }
+.stk-note { margin: 10px 2px 0; }
+.stk-error { color: var(--warn-text, var(--text)); font-weight: 550; }
+
 /* Rente : ligne du scénario tracé dans « Phase de rente » */
 #rente-scenarios tr.current td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 #rente-scenarios tr.current td:first-child { box-shadow: inset 3px 0 0 var(--accent); }

@@ -27,6 +27,7 @@ import { openPush } from './patrimoine-push.js';
 import { missingDayQuotes, openToday } from './patrimoine-today.js';
 import { isMobileAgent, mailConfigFromEnv, OPEN_PARAM, openReports } from './patrimoine-report.js';
 import { bankConfigFromEnv, openBank, psuHeaders } from './patrimoine-bank.js';
+import { activateStaking, previewStaking, stopStaking, syncStaking } from './staking-sync.js';
 import { backfillPrices, cryptoPricesAt, parisNow, refreshPrices, startScheduler } from './patrimoine-sync.js';
 import { PROJECT_ROOT } from './sources.js';
 import { LOGO_FILES } from './brand-logos.js';
@@ -131,6 +132,8 @@ const STATIC = {
   '/company-logo-index.js': ['src/company-logo-index.js', 'text/javascript; charset=utf-8'],
   '/countries.js': ['src/countries.js', 'text/javascript; charset=utf-8'],
   '/app.webmanifest': ['public/app.webmanifest', 'application/manifest+json'],
+  '/staking.js': ['src/staking.js', 'text/javascript; charset=utf-8'],
+  '/staking-ui.js': ['public/staking-ui.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-goals.js': ['src/patrimoine-goals.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-todos.js': ['src/patrimoine-todos.js', 'text/javascript; charset=utf-8'],
   '/patrimoine-indicators.js': ['src/patrimoine-indicators.js', 'text/javascript; charset=utf-8'],
@@ -578,6 +581,20 @@ async function apiPatrimoine(req, url, getStore, options) {
     }
     if (action === 'snapshot') return store.snapshot(decodeURIComponent(id), body.month || undefined);
     if (action === 'refresh-prices') return refreshPrices(store, decodeURIComponent(id), { ...options, ifStale: !!body.ifStale });
+    if (action === 'staking') {
+      const pid = decodeURIComponent(id);
+      const net = { fetchRewards: options.fetchRewards };
+      if (body.op === 'preview') return previewStaking(store, pid, body, net);
+      let data;
+      if (body.op === 'activate') data = await activateStaking(store, pid, body, net);
+      else if (body.op === 'stop') data = stopStaking(store, pid, body);
+      else if (body.op === 'sync') {
+        await syncStaking(store, { person: pid, key: body.key, force: true, ...net });
+        data = store.read(pid);
+      } else throw new Error('Unknown staking operation.');
+      options.getLens().then((lens) => lens.invalidate(pid)).catch(() => {});
+      return { data };
+    }
     if (action === 'price-changes') return { changes: store.setPriceChanges(decodeURIComponent(id), body.key, body.changes || []) };
     if (action === 'journal') {
       const pid = decodeURIComponent(id);
@@ -833,6 +850,7 @@ export function createAppServer({
   computeLens,
   fetchQuotes,
   fetchHistory,
+  fetchRewards,
   searchIsin,
   // Écart de suivi : rendement total justETF, séries Yahoo brutes (EUR/USD, taux US), valeurs liquidatives Amundi, pages justETF.
   // Avec un fetchHistory injecté (tests), ils ne vont jamais sur le réseau sauf s'ils sont fournis.
@@ -1458,7 +1476,7 @@ export function createAppServer({
         if (result) return send(res, 200, result);
       }
       if (/^\/api\/patrimoine(-export|-import|\/|$)/.test(url.pathname)) {
-        const result = await apiPatrimoine(req, url, getStore, { fetchQuotes, fetchHistory, getAlerts, notify, getReports, getBank, getBudget, getMcpStore, getOAuth, getToday, getLens });
+        const result = await apiPatrimoine(req, url, getStore, { fetchQuotes, fetchHistory, fetchRewards, getAlerts, notify, getReports, getBank, getBudget, getMcpStore, getOAuth, getToday, getLens });
         if (result) return send(res, 200, result);
       }
       return send(res, 404, { error: 'Not found' });

@@ -8,6 +8,7 @@ import { labelClass, labelScope, locale, t, tr } from '/i18n-client.js';
 import { $, $$, api, esc, euro, flushSaves, numOrNull, pct, pending, save, setSaveState, signedEuro, signedPct, state } from '/patrimoine-core.js';
 import { DAY, ts } from '/patrimoine-charts.js';
 import { loadToday } from '/patrimoine-overview.js';
+import { setupStaking } from '/staking-ui.js';
 import { ALLOC_SUB, NEAR_PTS, allocDisplayName, allocLogo, renderAllocation } from '/patrimoine-allocation.js';
 import { perf, renderAll } from '/patrimoine.js';
 
@@ -600,6 +601,24 @@ function refreshAllocDrawer() {
   for (const el of $$('#pos-drawer [data-bound], #pos-drawer [data-target-meta]')) el.disabled = r.targetPct === null;
 }
 
+/** Récompenses de staking importées depuis l'adresse publique (staking-ui.js). */
+const stakingHtml = setupStaking({
+  root: '#pos-drawer',
+  person: () => state.person,
+  position: () => state.data?.positions[state.posOpen],
+  data: () => state.data,
+  call: async (body) => {
+    await flushSaves();
+    return api(`/api/patrimoine/${encodeURIComponent(state.person)}/staking`, body);
+  },
+  saved: (data) => {
+    if (data.person.id !== state.person) return;
+    state.data = { bankSynced: state.data.bankSynced, ...data };
+    renderAll();
+  },
+  render: () => { if (Number.isInteger(state.posOpen)) renderPosDrawer(); },
+});
+
 function renderPosDrawer() {
   const i = state.posOpen;
   const p = state.data.positions[i];
@@ -630,6 +649,7 @@ function renderPosDrawer() {
     ${tracked && numOrNull(p.quantity) > 0 ? `<button type="button" class="btn-secondary d-move" data-pos-move="${i}">${esc(tr('+ Transaction (buy, sell…)', '+ Mouvement (achat, vente…)'))}</button>` : ''}
     ${p.indexKey && !isCash(p) && p.assetClass === 'Actions' && state.catalog.find((c) => c.key === p.indexKey)?.kind !== 'active' ? `<button type="button" class="btn-secondary d-move" data-td-measure="${esc(Number(p.leverage) > 1 ? `${p.indexKey}_x${Number(p.leverage)}` : p.indexKey)}" data-td-pos="${i}">${esc(tr('Gap vs its index (fees included)', 'Écart à son indice (frais compris)'))}</button>` : ''}
     ${isScpiLine(p) ? priceChangesHtml(p) : ''}
+    ${stakingHtml()}
     ${isCash(p) ? pendingBlock(p, i) : ''}
     ${savingsBlock(p, i)}
     ${precautionBlock(p, i)}

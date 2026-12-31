@@ -152,7 +152,7 @@ export const MOVEMENT_TYPE_HELP_EN = {
   achat: 'Quantity × price + fees.',
   vente: 'Quantity × price − fees.',
   dividende: 'Amount paid out (leaves the line).',
-  reinvesti: 'Dividend or rent reinvested in units: quantity × price. No new money: performance counts it as a gain.',
+  reinvesti: 'Dividend or rent reinvested in units: quantity × price. No new money: performance counts it as a gain. Staking reward: price 0.',
   impot: 'Tax paid out of pocket for this line (REIT/SCPI rents…): counted as a contribution, so performance becomes net of tax.',
   versement: 'Money paid into the account (or into an asset without a quote, such as a euro fund).',
   retrait: 'Money withdrawn from the account (or from an asset without a quote).',

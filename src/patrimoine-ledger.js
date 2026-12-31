@@ -12,7 +12,7 @@ export const MOVEMENT_TYPES = {
   achat: { label: 'Achat', help: 'Quantité × prix + frais.' },
   vente: { label: 'Vente', help: 'Quantité × prix − frais.' },
   dividende: { label: 'Dividende / coupon', help: 'Montant versé (sort de la ligne).' },
-  reinvesti: { label: 'Dividende réinvesti', help: 'Dividende ou loyer réinvesti en parts : quantité × prix. Pas d’argent nouveau, la performance le compte comme un gain.' },
+  reinvesti: { label: 'Dividende réinvesti', help: 'Dividende ou loyer réinvesti en parts : quantité × prix. Pas d’argent nouveau, la performance le compte comme un gain. Récompense de staking : prix 0.' },
   impot: { label: 'Impôt payé', help: 'Impôt payé de votre poche pour cette ligne (loyers de SCPI…) : compté comme un apport, la performance devient nette d’impôt.' },
   versement: { label: 'Versement', help: 'Argent versé sur l’enveloppe (ou sur un support sans cours, comme un fonds euros).' },
   retrait: { label: 'Retrait', help: 'Argent retiré de l’enveloppe (ou d’un support sans cours).' },

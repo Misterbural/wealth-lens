@@ -383,6 +383,24 @@ async function hyperliquidHistory(coins, from) {
   return [];
 }
 
+/** Réponse delegatorRewards d'Hyperliquid → [{ time (ms), amount }] (récompenses de délégation et commissions de validateur). */
+export function parseHyperliquidRewards(rows) {
+  if (!Array.isArray(rows)) throw new Error('Réponse inattendue de api.hyperliquid.xyz');
+  return rows.map((r) => ({ time: Number(r?.time), amount: Number(r?.totalAmount) })).filter((r) => Number.isFinite(r.time) && r.amount > 0).sort((a, b) => a.time - b.time);
+}
+
+/** Récompenses de staking versées à une adresse publique Hyperliquid (API publique, sans clé). */
+export async function fetchHyperliquidRewards(address) {
+  const res = await fetch(HYPERLIQUID, {
+    method: 'POST',
+    headers: { ...UA, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'delegatorRewards', user: address }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} sur api.hyperliquid.xyz`);
+  return parseHyperliquidRewards(await res.json());
+}
+
 /** Bougies candleSnapshot d'Hyperliquid → [{ date, price }] (clôture du jour, en dollars). */
 export function parseHyperliquidCandles(candles) {
   const byDay = new Map();
