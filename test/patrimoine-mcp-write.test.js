@@ -229,6 +229,12 @@ test('MCP : double verrou (env × UI), nouveaux outils lecture, et refus en mode
     assert.equal(line.plusValueEchangesNonImposee, 150);
     assert.equal((await mark([sale], { echange: false })).result.structuredContent.modifiees, 1);
     assert.deepEqual(await swaps(), [0.1]);
+    // Vraie vente ensuite : le gain reporté correspondant entre dans la plus-value réalisée.
+    // Coût 1 000 € ; échange de 0,1 pour 150 € (50 € reportés) ; ventes en euros de 0,2 avant l'échange (+100 €), puis de 0,35 au prix coûtant : 50 × 350 / 700 = 25 €.
+    await callTool(port, 'add_movement', { ...crypto, date: '2026-03-05', type: 'vente', quantite: 0.35, montant: 350, cle_idempotence: 'sw-5' });
+    const after = (await callTool(port, 'get_positions', { personne: 'alice', recherche: 'bitcoin' })).result.structuredContent.positions[0];
+    assert.equal(after.dontGainsDEchangeDevenusImposables, 25);
+    assert.equal(after.plusValueRealisee, 125);
     const notCrypto = await callTool(port, 'add_movement', { personne: 'alice', date: '2026-04-02', type: 'vente', enveloppe: 'PEA', support: 'ETF World', isin: 'FR0011869353', quantite: 1, prix: 100, echange_crypto: true, cle_idempotence: 'sw-4' });
     assert.equal(notCrypto.result.isError, true);
   } finally {

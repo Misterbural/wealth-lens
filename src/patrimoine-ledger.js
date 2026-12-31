@@ -120,9 +120,8 @@ const sortMovements = (ms) => [...ms].sort((a, b) => a.date.localeCompare(b.date
  */
 export const isSwap = (m) => m?.type === 'vente' && !!m.swap;
 
-/** Cette vente peut-elle être marquée « échange » ? Seulement pour une crypto (classe de la ligne ou type de l'enveloppe). */
-export function canSwap(m, { positions = [], accounts = [] } = {}) {
-  if (m?.type !== 'vente' || !m.label) return false;
+/** Mouvement d'une crypto : classe de sa ligne dans Positions, à défaut type de son enveloppe. */
+function isCryptoLine(m, { positions = [], accounts = [] } = {}) {
   const p = positions.find((x) => positionKey(x) === positionKey(m));
   if (p) return p.assetClass === 'Crypto';
   const env = norm(m.envelope);
@@ -130,39 +129,53 @@ export function canSwap(m, { positions = [], accounts = [] } = {}) {
   return (kind || guessKind(m.envelope, positions.filter((x) => norm(x.envelope) === env))) === 'Crypto';
 }
 
+/** Cette vente peut-elle être marquée « échange » ? Seulement pour une crypto. */
+export const canSwap = (m, context) => m?.type === 'vente' && !!m.label && isCryptoLine(m, context);
+
 /**
  * Situation de chaque ligne d'après le journal (prix moyen pondéré, méthode française).
- * Renvoie Map clé → { key, envelope, label, isin, quantity, cost, pru, realized, deferred, dividends,
- *   invested, withdrawn, first, last, lots: [{ date, quantity }], count }.
- * realized : gain des ventes ; deferred : gain des échanges crypto, non imposable (voir isSwap).
+ * Renvoie Map clé → { key, envelope, label, isin, quantity, cost, pru, realized, deferred, recaptured,
+ *   dividends, invested, withdrawn, first, last, lots: [{ date, quantity }], count }.
+ * realized : gain des ventes par rapport au PRU ; deferred : gain des échanges crypto, non imposable
+ * (voir isSwap) ; recaptured : gains d'échange reportés que les vraies ventes de la ligne rendent
+ * imposables. Gain imposable des ventes = realized + recaptured.
+ * context : { positions, accounts }, pour reconnaître les cryptos (à défaut, d'après le nom de l'enveloppe).
  */
-export function ledger(movements) {
-  return replay(movements).lines;
+export function ledger(movements, context) {
+  return replay(movements, context).lines;
 }
 
 /**
- * Gains d'échange encore reportés dans chaque enveloppe : Map enveloppe normalisée → euros (négatif
- * pour une perte). La crypto reçue entre au journal à sa valeur du jour, plus haute que l'argent
- * vraiment dépensé : l'écart est à ôter de la base imposable. Une vraie vente en rend une part
- * imposable, dans la proportion du coût vendu.
+ * Gains d'échange encore reportés, par enveloppe : Map enveloppe normalisée → euros (négatif pour une
+ * perte). La crypto reçue entre au journal à sa valeur du jour, plus haute que l'argent vraiment
+ * dépensé : l'écart est à ôter de la base imposable. Le report est suivi sur l'ensemble des cryptos,
+ * comme la règle fiscale (portefeuille global) : la crypto reçue peut être dans une autre enveloppe.
+ * Il est réparti entre les enveloppes selon le coût des cryptos qu'elles détiennent.
  */
-export function deferredGains(movements) {
-  return new Map([...replay(movements).envelopes].map(([name, e]) => [name, e.deferred]));
+export function deferredGains(movements, context) {
+  const { lines, pool } = replay(movements, context);
+  const out = new Map();
+  if (!(pool.cost > 1e-6)) return out;
+  for (const l of lines.values()) {
+    if (!pool.keys.has(l.key) || !(l.cost > 0)) continue;
+    const env = norm(l.envelope);
+    out.set(env, (out.get(env) ?? 0) + (pool.deferred * l.cost) / pool.cost);
+  }
+  return out;
 }
 
-function replay(movements) {
+function replay(movements, context) {
   const out = new Map();
-  const envelopes = new Map(); // enveloppe → { cost, deferred }
+  // Ensemble des cryptos, toutes enveloppes confondues : lignes, coût détenu et gains d'échange reportés.
+  const pool = { keys: new Set((movements || []).filter(isSwap).map(positionKey)), cost: 0, deferred: 0 };
   for (const m of sortMovements(movements || [])) {
     if (!m.label && (m.type === 'versement' || m.type === 'retrait')) continue;
     const key = positionKey(m);
     if (!out.has(key)) {
-      out.set(key, { key, envelope: m.envelope, label: m.label, isin: m.isin, quantity: 0, cost: 0, pru: null, realized: 0, deferred: 0, dividends: 0, invested: 0, withdrawn: 0, first: m.date, last: m.date, lots: [], count: 0 });
+      if (isCryptoLine(m, context)) pool.keys.add(key);
+      out.set(key, { key, envelope: m.envelope, label: m.label, isin: m.isin, quantity: 0, cost: 0, pru: null, realized: 0, deferred: 0, recaptured: 0, dividends: 0, invested: 0, withdrawn: 0, first: m.date, last: m.date, lots: [], count: 0 });
     }
     const l = out.get(key);
-    const envKey = norm(m.envelope);
-    if (!envelopes.has(envKey)) envelopes.set(envKey, { cost: 0, deferred: 0 });
-    const env = envelopes.get(envKey);
     const costBefore = l.cost;
     l.count++;
     l.last = m.date;
@@ -187,11 +200,16 @@ function replay(movements) {
       const gain = -flow - sold * pru;
       if (isSwap(m)) {
         l.deferred += gain;
-        env.deferred += gain;
+        pool.deferred += gain;
       } else {
         l.realized += gain;
-        const left = env.cost - sold * pru;
-        env.deferred = left > 1e-6 ? env.deferred * (left / env.cost) : 0;
+        if (pool.keys.has(key)) {
+          // Sortie en euros : la part du report qui correspond au coût vendu devient imposable.
+          const left = pool.cost - sold * pru;
+          const released = left > 1e-6 ? pool.deferred * (1 - left / pool.cost) : pool.deferred;
+          l.recaptured += released;
+          pool.deferred -= released;
+        }
       }
       l.cost -= sold * pru;
       l.quantity -= sold;
@@ -232,9 +250,9 @@ function replay(movements) {
       l.cost = Math.max(0, l.cost - (num(m.amount) ?? 0));
     }
     l.pru = l.quantity > 0 ? l.cost / l.quantity : null;
-    env.cost += l.cost - costBefore;
+    if (pool.keys.has(key)) pool.cost += l.cost - costBefore;
   }
-  return { lines: out, envelopes };
+  return { lines: out, pool };
 }
 
 /**
@@ -1418,12 +1436,14 @@ export function remainingContributions({ movements, positions = [], initial = 0,
  * account : { name, kind, opened, contributions } ; positions de l'enveloppe ;
  * movements : journal (PRU, versements) ; prices : cours enregistrés (valeur de l'enveloppe aux dates
  * de retrait, facultatif) ; options : { avAllowance, avShare, date } ;
+ * context : { positions, accounts } de tout le patrimoine, pour suivre les échanges crypto d'une
+ * enveloppe à l'autre (à défaut, cette enveloppe seule est connue) ;
  * avShare : part de l'abattement annuel de l'assurance-vie revenant à ce contrat (0 à 1, voir saleTaxes).
  * Renvoie { name, kind, value, basis, basisSource, gain, tax, net, rate, opened, years,
  *   unlockDate, unlocked, waitSaving, warning, notes, missing, deferred }.
  * deferred : gains d'échange crypto reportés, déjà ôtés de basis (0 hors crypto).
  */
-export function saleTax({ account, positions, movements, prices = [], avAllowance = 4600, avShare = 1, date = today() }) {
+export function saleTax({ account, positions, movements, prices = [], avAllowance = 4600, avShare = 1, date = today(), context = { positions, accounts: [account] } }) {
   const kind = account.kind || guessKind(account.name, positions);
   const value = positions.reduce((s, p) => s + positionValue(p), 0);
   const book = ledger(movements);
@@ -1440,6 +1460,7 @@ export function saleTax({ account, positions, movements, prices = [], avAllowanc
   const linesCost = perLine.reduce((s, l) => s + (l.cost ?? 0), 0);
   let basis = null;
   let basisSource = null;
+  let sharedSwaps = false; // report d'échanges réparti entre plusieurs enveloppes crypto
   if (['PEA', 'PEA-PME', 'AV', 'PEE', 'PER'].includes(kind) && (initial !== null || contrib)) {
     const left = remainingContributions({ movements: envMovements, positions, initial: initial ?? 0, prices, date });
     basis = left.basis;
@@ -1448,9 +1469,11 @@ export function saleTax({ account, positions, movements, prices = [], avAllowanc
   } else if (linesKnown && perLine.length && !['PEA', 'PEA-PME', 'AV', 'PEE', 'PER'].includes(kind)) {
     basis = linesCost;
     basisSource = 'pru';
-    if (kind === 'Crypto') {
+    if (kind === 'Crypto' || kind === 'CTO') {
       // Échanges entre cryptos : le gain n'est pas imposé sur le moment, il l'est à la sortie en euros.
-      basis = Math.max(0, linesCost - (deferredGains(envMovements).get(norm(account.name)) ?? 0));
+      const deferred = deferredGains(movements, context);
+      basis = Math.max(0, linesCost - (deferred.get(norm(account.name)) ?? 0));
+      sharedSwaps = deferred.size > 1;
       out.deferred = linesCost - basis;
     }
   } else if (['Livret', 'Compte'].includes(kind)) {
@@ -1530,6 +1553,7 @@ export function saleTax({ account, positions, movements, prices = [], avAllowanc
         notes.push(out.deferred > 0
           ? ui(`Échanges en stablecoin ou entre cryptos : ${amount} de gains non imposés sur le moment, reportés dans la plus-value ci-dessus jusqu’à la conversion en euros.`, `Swaps into stablecoins or other crypto: ${amount} of gains not taxed at the time, carried into the gain above until conversion to euros.`)
           : ui(`Échanges en stablecoin ou entre cryptos : ${amount} de pertes non déduites sur le moment, reportées dans la plus-value ci-dessus jusqu’à la conversion en euros.`, `Swaps into stablecoins or other crypto: ${amount} of losses not deducted at the time, carried into the gain above until conversion to euros.`));
+        if (sharedSwaps) notes.push(ui('Report des échanges suivi sur toutes vos enveloppes crypto, puis réparti entre elles selon le coût des cryptos détenues.', 'Carried-forward swaps are tracked across all your crypto accounts, then split between them by the cost of the crypto held.'));
       }
       if (kind !== 'Crypto') notes.push(ui('Moins-values imputables sur les plus-values des 10 années suivantes.', 'Losses can be offset against gains over the next 10 years.'));
       break;
@@ -1603,7 +1627,7 @@ export function saleTax({ account, positions, movements, prices = [], avAllowanc
  * accounts : liste d'accountList() ; positions : toutes les positions.
  */
 export function saleTaxes({ accounts, positions = [], ...options }) {
-  const one = (account, avShare) => saleTax({ ...options, account, positions: positions.filter((p) => (p.envelope || 'Sans enveloppe') === account.name), avShare });
+  const one = (account, avShare) => saleTax({ context: { positions, accounts }, ...options, account, positions: positions.filter((p) => (p.envelope || 'Sans enveloppe') === account.name), avShare });
   const list = accounts.map((a) => one(a, 1));
   const gainOf = (r) => Math.max(0, r.gain ?? 0);
   const av = list.filter((r) => r.kind === 'AV' && gainOf(r) > 0);

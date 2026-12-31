@@ -78,7 +78,7 @@ export function toolDefinitions(people) {
     {
       name: 'get_positions',
       title: 'Positions',
-      description: 'Lignes détenues : enveloppe, support, ISIN, classe, poche, quantité, cours, valeur, poids, et d’après le journal des mouvements PRU, montant investi et plus-value latente. Filtres facultatifs.',
+      description: 'Lignes détenues : enveloppe, support, ISIN, classe, poche, quantité, cours, valeur, poids, et d’après le journal des mouvements PRU, montant investi et plus-value latente. plusValueRealisee comprend les gains d’échange crypto devenus imposables lors d’une vente en euros. Filtres facultatifs.',
       inputSchema: obj({
         enveloppe: { type: 'string', description: 'Ne garder qu’une enveloppe (ex. PEA, CTO, Assurance-vie…), recherche partielle sans casse.' },
         classe: { type: 'string', description: 'Ne garder qu’une classe d’actifs (Actions, Obligations, SCPI, Crypto, Fonds euros, Liquidités…).' },
@@ -298,7 +298,7 @@ function synthese(data) {
 }
 
 function positionsTool(data, args) {
-  const book = ledger(data.movements);
+  const book = ledger(data.movements, { positions: data.positions, accounts: data.accounts });
   const all = data.positions.filter((p) => Number.isFinite(positionValue(p)));
   const total = all.reduce((s, p) => s + positionValue(p), 0);
   const env = text(args.enveloppe);
@@ -333,7 +333,8 @@ function positionsTool(data, args) {
           investi: r0(cost),
           plusValueLatente: r0(value - cost),
           plusValueLatentePct: cost > 0 ? r2(((value - cost) / cost) * 100) : null,
-          plusValueRealisee: r0(l.realized),
+          plusValueRealisee: r0(l.realized + l.recaptured),
+          ...(Math.abs(l.recaptured) >= 0.5 && { dontGainsDEchangeDevenusImposables: r0(l.recaptured) }),
           ...(Math.abs(l.deferred) >= 0.5 && { plusValueEchangesNonImposee: r0(l.deferred) }),
           dividendes: r0(l.dividends),
           premierMouvement: l.first,
