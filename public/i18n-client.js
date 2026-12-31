@@ -18,6 +18,8 @@ import {
   localeOf,
   movementTypeHelp,
   movementTypeLabel,
+  SWAP_HELP,
+  SWAP_LABEL,
   normalizeLang,
   SUPPORTED_LANGS,
   repartitionLabelI18n,
@@ -136,6 +138,9 @@ export const labelScope = (sc) => scopeLabel(sc, currentLang);
 export const labelRepartition = (lbl) => repartitionLabelI18n(lbl, currentLang);
 export const labelBondSleeve = (sl) => bondSleeveLabel(sl, currentLang);
 export const labelMovementType = (tp) => movementTypeLabel(tp, currentLang);
+export const swapHelp = () => SWAP_HELP[currentLang];
+/** Nom d'un mouvement du journal : son type, ou « Échange crypto » pour une vente sans retour en euros. */
+export const labelMovement = (m) => (m.type === 'vente' && m.swap ? SWAP_LABEL[currentLang] : labelMovementType(m.type));
 export const labelMovementHelp = (tp, frHelp) => movementTypeHelp(tp, currentLang, frHelp);
 export const labelAccountKind = (k) => accountKindLabel(k, currentLang);
 export const labelBudgetCategory = (cat) => budgetCategoryLabel(cat, currentLang);

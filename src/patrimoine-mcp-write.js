@@ -7,7 +7,7 @@
 
 import crypto from 'node:crypto';
 
-import { ledger, MOVEMENT_TYPES, positionKey } from './patrimoine-ledger.js';
+import { canSwap, ledger, MOVEMENT_TYPES, positionKey } from './patrimoine-ledger.js';
 import { ASSET_CLASSES, canBePrecaution, isValueClass, parisDate, planEntryDate, targetsAt } from './patrimoine-model.js';
 import { toggleTodo } from './patrimoine-todos.js';
 import { normalizeCategoryName } from './budget-model.js';
@@ -317,6 +317,7 @@ const WRITE_TOOL_META = [
   { name: 'manage_task', scope: 'suivi:write', bucket: 'write', idempotent: false },
   { name: 'manage_note', scope: 'suivi:write', bucket: 'write', idempotent: false },
   { name: 'add_movement', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
+  { name: 'mark_crypto_swaps', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
   { name: 'update_position', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
   { name: 'update_profile', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
   { name: 'record_monthly_statement', scope: 'portefeuille:write', bucket: 'write', idempotent: true },
@@ -530,10 +531,33 @@ export function writeToolDefinitions(people, allowedScopes) {
         montant: { type: 'number', description: 'Montant en euros (versement, retrait, dividende, frais).' },
         frais: { type: 'number', description: 'Frais de courtage en euros.' },
         note: { type: 'string' },
+        echange_crypto: { type: 'boolean', default: false, description: 'Vente d’une crypto contre un stablecoin ou une autre crypto, sans retour en euros : gain non imposable, reporté.' },
         classe: { type: 'string', enum: ASSET_CLASSES, description: 'Classe d’actifs si nouveau support.' },
         cle_idempotence: { type: 'string', description: 'Clé unique anti-doublon.' },
         dry_run: { type: 'boolean', default: false },
       }, ['date', 'type', 'enveloppe', 'cle_idempotence']),
+    },
+    {
+      name: 'mark_crypto_swaps',
+      scope: 'portefeuille:write',
+      title: 'Marquer des ventes crypto comme échanges',
+      description: 'Marque des ventes crypto déjà au journal comme échanges (passage en stablecoin ou dans une autre crypto, sans retour en euros) : leur gain n’est plus une plus-value réalisée imposable, il est reporté jusqu’à la conversion en euros. echange=false les remet en ventes en euros. Quantités, montants et notes ne changent pas. Tout ou rien : une vente introuvable ou ambiguë annule le lot.',
+      inputSchema: obj({
+        enveloppe: { type: 'string', description: 'Enveloppe exacte des ventes.' },
+        ventes: {
+          type: 'array', minItems: 1, maxItems: 200, description: 'Ventes à marquer (voir get_movements, type=vente).',
+          items: {
+            type: 'object', additionalProperties: false, required: ['date', 'support'],
+            properties: {
+              date: { type: 'string', description: 'Date AAAA-MM-JJ.' },
+              support: { type: 'string', description: 'Nom exact du support.' },
+              quantite: { type: 'number', description: 'Quantité vendue, pour départager deux ventes du même jour.' },
+            },
+          },
+        },
+        echange: { type: 'boolean', default: true, description: 'true = échange non imposable, false = vente en euros.' },
+        dry_run: { type: 'boolean', default: false, description: 'Prévisualise sans écrire.' },
+      }, ['enveloppe', 'ventes']),
     },
     {
       name: 'update_position',
@@ -1260,6 +1284,10 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
         fees: args.frais ?? null,
         note: args.note ? String(args.note).trim() : null,
       };
+      if (args.echange_crypto) {
+        if (!canSwap(mv, { positions: [...positions, ...(args.classe ? [{ ...mv, assetClass: args.classe }] : [])], accounts: data.accounts })) throw new ToolError('echange_crypto : seulement pour la vente d’une crypto.');
+        mv.swap = true;
+      }
       movements.push(mv);
       movements.sort((a, b) => a.date.localeCompare(b.date));
 
@@ -1301,6 +1329,35 @@ export async function executeWriteTool(name, id, args, { store, mcpStore, getBud
       ok = true;
       summary = `${dryRun ? '[dry_run] ' : ''}mouvement ${mv.type} ${mv.envelope}${mv.label ? ` · ${mv.label}` : ''}`;
       return result;
+    }
+
+    if (name === 'mark_crypto_swaps') {
+      const data = store.read(id);
+      const movements = structuredClone(data.movements || []);
+      const low = (v) => String(v ?? '').trim().toLowerCase();
+      const swap = args.echange !== false;
+      const asked = Array.isArray(args.ventes) ? args.ventes : [];
+      if (!asked.length || asked.length > 200) throw new ToolError('ventes : de 1 à 200 ventes attendues.');
+      const picked = new Set();
+      for (const v of asked) {
+        const what = `${v?.support} du ${v?.date}`;
+        const found = movements.filter((m) => m.type === 'vente' && m.date === v?.date && low(m.envelope) === low(args.enveloppe) && low(m.label) === low(v?.support) && (v.quantite === undefined || Math.abs(Number(m.quantity) - Number(v.quantite)) <= 1e-8));
+        if (!found.length) throw new ToolError(`Vente introuvable : ${what}.`);
+        if (found.length > 1) throw new ToolError(`Plusieurs ventes : ${what}. Préciser la quantité.`);
+        if (!canSwap(found[0], { positions: data.positions, accounts: data.accounts })) throw new ToolError(`Pas une crypto : ${what}.`);
+        picked.add(found[0]);
+      }
+      let changed = 0;
+      for (const m of picked) {
+        if (!!m.swap === swap) continue;
+        if (swap) m.swap = true;
+        else delete m.swap;
+        changed++;
+      }
+      if (!dryRun && changed) store.write(id, 'movements', movements, data.revisions?.movements);
+      ok = true;
+      summary = `${dryRun ? '[dry_run] ' : ''}${changed} vente(s) crypto ${swap ? 'marquée(s) échange' : 'remise(s) en vente en euros'} (${args.enveloppe})`;
+      return { dryRun, modifiees: changed, dejaAJour: picked.size - changed, ventes: [...picked].map((m) => ({ date: m.date, support: m.label, quantite: m.quantity, echangeCrypto: !!m.swap })) };
     }
 
     if (name === 'update_position') {

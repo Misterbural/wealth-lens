@@ -2,7 +2,7 @@
 // Core mobile module for Wealth Lens (/app): state, API, formatting, bottom sheets, and chart touch.
 import { addMonths, buildCurve, currentMonth, isMonth, monthIndex, parisDate, settingsPatch } from '/patrimoine-model.js';
 import {
-  adoptServerLang, applyStaticI18n, getLang, labelAccountKind, labelBondSleeve, labelBudgetCategory, labelClass, labelCountry, labelMovementHelp, labelMovementType, labelRepartition, labelScope, labelSector, locale, setLang, t, tr,
+  adoptServerLang, applyStaticI18n, getLang, labelAccountKind, labelBondSleeve, labelBudgetCategory, labelClass, labelCountry, labelMovement, labelMovementHelp, labelMovementType, labelRepartition, labelScope, labelSector, locale, setLang, swapHelp, t, tr,
 } from '/i18n-client.js';
 import { copyForgotten, forgetLocalCopy } from '/local-copy.js';
 
@@ -10,7 +10,7 @@ import { copyForgotten, forgetLocalCopy } from '/local-copy.js';
 if (typeof document !== 'undefined') applyStaticI18n();
 
 export {
-  getLang, labelAccountKind, labelBondSleeve, labelBudgetCategory, labelClass, labelCountry, labelMovementHelp, labelMovementType, labelRepartition, labelScope, labelSector, locale, setLang, t, tr,
+  getLang, labelAccountKind, labelBondSleeve, labelBudgetCategory, labelClass, labelCountry, labelMovement, labelMovementHelp, labelMovementType, labelRepartition, labelScope, labelSector, locale, setLang, swapHelp, t, tr,
 };
 
 export function clearPeopleCache() {

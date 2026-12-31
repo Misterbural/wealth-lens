@@ -2,11 +2,11 @@
 // « Fiscalité » (impôt estimé en cas de vente, enveloppe par enveloppe) de la
 // page /patrimoine. Les calculs sont dans src/patrimoine-ledger.js.
 import {
-  ACCOUNT_KINDS, accountList, benchAu, benchDans, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, CRYPTO_BENCHMARK, isBondKey, isCryptoKey, orderGroups, isScpiKey, isEquityKey, buyPriceAt, priceChanges, costBasis, FEE_KINDS, FEE_PERIODS, frDate, gainStart, groupKeys, ledger, perfMovements, mergeIndexQuotes, priceIndex, ledgerFor, marketPrice, MOVEMENT_TYPES, PERIODS, performance, positionKey, saleTaxes, saleTaxSummary, sessionPerformance, startingMovements, timeAxis,
+  ACCOUNT_KINDS, accountList, benchAu, benchDans, BENCHMARKS, benchmarkKey, BOND_BENCHMARKS, bondSleeveOfKey, CRYPTO_BENCHMARK, isBondKey, isCryptoKey, orderGroups, isScpiKey, isEquityKey, buyPriceAt, canSwap, priceChanges, costBasis, FEE_KINDS, FEE_PERIODS, frDate, gainStart, groupKeys, ledger, perfMovements, mergeIndexQuotes, priceIndex, ledgerFor, marketPrice, MOVEMENT_TYPES, PERIODS, performance, positionKey, saleTaxes, saleTaxSummary, sessionPerformance, startingMovements, timeAxis,
 } from '/patrimoine-ledger.js';
 import { ASSET_CLASSES, isValueClass, isLongTerm, parisDate, positionValue, totals } from '/patrimoine-model.js';
 import { envelopeLogo, INSTITUTION_LIST, logoHtml } from '/brand-logos.js';
-import { labelAccountKind, labelMovementHelp, labelMovementType, locale, t, tr } from '/i18n-client.js';
+import { labelAccountKind, labelMovement, labelMovementHelp, labelMovementType, locale, swapHelp, t, tr } from '/i18n-client.js';
 import { askConfirm, confirmDelete } from '/confirm-dialog.js';
 import { curveNotes, perfBreaks } from '/perf-gaps.js';
 
@@ -636,6 +636,19 @@ export function setupPerf(ctx) {
     // Nouveau support (saisie libre) : sa classe, pour la ligne créée dans Positions.
     $('#mv-class-wrap').hidden = !(OPENS_LINE.includes(t) && $('#mv-line').value === '');
     $('#mv-help').textContent = labelMovementHelp(t, MOVEMENT_TYPES[t]?.help);
+    updateSwapField();
+  }
+
+  const swappable = (m) => canSwap(m, { positions: data().positions, accounts: accounts() });
+  const formMovement = () => ({ type: $('#mv-type').value, envelope: $('#mv-envelope').value.trim(), label: $('#mv-label').value.trim(), isin: $('#mv-isin').value.trim() });
+
+  /** Case « échange » du formulaire : seulement pour la vente d'une crypto. */
+  function updateSwapField() {
+    const shown = swappable(formMovement());
+    $('#mv-swap-wrap').hidden = !shown;
+    $('#mv-swap-wrap').title = swapHelp();
+    $('#mv-swap-label').textContent = tr('Swap to stablecoin or other crypto (not taxable)', 'Échange en stablecoin ou autre crypto (non imposable)');
+    if (!shown) $('#mv-swap').checked = false;
   }
 
   function fillFromLine() {
@@ -645,6 +658,7 @@ export function setupPerf(ctx) {
     $('#mv-envelope').value = p.envelope || '';
     $('#mv-label').value = p.label || '';
     $('#mv-isin').value = p.isin || '';
+    updateSwapField();
     const type = $('#mv-type').value;
     // SCPI : achat et loyer réinvesti au prix de souscription du jour, vente au prix de retrait.
     const buy = ['achat', 'reinvesti'].includes(type) ? buyPriceAt(state.priceChanges?.[positionKey(p)] || priceChanges(local.index, positionKey(p)), $('#mv-date').value || parisDate()) : null;
@@ -667,6 +681,7 @@ export function setupPerf(ctx) {
       fees: f.fees ? num($('#mv-fees').value) : null,
       note: $('#mv-note').value.trim() || null,
     };
+    if ($('#mv-swap').checked && swappable(m)) m.swap = true;
     const err = (msg) => {
       $('#mv-help').innerHTML = `<span class="neg">${esc(msg)}</span>`;
     };
@@ -684,10 +699,11 @@ export function setupPerf(ctx) {
     const created = !known && OPENS_LINE.includes(type) && m.quantity > 0;
     alignQuantities(new Set([positionKey(m)]), created ? { ...m, assetClass: $('#mv-class').value || 'Actions' } : null);
     for (const id of ['mv-quantity', 'mv-price', 'mv-amount', 'mv-fees', 'mv-note']) $(`#${id}`).value = '';
+    $('#mv-swap').checked = false;
     renderMovements();
     $('#mv-help').textContent = tr(
-      `${labelMovementType(type)} on ${frDate(m.date)} added${created ? ': new line created in Positions' : ''}.`,
-      `${MOVEMENT_TYPES[type].label} du ${frDate(m.date)} ajouté${created ? ' : nouvelle ligne créée dans Positions' : ''}.`,
+      `${labelMovement(m)} on ${frDate(m.date)} added${created ? ': new line created in Positions' : ''}.`,
+      `${m.swap ? labelMovement(m) : MOVEMENT_TYPES[type].label} du ${frDate(m.date)} ajouté${created ? ' : nouvelle ligne créée dans Positions' : ''}.`,
     );
   }
 
@@ -712,7 +728,7 @@ export function setupPerf(ctx) {
       <tbody>${shown
         .map(([m, i]) => {
           const gross = num(m.amount) ?? (num(m.quantity) !== null && num(m.price) !== null ? m.quantity * m.price : null);
-          return `<tr><td>${frDate(m.date)}</td><td>${esc(labelMovementType(m.type))}</td><td>${esc(m.envelope || '')}</td><td class="mv-label">${esc(m.label || '—')}</td>
+          return `<tr><td>${frDate(m.date)}</td><td>${esc(labelMovement(m))}${swappable(m) ? `<label class="check mv-swap" title="${esc(swapHelp())}"><input type="checkbox" data-mv-swap="${i}" ${m.swap ? 'checked' : ''} aria-label="${esc(tr(`Swap, not taxable: ${m.label}, ${frDate(m.date)}`, `Échange non imposable : ${m.label}, ${frDate(m.date)}`))}"> ${tr('Swap, not taxable', 'Échange, non imposable')}</label>` : ''}</td><td>${esc(m.envelope || '')}</td><td class="mv-label">${esc(m.label || '—')}</td>
           <td class="num">${num(m.quantity) === null ? '' : esc(Number(m.quantity).toLocaleString(locale(), { maximumFractionDigits: 8 }))}</td><td class="num">${m.type === 'reprise' && m.quantity ? `<input type="number" class="money pru-input" step="any" min="0" data-mv-pru="${i}" value="${m.price ?? ''}" aria-label="${esc(tr(`Average cost of ${m.label}`, `PRU de ${m.label}`))}" title="${esc(tr('Average cost per unit shown by your broker', 'PRU (prix de revient unitaire) affiché par votre courtier'))}">` : m.price !== null && m.price !== undefined ? unitPrice(m.price) : ''}</td><td class="num">${gross !== null ? euro(gross, 2) : ''}</td>
           <td class="num">${m.fees ? euro(m.fees, 2) : ''}</td><td class="small muted mv-note">${esc(maskText(m.note || ''))}</td>
           <td><button type="button" class="icon-btn" data-del-mv="${i}" aria-label="${esc(tr('Delete this transaction', 'Supprimer ce mouvement'))}">✕</button></td></tr>`;
@@ -746,7 +762,7 @@ export function setupPerf(ctx) {
       <tbody>${results
         .filter((r) => r.value > 0 || r.basis)
         .map((r) => {
-          const basisNote = { versements: tr('net deposits', 'versements nets'), pru: tr('avg. cost', 'PRU'), capital: 'capital' }[r.basisSource] || '';
+          const basisNote = { versements: tr('net deposits', 'versements nets'), pru: Math.abs(r.deferred) >= 0.5 ? tr('avg. cost, swaps carried forward', 'PRU, échanges reportés') : tr('avg. cost', 'PRU'), capital: 'capital' }[r.basisSource] || '';
           let advantage = '—';
           if (r.unlockDate) advantage = r.unlocked === false || r.kind === 'SCPI' ? `<span class="warn-text">${tr('from', 'à partir du')} ${frDate(r.unlockDate)}</span>` : `${tr('acquired since', 'acquis depuis le')} ${frDate(r.unlockDate)}`;
           else if (r.missing.includes('date d’ouverture')) advantage = `<span class="muted">${tr('opening date?', 'date d’ouverture ?')}</span>`;
@@ -869,6 +885,17 @@ export function setupPerf(ctx) {
     }
     if (el.id === 'mv-type') return updateFormFields();
     if (el.id === 'mv-line') return fillFromLine();
+    if (el.id === 'mv-envelope' || el.id === 'mv-label') return updateSwapField();
+    if (el.matches('[data-mv-swap]')) {
+      const i = el.dataset.mvSwap;
+      const m = movements()[i];
+      if (!m) return;
+      if (el.checked) m.swap = true;
+      else delete m.swap;
+      save('movements', 0);
+      renderJournal();
+      return $(`[data-mv-swap="${i}"]`)?.focus({ preventScroll: true });
+    }
     if (el.id === 'mv-filter') {
       local.filter = el.value;
       return renderJournal();
@@ -926,7 +953,7 @@ export function setupPerf(ctx) {
     const el = e.target.closest('[data-del-mv]');
     if (!el) return;
     const m = movements()[el.dataset.delMv];
-    if (!m || !(await confirmDelete(`${labelMovementType(m.type)} (${frDate(m.date)})`, tr('Position quantity will be recalculated from the ledger.', 'La quantité de la position est recalculée d’après le journal.')))) return;
+    if (!m || !(await confirmDelete(`${labelMovement(m)} (${frDate(m.date)})`, tr('Position quantity will be recalculated from the ledger.', 'La quantité de la position est recalculée d’après le journal.')))) return;
     const p = data().positions.find((x) => positionKey(x) === positionKey(m));
     const wasTracked = p && tracksQuantity(p);
     movements().splice(Number(el.dataset.delMv), 1);

@@ -21,7 +21,8 @@
 
 import { ALLOC_KINDS, allocation, buildCurve, currentMonth, equityExposure, isLongTerm, isPrecaution, kindBase, normalizeScope, pendingCash, planEntryDate, positionValue, realSeries, repartitionLabel, ruleAlerts, SCOPES, status, totals } from './patrimoine-model.js';
 import { goalsOverview } from './patrimoine-goals.js';
-import { ledger, MOVEMENT_TYPES, positionKey } from './patrimoine-ledger.js';
+import { SWAP_LABEL } from './i18n.js';
+import { isSwap, ledger, MOVEMENT_TYPES, positionKey } from './patrimoine-ledger.js';
 import { computeIndicators } from './patrimoine-indicators.js';
 import { recurringSummary, resolveCategoryFilter } from './budget-model.js';
 import { ruleMatches } from './budget-engine.js';
@@ -103,7 +104,7 @@ export function toolDefinitions(people) {
     {
       name: 'get_movements',
       title: 'Journal des mouvements',
-      description: `Journal des opérations (achats, ventes, versements, dividendes, frais…), du plus récent au plus ancien. Types : ${Object.entries(MOVEMENT_TYPES).map(([k, v]) => `${k} (${v.label})`).join(', ')}.`,
+      description: `Journal des opérations (achats, ventes, versements, dividendes, frais…), du plus récent au plus ancien. Types : ${Object.entries(MOVEMENT_TYPES).map(([k, v]) => `${k} (${v.label})`).join(', ')}. echangeCrypto = vente crypto sans retour en euros (stablecoin, autre crypto), non imposable.`,
       inputSchema: obj({
         depuis: { type: 'string', description: 'Date de début AAAA-MM-JJ (facultatif).' },
         jusqua: { type: 'string', description: 'Date de fin AAAA-MM-JJ (facultatif).' },
@@ -333,6 +334,7 @@ function positionsTool(data, args) {
           plusValueLatente: r0(value - cost),
           plusValueLatentePct: cost > 0 ? r2(((value - cost) / cost) * 100) : null,
           plusValueRealisee: r0(l.realized),
+          ...(Math.abs(l.deferred) >= 0.5 && { plusValueEchangesNonImposee: r0(l.deferred) }),
           dividendes: r0(l.dividends),
           premierMouvement: l.first,
         }),
@@ -438,7 +440,8 @@ function mouvements(data, args) {
     mouvements: list.slice(0, limit).map((m) => ({
       date: m.date,
       type: m.type,
-      libelleType: MOVEMENT_TYPES[m.type]?.label || m.type,
+      libelleType: isSwap(m) ? SWAP_LABEL.fr : MOVEMENT_TYPES[m.type]?.label || m.type,
+      ...(isSwap(m) && { echangeCrypto: true }),
       enveloppe: m.envelope || null,
       support: m.label || null,
       isin: m.isin || null,

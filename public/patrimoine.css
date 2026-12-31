@@ -483,6 +483,7 @@ label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 0.8
 .mv-form .grow input, .mv-form .grow select { width: 100%; }
 .mv-form input[type="number"] { width: 130px; }
 .mv-help { flex-basis: 100%; margin: 0; }
+#mv-table label.mv-swap { margin-top: 2px; font-size: 0.78rem; color: var(--text-2); white-space: nowrap; }
 .warn-text { color: var(--warn-text, var(--text)); font-weight: 550; }
 .tax-warning td { padding-top: 0; border-top: 0; white-space: normal; }
 .tax-warning .alert { margin: 0 0 6px; }
@@ -884,7 +885,8 @@ label.stk-choice:has(input:disabled) { opacity: 0.55; cursor: default; }
 .card > .row + .row { margin-top: 12px; }
 .card > .row + .orders { margin-top: 14px; }
 /* Formulaire des mouvements : champs et listes à la même hauteur, libellés alignés ; filtre détaché. */
-.mv-form :is(input, select) { height: 38px; box-sizing: border-box; }
+.mv-form :is(input:not([type="checkbox"]), select) { height: 38px; box-sizing: border-box; }
+.mv-form label.check { min-height: 38px; }
 .mv-form + .filters { margin-top: 18px; }
 /* Hypothèses de la fiscalité : détachées du tableau. */
 #sale-tax-notes details { margin-top: 12px; }

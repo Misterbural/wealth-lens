@@ -205,6 +205,32 @@ test('MCP : double verrou (env × UI), nouveaux outils lecture, et refus en mode
     assert.equal(status.status, 200);
     assert.ok(status.body.audit.length >= 10);
     assert.ok(status.body.audit.some((a) => a.ok === false && a.tool === 'manage_task'));
+
+    // Ventes crypto marquées « échange » : tout ou rien, réversible, crypto seulement.
+    const crypto = { personne: 'alice', enveloppe: 'Ledger', support: 'Bitcoin' };
+    await callTool(port, 'add_movement', { ...crypto, date: '2026-01-05', type: 'achat', quantite: 1, montant: 1000, classe: 'Crypto', cle_idempotence: 'sw-1' });
+    await callTool(port, 'add_movement', { ...crypto, date: '2026-02-05', type: 'vente', quantite: 0.2, montant: 300, cle_idempotence: 'sw-2' });
+    const second = await callTool(port, 'add_movement', { ...crypto, date: '2026-02-05', type: 'vente', quantite: 0.1, montant: 150, echange_crypto: true, cle_idempotence: 'sw-3' });
+    assert.equal(second.result.structuredContent.mouvement.swap, true);
+    const swaps = async () => (await server.patrimoineStore()).read('alice').movements.filter((m) => m.swap).map((m) => m.quantity);
+    const mark = (ventes, extra = {}) => callTool(port, 'mark_crypto_swaps', { personne: 'alice', enveloppe: 'Ledger', ventes, ...extra });
+    const sale = { date: '2026-02-05', support: 'Bitcoin', quantite: 0.2 };
+    assert.match((await mark([{ date: '2026-02-05', support: 'Bitcoin' }])).result.content[0].text, /Plusieurs ventes/);
+    assert.match((await mark([sale, { date: '2026-02-06', support: 'Bitcoin' }])).result.content[0].text, /introuvable/);
+    assert.equal((await mark([sale], { dry_run: true })).result.structuredContent.modifiees, 1);
+    assert.deepEqual(await swaps(), [0.1]);
+    assert.equal((await mark([sale])).result.structuredContent.modifiees, 1);
+    assert.deepEqual(await swaps(), [0.2, 0.1]);
+    assert.equal((await mark([sale])).result.structuredContent.dejaAJour, 1);
+    const journal = await callTool(port, 'get_movements', { personne: 'alice', type: 'vente' });
+    assert.deepEqual(journal.result.structuredContent.mouvements.map((m) => [m.libelleType, m.echangeCrypto]), [['Échange crypto', true], ['Échange crypto', true]]);
+    const line = (await callTool(port, 'get_positions', { personne: 'alice', recherche: 'bitcoin' })).result.structuredContent.positions[0];
+    assert.equal(line.plusValueRealisee, 0);
+    assert.equal(line.plusValueEchangesNonImposee, 150);
+    assert.equal((await mark([sale], { echange: false })).result.structuredContent.modifiees, 1);
+    assert.deepEqual(await swaps(), [0.1]);
+    const notCrypto = await callTool(port, 'add_movement', { personne: 'alice', date: '2026-04-02', type: 'vente', enveloppe: 'PEA', support: 'ETF World', isin: 'FR0011869353', quantite: 1, prix: 100, echange_crypto: true, cle_idempotence: 'sw-4' });
+    assert.equal(notCrypto.result.isError, true);
   } finally {
     await new Promise((r) => server.close(r));
   }
