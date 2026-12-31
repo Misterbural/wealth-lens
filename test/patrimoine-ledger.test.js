@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  accountList, addYears, ALL_BENCHMARKS, BOND_BENCHMARKS, bondSleeveOfKey, buyPriceAt, canSwap, deferredGains, groupClass, isBondKey, orderGroups, isCryptoKey, isEquityKey, isScpiKey, priceChanges, stepSeries, startingMovements, groupKeys, guessKind, immoAllowance, ledger, managementFees, performance, perfMovements, positionKey, priceIndex, priceSeries, saleTax, saleTaxes, saleTaxSummary, sessionPerformance, sessionStart, xirr,
+  accountList, addYears, ALL_BENCHMARKS, BOND_BENCHMARKS, bondSleeveOfKey, buyPriceAt, canSwap, deferredGains, groupClass, isBondKey, orderGroups, isCryptoKey, isEquityKey, isScpiKey, priceChanges, stepSeries, startingMovements, swapLinks, groupKeys, guessKind, immoAllowance, ledger, managementFees, performance, perfMovements, positionKey, priceIndex, priceSeries, saleTax, saleTaxes, saleTaxSummary, sessionPerformance, sessionStart, xirr,
 } from '../src/patrimoine-ledger.js';
 import { openStore } from '../src/patrimoine-store.js';
 import { backfillPrices, refreshPrices, runSchedule } from '../src/patrimoine-sync.js';
@@ -11,6 +11,41 @@ import { parseCoingeckoChart, parseHyperliquidCandles, parseJustEtfChart, toEur 
 
 const near = (a, b, tol = 0.01) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b} (±${tol})`);
 const mv = (date, type, extra) => ({ date, type, envelope: 'CTO', label: 'Fonds A', isin: 'FR0000000001', ...extra });
+
+test('échange crypto : relie ce qui est vendu à ce qui est acheté le même jour', () => {
+  const day = '2024-06-02';
+  const c = (type, label, amount, extra) => ({ date: day, type, envelope: 'Portefeuille', label, quantity: 1, amount, ...extra });
+  const sell = (label, amount, extra) => c('vente', label, amount, { swap: true, ...extra });
+  const buy = (label, amount, extra) => c('achat', label, amount, extra);
+  const context = { accounts: [{ name: 'Portefeuille', kind: 'Crypto' }, { name: 'Titres', kind: 'CTO' }] };
+  const shown = (ms) => {
+    const links = swapLinks(ms, context);
+    return ms.map((_, i) => (links.has(i) ? `${links.get(i).sold.map((k) => ms[k].label).join('+')}>${links.get(i).bought.map((k) => ms[k].label).join('+')}` : null));
+  };
+  // Un pour un ; l'ordre dans le journal ne compte pas.
+  assert.deepEqual(shown([buy('ETH', 800), sell('BTC', 800)]), ['BTC>ETH', 'BTC>ETH']);
+  // Deux ventes pour un achat.
+  assert.deepEqual(shown([sell('SOL', 1200), sell('DOT', 300), buy('BTC', 1500)]), Array(3).fill('SOL+DOT>BTC'));
+  // Achats en euros le même jour : laissés de côté.
+  assert.deepEqual(shown([buy('SOL', 200), sell('BTC', 90), sell('DOT', 160), buy('SOL', 250), buy('SOL', 300)]), [null, 'BTC+DOT>SOL', 'BTC+DOT>SOL', 'BTC+DOT>SOL', null]);
+  // Une vente pour deux achats, complétés par un peu d'argent.
+  assert.deepEqual(shown([sell('ETH', 1000), buy('BTC', 500), buy('SOL', 510)]), Array(3).fill('ETH>BTC+SOL'));
+  // Deux échanges distincts le même jour.
+  assert.deepEqual(shown([sell('ETH', 1000), sell('DOT', 400), buy('BTC', 1000), buy('SOL', 400)]), ['ETH>BTC', 'DOT>SOL', 'ETH>BTC', 'DOT>SOL']);
+  // Frais : on compare l'argent net des deux côtés.
+  assert.deepEqual(shown([sell('ETH', 1000, { fees: 40 }), buy('BTC', 960)]), ['ETH>BTC', 'ETH>BTC']);
+  // Rien de sûr : montants différents, autre jour, même crypto, vente en euros, achat d'actions, ou deux achats possibles.
+  for (const ms of [
+    [sell('ETH', 1000), buy('BTC', 900)],
+    [sell('ETH', 1000), buy('BTC', 1000, { date: '2024-06-03' })],
+    [sell('ETH', 1000), buy('ETH', 1000)],
+    [c('vente', 'ETH', 1000), buy('BTC', 1000)],
+    [sell('ETH', 1000), buy('ETF Monde', 1000, { envelope: 'Titres' })],
+    [sell('ETH', 1000), buy('BTC', 1000), buy('SOL', 1000)],
+  ]) assert.deepEqual(shown(ms), ms.map(() => null));
+  // Deux ventes et deux achats de même montant : impossible de les séparer, l'échange est montré en entier.
+  assert.deepEqual(shown([sell('ETH', 1000), sell('DOT', 1000), buy('BTC', 1000), buy('SOL', 1000)]), Array(4).fill('ETH+DOT>BTC+SOL'));
+});
 
 test('échange crypto : gain non réalisé, reporté dans la plus-value imposable jusqu’à une vraie vente', () => {
   const c = (date, type, label, quantity, amount, extra) => ({ date, type, envelope: 'Ledger', label, isin: null, quantity, amount, ...extra });

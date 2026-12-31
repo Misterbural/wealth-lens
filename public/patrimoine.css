@@ -483,6 +483,7 @@ label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 0.8
 .mv-form .grow input, .mv-form .grow select { width: 100%; }
 .mv-form input[type="number"] { width: 130px; }
 .mv-help { flex-basis: 100%; margin: 0; }
+.swap-other { color: var(--text-3); }
 #mv-table label.mv-swap { margin-top: 2px; font-size: 0.78rem; color: var(--text-2); white-space: nowrap; }
 .warn-text { color: var(--warn-text, var(--text)); font-weight: 550; }
 .tax-warning td { padding-top: 0; border-top: 0; white-space: normal; }

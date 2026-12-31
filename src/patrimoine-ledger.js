@@ -121,7 +121,7 @@ const sortMovements = (ms) => [...ms].sort((a, b) => a.date.localeCompare(b.date
 export const isSwap = (m) => m?.type === 'vente' && !!m.swap;
 
 /** Mouvement d'une crypto : classe de sa ligne dans Positions, à défaut type de son enveloppe. */
-function isCryptoLine(m, { positions = [], accounts = [] } = {}) {
+export function isCryptoLine(m, { positions = [], accounts = [] } = {}) {
   const p = positions.find((x) => positionKey(x) === positionKey(m));
   if (p) return p.assetClass === 'Crypto';
   const env = norm(m.envelope);
@@ -131,6 +131,76 @@ function isCryptoLine(m, { positions = [], accounts = [] } = {}) {
 
 /** Cette vente peut-elle être marquée « échange » ? Seulement pour une crypto. */
 export const canSwap = (m, context) => m?.type === 'vente' && !!m.label && isCryptoLine(m, context);
+
+/** Écart admis entre ce qui est vendu et ce qui est acheté dans un échange (frais, cours relevés à des heures différentes). */
+const SWAP_GAP = 0.02;
+/** À écart voisin, le lien le plus simple l'emporte ; deux liens plus proches que SWAP_TIE sont à égalité. */
+const SWAP_SIZE_COST = 0.003;
+const SWAP_TIE = 0.002;
+
+/** Sous-ensembles non vides d'une liste, de `max` éléments au plus. */
+function subsets(list, max) {
+  let out = [[]];
+  for (const x of list) out = out.concat(out.filter((s) => s.length < max).map((s) => [...s, x]));
+  return out.slice(1);
+}
+
+/**
+ * Contreparties des échanges crypto. Le journal garde une vente et un ou plusieurs achats séparés, sans
+ * lien entre eux : on relie les ventes marquées « échange » aux achats d'autres cryptos du même jour dont
+ * le total est le même, à SWAP_GAP près. Un cas ambigu (deux achats possibles) reste sans lien.
+ * Sert seulement à l'affichage : aucun calcul n'en dépend.
+ * Renvoie Map indice du mouvement → { sold: [indices des ventes], bought: [indices des achats] }.
+ */
+export function swapLinks(movements, context) {
+  const links = new Map();
+  const days = new Map();
+  movements.forEach((m, i) => {
+    if (isSwap(m) && m.label && grossAmount(m) > 0) days.set(m.date, [...(days.get(m.date) || []), i]);
+  });
+  const name = (i) => norm(movements[i].label);
+  const names = (g) => [...g.sold, 0, ...g.bought].map((i, k) => (k === g.sold.length ? '>' : name(i))).join('|');
+  const sum = (list) => list.reduce((s, i) => s + Math.abs(movementFlow(movements[i])), 0);
+  for (const [date, sales] of days) {
+    const buys = [];
+    movements.forEach((m, i) => {
+      if (m.type === 'achat' && m.date === date && m.label && grossAmount(m) > 0 && isCryptoLine(m, context)) buys.push(i);
+    });
+    // Journée hors norme : trop de combinaisons pour deviner.
+    if (!buys.length || sales.length > 8 || buys.length > 12) continue;
+    const boughtSets = subsets(buys, 4);
+    let groups = [];
+    for (const sold of subsets(sales, 4)) {
+      const out = sum(sold);
+      const from = new Set(sold.map(name));
+      for (const bought of boughtSets) {
+        if (sold.length > 2 && bought.length > 1) continue;
+        if (bought.length > 2 && sold.length > 1) continue;
+        const gap = Math.abs(sum(bought) - out) / out;
+        if (gap > SWAP_GAP || bought.some((i) => from.has(name(i)))) continue;
+        groups.push({ sold, bought, score: gap + SWAP_SIZE_COST * (sold.length + bought.length - 2) });
+      }
+    }
+    groups.sort((a, b) => a.score - b.score);
+    const overlap = (a, b) => a.sold.some((i) => b.sold.includes(i)) || a.bought.some((i) => b.bought.includes(i));
+    while (groups.length) {
+      const [best] = groups;
+      const size = best.sold.length + best.bought.length;
+      const tied = groups.filter((g) => g.sold.length + g.bought.length === size && g.score - best.score < SWAP_TIE);
+      // Liens à égalité qui se disputent un même mouvement, de proche en proche.
+      const rivals = [best];
+      for (const r of rivals) for (const g of tied) if (!rivals.includes(g) && overlap(g, r) && names(g) !== names(r)) rivals.push(g);
+      if (rivals.length > 1) {
+        groups = groups.filter((g) => !rivals.includes(g));
+        continue;
+      }
+      const link = { sold: best.sold, bought: best.bought };
+      for (const i of [...best.sold, ...best.bought]) links.set(i, link);
+      groups = groups.filter((g) => !overlap(g, best));
+    }
+  }
+  return links;
+}
 
 /**
  * Situation de chaque ligne d'après le journal (prix moyen pondéré, méthode française).

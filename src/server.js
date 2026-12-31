@@ -119,6 +119,7 @@ const STATIC = {
   '/mobile-indicators.js': ['public/mobile-indicators.js', 'text/javascript; charset=utf-8'],
   '/mobile-portefeuille.js': ['public/mobile-portefeuille.js', 'text/javascript; charset=utf-8'],
   '/perf-gaps.js': ['public/perf-gaps.js', 'text/javascript; charset=utf-8'],
+  '/swap-view.js': ['public/swap-view.js', 'text/javascript; charset=utf-8'],
   '/mobile-perf.js': ['public/mobile-perf.js', 'text/javascript; charset=utf-8'],
   '/mobile-avenir.js': ['public/mobile-avenir.js', 'text/javascript; charset=utf-8'],
   '/mobile-target-plan.js': ['public/mobile-target-plan.js', 'text/javascript; charset=utf-8'],
