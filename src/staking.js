@@ -19,8 +19,8 @@ export const STAKING_NETWORKS = {
   },
 };
 
-const AUTO_NOTE = /^(Récompenses de staking .*\(import automatique\)|.* staking rewards \(automatic import\))$/;
-export const stakingNote = (unit, lang = 'fr') => (lang === 'en' ? `${unit} staking rewards (automatic import)` : `Récompenses de staking ${unit} (import automatique)`);
+const AUTO_NOTE = /^(Récompenses de staking .*\(import automatique\)|.* staking rewards.* \(automatic import\))$/;
+export const stakingNote = (unit, lang = 'fr') => (lang === 'en' ? `${unit} staking rewards, zero cost (automatic import)` : `Récompenses de staking ${unit}, prix de revient 0 € (import automatique)`);
 export const isStakingImport = (m) => m?.type === 'reinvesti' && AUTO_NOTE.test(m.note || '');
 
 const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
@@ -88,9 +88,9 @@ export function stakingStart(position, movements) {
 }
 
 /**
- * Ajoute au journal les récompenses [{ time (ms), amount, price }] de mois terminés : un « dividende
- * réinvesti » par mois (des parts en plus, sans argent nouveau), daté du 1er du mois suivant, avec la
- * quantité totale et le prix moyen pondéré des jours de versement.
+ * Ajoute au journal les récompenses [{ time (ms), amount }] de mois terminés : un « dividende
+ * réinvesti » par mois, daté du 1er du mois suivant, avec la quantité totale et un prix de 0 € : des
+ * parts en plus sans rien payer, le coût de la ligne ne change pas et son PRU baisse.
  * replaceFrom : les récompenses déjà au journal à partir de cette date sont retirées.
  * Renvoie { movements, quantity (nouvelle quantité de la ligne), removed }.
  */
@@ -101,12 +101,11 @@ export function applyRewards({ position, movements, rewards, replaceFrom = null,
   const months = new Map();
   for (const r of rewards) {
     const date = nextMonthStart(parisDate(new Date(r.time)));
-    const m = months.get(date) || { quantity: 0, value: 0 };
-    months.set(date, { quantity: m.quantity + r.amount, value: m.value + r.amount * r.price });
+    months.set(date, (months.get(date) || 0) + r.amount);
   }
-  const created = [...months].map(([date, m]) => ({
+  const created = [...months].map(([date, quantity]) => ({
     date, type: 'reinvesti', envelope: position.envelope, label: position.label, isin: position.isin || null,
-    quantity: round(m.quantity, 8), price: round(m.value / m.quantity, 6), amount: null, fees: null, note: stakingNote(unit, lang),
+    quantity: round(quantity, 8), price: 0, amount: null, fees: null, note: stakingNote(unit, lang),
   }));
   const next = [...movements.filter((m) => !drop.has(m)), ...created].sort((a, b) => a.date.localeCompare(b.date) || (a.id ?? Infinity) - (b.id ?? Infinity) || 0);
   const sum = (rows) => rows.reduce((s, m) => s + (Number(m.quantity) || 0), 0);

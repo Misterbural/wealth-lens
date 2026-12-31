@@ -574,7 +574,7 @@ function addMovement() {
   if (!m.envelope) return err(tr('Account missing.', 'Enveloppe manquante.'));
   if (def.line && !m.label) return err(tr('Pick a holding or type the asset name.', 'Choisissez une ligne ou saisissez le nom du support.'));
   if (def.quantity && !(m.quantity > 0)) return err(tr('A positive quantity is expected.', 'Quantité positive attendue.'));
-  if (def.price && !(m.price > 0) && !(m.amount > 0)) return err(f.type === 'reprise' ? tr('Average cost expected.', 'PRU attendu.') : tr('Unit price expected.', 'Prix unitaire attendu.'));
+  if (def.price && !(m.price > 0) && !(m.amount > 0) && !(f.type === 'reinvesti' && m.price === 0)) return err(f.type === 'reprise' ? tr('Average cost expected.', 'PRU attendu.') : tr('Unit price expected.', 'Prix unitaire attendu.'));
   if ((!def.quantity || f.type === 'frais') && !(m.amount > 0)) return err(tr('A positive amount is expected.', 'Montant positif attendu.'));
   const known = state.data.positions.some((p) => positionKey(p) === positionKey(m));
   movements().push(m);

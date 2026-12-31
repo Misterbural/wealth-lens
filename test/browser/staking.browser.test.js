@@ -31,8 +31,7 @@ const read = async () => (await fetch(`${base}/api/patrimoine/alice`)).json();
 
 before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'staking-browser-'));
-  const daily = Array.from({ length: 200 }, (_, i) => ({ date: iso(TODAY - (199 - i) * DAY), price: 20 + i / 10 }));
-  server = createAppServer({ patrimoineDb: path.join(dir, 'p.db'), dataDir: dir, computeLens: async () => ({}), fetchQuotes: async () => [], fetchHistory: async () => daily, fetchRewards: async () => rewards, pushSend: async () => {}, mailSend: async () => {}, access: null, updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } } });
+  server = createAppServer({ patrimoineDb: path.join(dir, 'p.db'), dataDir: dir, computeLens: async () => ({}), fetchQuotes: async () => [], fetchHistory: async () => [], fetchRewards: async () => rewards, pushSend: async () => {}, mailSend: async () => {}, access: null, updatesOptions: { env: { WEALTH_LENS_UPDATE_CHECK: 'false' } } });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
@@ -101,7 +100,7 @@ async function scenario(name, options, openLine) {
     await shot('3-actif');
     let data = await read();
     assert.equal(data.positions[0].quantity, 80.8);
-    assert.deepEqual(data.movements.slice(1).map((m) => [m.date, m.quantity]), [-3, -2, -1, 0].map((n) => [iso(month(n)), 0.2]));
+    assert.deepEqual(data.movements.slice(1).map((m) => [m.date, m.quantity, m.price]), [-3, -2, -1, 0].map((n) => [iso(month(n)), 0.2, 0]));
     assert.ok(!data.movements.some((m) => m.note === 'Saisi à la main'));
 
     rewards.push({ time: TODAY + 74, amount: 0.5 });

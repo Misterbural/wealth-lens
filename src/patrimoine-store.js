@@ -348,7 +348,9 @@ function cleanMovement(m) {
     if (!(out.amount > 0)) throw new Error(`${what}: quantity or amount required.`);
   } else if (['reprise', 'achat', 'vente', 'reinvesti', 'frais'].includes(out.type)) {
     if (!(out.quantity > 0)) throw new Error(`${what}: positive quantity required.`);
-    if (!(out.price > 0) && !(out.amount > 0)) throw new Error(`${what}: price or amount required.`);
+    // Prix 0 admis pour des parts reçues sans rien payer (récompenses de staking) : le PRU baisse.
+    const free = out.type === 'reinvesti' && out.price === 0;
+    if (!free && !(out.price > 0) && !(out.amount > 0)) throw new Error(`${what}: price or amount required.`);
   } else if (!(out.amount > 0)) throw new Error(`${what}: positive amount required.`);
   if (out.fees !== null && out.fees < 0) throw new Error(`${what}: negative fees not allowed.`);
   return out;

@@ -674,7 +674,7 @@ export function setupPerf(ctx) {
     if (!m.envelope) return err(tr('Account missing.', 'Enveloppe manquante.'));
     if (f.line && !m.label) return err(tr('Pick a line or type the asset name.', 'Choisissez une ligne ou saisissez le nom du support.'));
     if (f.quantity && !(m.quantity > 0)) return err(tr('A positive quantity is expected.', 'Quantité positive attendue.'));
-    if (f.price && !(m.price > 0) && !(m.amount > 0)) return err(type === 'reprise' ? tr('Average cost expected.', 'PRU attendu.') : tr('Unit price expected.', 'Prix unitaire attendu.'));
+    if (f.price && !(m.price > 0) && !(m.amount > 0) && !(type === 'reinvesti' && m.price === 0)) return err(type === 'reprise' ? tr('Average cost expected.', 'PRU attendu.') : tr('Unit price expected.', 'Prix unitaire attendu.'));
     if ((!f.quantity || type === 'frais') && !(m.amount > 0)) return err(tr('A positive amount is expected.', 'Montant positif attendu.'));
     const known = data().positions.some((p) => positionKey(p) === positionKey(m));
     movements().push(m);

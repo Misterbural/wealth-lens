@@ -583,7 +583,7 @@ async function apiPatrimoine(req, url, getStore, options) {
     if (action === 'refresh-prices') return refreshPrices(store, decodeURIComponent(id), { ...options, ifStale: !!body.ifStale });
     if (action === 'staking') {
       const pid = decodeURIComponent(id);
-      const net = { fetchRewards: options.fetchRewards, fetchHistory: options.fetchHistory };
+      const net = { fetchRewards: options.fetchRewards };
       if (body.op === 'preview') return previewStaking(store, pid, body, net);
       let data;
       if (body.op === 'activate') data = await activateStaking(store, pid, body, net);

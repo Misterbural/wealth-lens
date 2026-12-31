@@ -526,7 +526,7 @@ export function writeToolDefinitions(people, allowedScopes) {
         support: { type: 'string', description: 'Nom du support (pour achat, vente, dividende, depart).' },
         isin: { type: 'string', description: 'ISIN facultatif.' },
         quantite: { type: 'number', description: 'Nombre de parts/unités.' },
-        prix: { type: 'number', description: 'Prix unitaire en euros.' },
+        prix: { type: 'number', description: 'Prix unitaire en euros (0 pour une récompense de staking, type reinvesti : le PRU baisse).' },
         montant: { type: 'number', description: 'Montant en euros (versement, retrait, dividende, frais).' },
         frais: { type: 'number', description: 'Frais de courtage en euros.' },
         note: { type: 'string' },
